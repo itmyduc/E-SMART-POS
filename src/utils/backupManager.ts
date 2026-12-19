@@ -1,0 +1,1441 @@
+import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
+import { getAndroidBridge, renderReceiptToCanvas } from './thermalPrinter';
+import { PaymentQrProfile } from './vietqr';
+
+export type BackupIntervalDays = 1 | 3 | 7 | 30;
+export type BackupRetentionCount = 7 | 15 | 30;
+export type BackupTriggerType =
+  | 'manual'
+  | 'scheduled'
+  | 'data_change'
+  | 'overdue_resume';
+
+export interface ActivityLogEntry {
+  id: string;
+  timestamp: string;
+  type:
+    | 'receipt_created'
+    | 'receipt_printed'
+    | 'profile_updated'
+    | 'payment_updated'
+    | 'backup_manual'
+    | 'backup_auto'
+    | 'restore';
+  summary: string;
+}
+
+export interface BackupSettings {
+  enabled: boolean;
+  intervalDays: BackupIntervalDays;
+  retentionCount: BackupRetentionCount;
+  folderLabel: string;
+  passwordProtected: boolean;
+  lastBackupAt: string | null;
+  lastDataChangedAt: string | null;
+  lastTrigger: BackupTriggerType | null;
+  lastStatus: 'idle' | 'running' | 'success' | 'error';
+  lastError: string | null;
+}
+
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
+  enabled: true,
+  intervalDays: 1,
+  retentionCount: 15,
+  folderLabel: 'Documents/XanhSM_POS/Backup',
+  passwordProtected: false,
+  lastBackupAt: null,
+  lastDataChangedAt: null,
+  lastTrigger: null,
+  lastStatus: 'idle',
+  lastError: null,
+};
+
+export interface BackupDataBody {
+  history: ReceiptData[];
+  driverProfile: DriverProfile;
+  paymentProfile: PaymentQrProfile;
+  activityLog: ActivityLogEntry[];
+  imageFiles: Record<string, string>;
+  extraSettings: {
+    paperWidth: PaperWidth;
+  };
+}
+
+export interface PlainBackupEnvelope {
+  app: string;
+  schemaVersion: 2;
+  backupId: string;
+  fileName: string;
+  createdAt: string;
+  trigger: BackupTriggerType;
+  encrypted: false;
+  checksumSha256: string;
+  data: BackupDataBody;
+}
+
+export interface EncryptedBackupEnvelope {
+  app: string;
+  schemaVersion: 2;
+  backupId: string;
+  fileName: string;
+  createdAt: string;
+  trigger: BackupTriggerType;
+  encrypted: true;
+  algorithm: 'AES-256-GCM';
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  saltBase64: string;
+  ivBase64: string;
+  ciphertextBase64: string;
+  checksumSha256: string;
+}
+
+export interface BackupRecord {
+  id: string;
+  fileName: string;
+  createdAt: string;
+  trigger: BackupTriggerType;
+  receiptCount: number;
+  imageCount: number;
+  byteSize: number;
+  encrypted: boolean;
+  checksumSha256: string;
+  jsonText: string;
+  writtenToDeviceFolder: boolean;
+}
+
+export interface StoredImageRecord {
+  path: string; // e.g. Images/invoice_xxx.jpg
+  receiptId: string;
+  mimeType: 'image/jpeg';
+  byteSize: number;
+  createdAt: string;
+  blob: Blob;
+}
+
+export interface BackupInfoJson {
+  app: string;
+  schemaVersion: 2;
+  folderPath: string;
+  updatedAt: string;
+  totalBackups: number;
+  totalBytes: number;
+  backups: Array<{
+    id: string;
+    fileName: string;
+    relativePath: string;
+    createdAt: string;
+    trigger: BackupTriggerType;
+    receiptCount: number;
+    imageCount: number;
+    byteSize: number;
+    encrypted: boolean;
+    checksumSha256: string;
+  }>;
+}
+
+interface FsHandlePermissionDescriptor {
+  mode?: 'read' | 'readwrite';
+}
+
+export interface DirectoryHandleLike {
+  name: string;
+  kind: 'directory';
+  getDirectoryHandle: (
+    name: string,
+    options?: { create?: boolean }
+  ) => Promise<DirectoryHandleLike>;
+  getFileHandle: (
+    name: string,
+    options?: { create?: boolean }
+  ) => Promise<FileHandleLike>;
+  removeEntry: (name: string) => Promise<void>;
+  values?: () => AsyncIterable<DirectoryHandleLike | FileHandleLike>;
+  queryPermission?: (
+    descriptor?: FsHandlePermissionDescriptor
+  ) => Promise<PermissionState>;
+  requestPermission?: (
+    descriptor?: FsHandlePermissionDescriptor
+  ) => Promise<PermissionState>;
+}
+
+interface FileHandleLike {
+  name: string;
+  kind?: 'file' | 'directory';
+  getFile: () => Promise<File>;
+  createWritable: () => Promise<{
+    write: (data: Blob | string) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
+}
+
+const BACKUP_SETTINGS_KEY = 'xanhsm_pos_backup_settings_v1';
+const ACTIVITY_LOG_KEY = 'xanhsm_pos_activity_log_v1';
+const DB_NAME = 'xanhsm_pos_backup_db';
+const DB_VERSION = 1;
+const STORE_BACKUPS = 'backups';
+const STORE_IMAGES = 'images';
+const STORE_HANDLES = 'handles';
+const HANDLE_KEY = 'backup_root_dir';
+
+// Keep session encryption password strictly in memory (never in localStorage)
+let sessionEncryptionPassword: string | null = null;
+
+export function setSessionBackupPassword(password: string | null): void {
+  sessionEncryptionPassword = password && password.length > 0 ? password : null;
+}
+
+export function getSessionBackupPassword(): string | null {
+  return sessionEncryptionPassword;
+}
+
+export function loadBackupSettings(): BackupSettings {
+  try {
+    const raw = localStorage.getItem(BACKUP_SETTINGS_KEY);
+    if (!raw) return DEFAULT_BACKUP_SETTINGS;
+    return { ...DEFAULT_BACKUP_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_BACKUP_SETTINGS;
+  }
+}
+
+export function saveBackupSettings(settings: BackupSettings): void {
+  try {
+    localStorage.setItem(BACKUP_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadActivityLog(): ActivityLogEntry[] {
+  try {
+    const raw = localStorage.getItem(ACTIVITY_LOG_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function appendActivityLog(
+  type: ActivityLogEntry['type'],
+  summary: string
+): ActivityLogEntry[] {
+  const entry: ActivityLogEntry = {
+    id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+    type,
+    summary,
+  };
+  const next = [entry, ...loadActivityLog()].slice(0, 100);
+  try {
+    localStorage.setItem(ACTIVITY_LOG_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function isDirectoryPickerSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    typeof (window as Window & { showDirectoryPicker?: unknown })
+      .showDirectoryPicker === 'function'
+  );
+}
+
+function openBackupDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('Trình duyệt không hỗ trợ IndexedDB để lưu bản sao lưu.'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_BACKUPS)) {
+        db.createObjectStore(STORE_BACKUPS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_IMAGES)) {
+        db.createObjectStore(STORE_IMAGES, { keyPath: 'path' });
+      }
+      if (!db.objectStoreNames.contains(STORE_HANDLES)) {
+        db.createObjectStore(STORE_HANDLES);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () =>
+      reject(req.error || new Error('Không thể mở kho lưu trữ sao lưu nội bộ.'));
+  });
+}
+
+async function idbGetAll<T>(storeName: string): Promise<T[]> {
+  const db = await openBackupDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const req = store.getAll();
+    req.onsuccess = () => resolve((req.result as T[]) || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPut<T>(
+  storeName: string,
+  value: T,
+  key?: IDBValidKey
+): Promise<void> {
+  const db = await openBackupDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const req = key !== undefined ? store.put(value, key) : store.put(value);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGet<T>(
+  storeName: string,
+  key: IDBValidKey
+): Promise<T | undefined> {
+  const db = await openBackupDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const req = store.get(key);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbDelete(storeName: string, key: IDBValidKey): Promise<void> {
+  const db = await openBackupDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const req = store.delete(key);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function listBackupRecords(): Promise<BackupRecord[]> {
+  try {
+    const rows = await idbGetAll<BackupRecord>(STORE_BACKUPS);
+    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function listStoredImages(): Promise<StoredImageRecord[]> {
+  try {
+    const rows = await idbGetAll<StoredImageRecord>(STORE_IMAGES);
+    return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function getSavedDirectoryHandle(): Promise<DirectoryHandleLike | null> {
+  try {
+    const handle = await idbGet<DirectoryHandleLike>(STORE_HANDLES, HANDLE_KEY);
+    return handle || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function pickAndSaveBackupDirectory(): Promise<DirectoryHandleLike> {
+  const picker = (
+    window as Window & {
+      showDirectoryPicker?: (opts?: {
+        id?: string;
+        mode?: 'read' | 'readwrite';
+        startIn?: string;
+      }) => Promise<DirectoryHandleLike>;
+    }
+  ).showDirectoryPicker;
+
+  if (!picker) {
+    throw new Error(
+      'Trình duyệt / WebView này chưa hỗ trợ chọn thư mục trực tiếp (Storage Access Framework).'
+    );
+  }
+
+  let handle: DirectoryHandleLike;
+  try {
+    handle = await picker({
+      id: 'xanhsm-pos-backup',
+      mode: 'readwrite',
+      startIn: 'documents',
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Bạn đã hủy thao tác chọn thư mục.');
+    }
+    if (err instanceof Error && err.name === 'SecurityError') {
+      throw new Error(
+        'Trình duyệt đang chặn chọn thư mục khi chạy trong khung nhúng (iframe). Hãy mở ứng dụng ở tab trình duyệt riêng hoặc dùng nút Khôi phục dữ liệu / Tải về file JSON.'
+      );
+    }
+    handle = await picker({ mode: 'readwrite' });
+  }
+
+  await idbPut(STORE_HANDLES, handle, HANDLE_KEY);
+  return handle;
+}
+
+async function ensureFolderPermission(
+  handle: DirectoryHandleLike,
+  allowPrompt: boolean
+): Promise<boolean> {
+  if (!handle.queryPermission) return true;
+  const current = await handle.queryPermission({ mode: 'readwrite' });
+  if (current === 'granted') return true;
+  if (!allowPrompt || !handle.requestPermission) return false;
+  const requested = await handle.requestPermission({ mode: 'readwrite' });
+  return requested === 'granted';
+}
+
+export interface SystemStoragePermissionState {
+  folderLinked: boolean;
+  folderName: string | null;
+  folderPermission: 'granted' | 'prompt' | 'denied' | 'unsupported';
+  androidBridgeAvailable: boolean;
+  androidStorageGranted: boolean | null;
+}
+
+export async function querySystemStoragePermission(): Promise<SystemStoragePermissionState> {
+  const bridge = getAndroidBridge();
+  const androidBridgeAvailable = Boolean(bridge);
+  const androidStorageGranted = bridge?.hasStoragePermission
+    ? bridge.hasStoragePermission()
+    : null;
+
+  const handle = await getSavedDirectoryHandle();
+  if (!handle) {
+    return {
+      folderLinked: false,
+      folderName: null,
+      folderPermission: isDirectoryPickerSupported() ? 'prompt' : 'unsupported',
+      androidBridgeAvailable,
+      androidStorageGranted,
+    };
+  }
+
+  let folderPermission: 'granted' | 'prompt' | 'denied' | 'unsupported' =
+    'granted';
+  if (handle.queryPermission) {
+    try {
+      folderPermission = await handle.queryPermission({ mode: 'readwrite' });
+    } catch {
+      folderPermission = 'prompt';
+    }
+  }
+
+  return {
+    folderLinked: true,
+    folderName: handle.name,
+    folderPermission,
+    androidBridgeAvailable,
+    androidStorageGranted,
+  };
+}
+
+export async function requestSystemFolderReadWritePermission(): Promise<{
+  granted: boolean;
+  folderName?: string;
+  message: string;
+}> {
+  const bridge = getAndroidBridge();
+  if (bridge?.requestStoragePermission) {
+    const grantedNow = bridge.requestStoragePermission();
+    return {
+      granted: grantedNow,
+      message: grantedNow
+        ? 'Ứng dụng Android đã có quyền đọc và ghi tệp vào bộ nhớ máy.'
+        : 'Đã gửi hộp thoại xin quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi nhấn kiểm tra lại.',
+    };
+  }
+
+  const existing = await getSavedDirectoryHandle();
+  if (existing && existing.requestPermission) {
+    try {
+      const state = await existing.requestPermission({ mode: 'readwrite' });
+      if (state === 'granted') {
+        return {
+          granted: true,
+          folderName: existing.name,
+          message: `Đã cấp quyền đọc & ghi cho thư mục "${existing.name}".`,
+        };
+      }
+    } catch {
+      // Fall through to directory picker
+    }
+  }
+
+  if (!isDirectoryPickerSupported()) {
+    return {
+      granted: false,
+      message:
+        'Trình duyệt / WebView hiện tại không hỗ trợ chọn thư mục SAF trực tiếp; ứng dụng vẫn cho phép tải về và nhập file JSON bình thường.',
+    };
+  }
+
+  const handle = await pickAndSaveBackupDirectory();
+  const ok = await ensureFolderPermission(handle, true);
+  return {
+    granted: ok,
+    folderName: handle.name,
+    message: ok
+      ? `Đã cấp quyền đọc & ghi cho thư mục "${handle.name}/XanhSM_POS/Backup".`
+      : 'Bạn chưa cấp quyền ghi cho thư mục vừa chọn.',
+  };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function fromBase64(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const encoded = new TextEncoder().encode(text);
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', toArrayBuffer(encoded));
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback FNV-1a hex if subtle crypto unavailable
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < encoded.length; i++) {
+    hash ^= encoded[i];
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+async function deriveAesKey(
+  password: string,
+  salt: Uint8Array,
+  iterations = 100000
+): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(enc.encode(password)),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: toArrayBuffer(salt),
+      iterations,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptTextAesGcm(
+  plainText: string,
+  password: string
+): Promise<{
+  saltBase64: string;
+  ivBase64: string;
+  ciphertextBase64: string;
+  iterations: number;
+}> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('Thiết bị không hỗ trợ mã hóa AES-GCM (Web Crypto API).');
+  }
+  const iterations = 100000;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveAesKey(password, salt, iterations);
+  const cipherBuffer = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+    key,
+    toArrayBuffer(new TextEncoder().encode(plainText))
+  );
+  return {
+    saltBase64: toBase64(salt),
+    ivBase64: toBase64(iv),
+    ciphertextBase64: toBase64(new Uint8Array(cipherBuffer)),
+    iterations,
+  };
+}
+
+async function decryptTextAesGcm(
+  envelope: EncryptedBackupEnvelope,
+  password: string
+): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('Thiết bị không hỗ trợ giải mã AES-GCM (Web Crypto API).');
+  }
+  const salt = fromBase64(envelope.saltBase64);
+  const iv = fromBase64(envelope.ivBase64);
+  const ciphertext = fromBase64(envelope.ciphertextBase64);
+  const key = await deriveAesKey(password, salt, envelope.iterations || 100000);
+  try {
+    const plainBuffer = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+      key,
+      toArrayBuffer(ciphertext)
+    );
+    return new TextDecoder().decode(plainBuffer);
+  } catch {
+    throw new Error('Mật khẩu giải mã không đúng hoặc tệp sao lưu đã bị hỏng.');
+  }
+}
+
+function makeReceiptImagePath(receipt: ReceiptData, index: number): string {
+  const safeToken = (receipt.order_id || receipt.id || `00${index + 1}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 32);
+  const suffix = receipt.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(-6);
+  return `Images/invoice_${safeToken || 'item'}_${suffix || index}.jpg`;
+}
+
+async function renderReceiptToJpegBlob(
+  receipt: ReceiptData,
+  profile: DriverProfile,
+  paperWidth: PaperWidth,
+  paymentProfile: PaymentQrProfile
+): Promise<Blob> {
+  const canvas = await renderReceiptToCanvas(
+    receipt,
+    profile,
+    paperWidth,
+    paymentProfile
+  );
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error('Không thể tạo tệp ảnh hóa đơn JPEG.'));
+          return;
+        }
+        resolve(blob);
+      },
+      'image/jpeg',
+      0.88
+    );
+  });
+}
+
+function formatBackupFileName(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `backup_${y}-${m}-${d}_${hh}-${mm}-${ss}.json`;
+}
+
+export async function buildBackupInfoJson(
+  records: BackupRecord[],
+  folderPath: string
+): Promise<BackupInfoJson> {
+  const totalBytes = records.reduce((sum, r) => sum + r.byteSize, 0);
+  return {
+    app: 'E-SMART POS',
+    schemaVersion: 2,
+    folderPath,
+    updatedAt: new Date().toISOString(),
+    totalBackups: records.length,
+    totalBytes,
+    backups: records.map((r) => ({
+      id: r.id,
+      fileName: r.fileName,
+      relativePath: `Database/${r.fileName}`,
+      createdAt: r.createdAt,
+      trigger: r.trigger,
+      receiptCount: r.receiptCount,
+      imageCount: r.imageCount,
+      byteSize: r.byteSize,
+      encrypted: r.encrypted,
+      checksumSha256: r.checksumSha256,
+    })),
+  };
+}
+
+async function resolveBackupSubdirs(rootHandle: DirectoryHandleLike): Promise<{
+  backupDir: DirectoryHandleLike;
+  databaseDir: DirectoryHandleLike;
+  imagesDir: DirectoryHandleLike;
+}> {
+  let backupDir = rootHandle;
+  if (rootHandle.name !== 'Backup') {
+    if (rootHandle.name === 'XanhSM_POS') {
+      backupDir = await rootHandle.getDirectoryHandle('Backup', { create: true });
+    } else {
+      const appDir = await rootHandle.getDirectoryHandle('XanhSM_POS', {
+        create: true,
+      });
+      backupDir = await appDir.getDirectoryHandle('Backup', { create: true });
+    }
+  }
+  const databaseDir = await backupDir.getDirectoryHandle('Database', {
+    create: true,
+  });
+  const imagesDir = await backupDir.getDirectoryHandle('Images', {
+    create: true,
+  });
+  return { backupDir, databaseDir, imagesDir };
+}
+
+async function writeTextFile(
+  dir: DirectoryHandleLike,
+  fileName: string,
+  content: string
+): Promise<void> {
+  const fh = await dir.getFileHandle(fileName, { create: true });
+  const writable = await fh.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+
+async function writeBlobFileIfMissing(
+  dir: DirectoryHandleLike,
+  fileName: string,
+  blob: Blob
+): Promise<void> {
+  try {
+    await dir.getFileHandle(fileName, { create: false });
+    return; // Image file already exists; avoid redundant writes
+  } catch {
+    const fh = await dir.getFileHandle(fileName, { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(blob);
+    await writable.close();
+  }
+}
+
+export async function createBackupSnapshot(params: {
+  history: ReceiptData[];
+  driverProfile: DriverProfile;
+  paymentProfile: PaymentQrProfile;
+  paperWidth: PaperWidth;
+  settings: BackupSettings;
+  trigger: BackupTriggerType;
+  allowFolderPermissionPrompt?: boolean;
+}): Promise<{
+  record: BackupRecord;
+  writtenToDeviceFolder: boolean;
+  prunedIds: string[];
+}> {
+  const {
+    history,
+    driverProfile,
+    paymentProfile,
+    paperWidth,
+    settings,
+    trigger,
+    allowFolderPermissionPrompt = false,
+  } = params;
+
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const backupId = `bkp_${now.getTime()}`;
+  const fileName = formatBackupFileName(now);
+
+  // 1. Render and store separate JPEG receipt images into IndexedDB Images store (only if missing)
+  const existingImages = await listStoredImages();
+  const existingImageMap = new Map(existingImages.map((img) => [img.path, img]));
+  const imageFiles: Record<string, string> = {};
+  const newlyRenderedImages: StoredImageRecord[] = [];
+
+  for (let i = 0; i < history.length; i++) {
+    const item = history[i];
+    const relPath = makeReceiptImagePath(item, i);
+    imageFiles[item.id] = relPath;
+
+    if (!existingImageMap.has(relPath)) {
+      try {
+        const jpegBlob = await renderReceiptToJpegBlob(
+          item,
+          driverProfile,
+          paperWidth,
+          paymentProfile
+        );
+        const rec: StoredImageRecord = {
+          path: relPath,
+          receiptId: item.id,
+          mimeType: 'image/jpeg',
+          byteSize: jpegBlob.size,
+          createdAt,
+          blob: jpegBlob,
+        };
+        await idbPut(STORE_IMAGES, rec);
+        existingImageMap.set(relPath, rec);
+        newlyRenderedImages.push(rec);
+      } catch {
+        // Keep metadata even if an individual canvas render fails
+      }
+    }
+  }
+
+  // 2. Append activity log entry for this backup
+  const logSummary =
+    trigger === 'manual'
+      ? `Sao lưu thủ công ${history.length} biên lai (${fileName})`
+      : `Sao lưu tự động ${history.length} biên lai (${fileName})`;
+  const activityLog = appendActivityLog(
+    trigger === 'manual' ? 'backup_manual' : 'backup_auto',
+    logSummary
+  );
+
+  // 3. Assemble JSON data body (NO base64 images inside JSON!)
+  const dataBody: BackupDataBody = {
+    history,
+    driverProfile,
+    paymentProfile,
+    activityLog,
+    imageFiles,
+    extraSettings: {
+      paperWidth,
+    },
+  };
+
+  const canonicalDataJson = JSON.stringify(dataBody);
+  const checksumSha256 = await sha256Hex(canonicalDataJson);
+
+  let jsonText = '';
+  let isEncrypted = false;
+  const activePassword = settings.passwordProtected
+    ? getSessionBackupPassword()
+    : null;
+
+  if (settings.passwordProtected && !activePassword) {
+    throw new Error(
+      'Chế độ bảo vệ bằng mật khẩu đang bật. Vui lòng nhập mật khẩu trong mục Sao lưu để mã hóa tệp.'
+    );
+  }
+
+  if (settings.passwordProtected && activePassword) {
+    const enc = await encryptTextAesGcm(canonicalDataJson, activePassword);
+    const envelope: EncryptedBackupEnvelope = {
+      app: 'E-SMART POS',
+      schemaVersion: 2,
+      backupId,
+      fileName,
+      createdAt,
+      trigger,
+      encrypted: true,
+      algorithm: 'AES-256-GCM',
+      kdf: 'PBKDF2-SHA256',
+      iterations: enc.iterations,
+      saltBase64: enc.saltBase64,
+      ivBase64: enc.ivBase64,
+      ciphertextBase64: enc.ciphertextBase64,
+      checksumSha256,
+    };
+    jsonText = JSON.stringify(envelope, null, 2);
+    isEncrypted = true;
+  } else {
+    const envelope: PlainBackupEnvelope = {
+      app: 'E-SMART POS',
+      schemaVersion: 2,
+      backupId,
+      fileName,
+      createdAt,
+      trigger,
+      encrypted: false,
+      checksumSha256,
+      data: dataBody,
+    };
+    jsonText = JSON.stringify(envelope, null, 2);
+  }
+
+  const byteSize = new TextEncoder().encode(jsonText).byteLength;
+
+  // 4. Write to device folder (if user granted SAF / showDirectoryPicker handle)
+  let writtenToDeviceFolder = false;
+  const dirHandle = await getSavedDirectoryHandle();
+  if (dirHandle) {
+    try {
+      const granted = await ensureFolderPermission(
+        dirHandle,
+        allowFolderPermissionPrompt
+      );
+      if (granted) {
+        const { backupDir, databaseDir, imagesDir } =
+          await resolveBackupSubdirs(dirHandle);
+        await writeTextFile(databaseDir, fileName, jsonText);
+
+        for (const rec of existingImageMap.values()) {
+          const shortName = rec.path.replace(/^Images\//, '');
+          await writeBlobFileIfMissing(imagesDir, shortName, rec.blob);
+        }
+
+        const existingRecords = await listBackupRecords();
+        const combinedForInfo = [
+          {
+            id: backupId,
+            fileName,
+            createdAt,
+            trigger,
+            receiptCount: history.length,
+            imageCount: Object.keys(imageFiles).length,
+            byteSize,
+            encrypted: isEncrypted,
+            checksumSha256,
+            jsonText,
+            writtenToDeviceFolder: true,
+          },
+          ...existingRecords,
+        ].slice(0, settings.retentionCount);
+
+        const infoObj = await buildBackupInfoJson(
+          combinedForInfo,
+          settings.folderLabel
+        );
+        await writeTextFile(
+          backupDir,
+          'Backup_Info.json',
+          JSON.stringify(infoObj, null, 2)
+        );
+        writtenToDeviceFolder = true;
+      }
+    } catch {
+      writtenToDeviceFolder = false;
+    }
+  }
+
+  const record: BackupRecord = {
+    id: backupId,
+    fileName,
+    createdAt,
+    trigger,
+    receiptCount: history.length,
+    imageCount: Object.keys(imageFiles).length,
+    byteSize,
+    encrypted: isEncrypted,
+    checksumSha256,
+    jsonText,
+    writtenToDeviceFolder,
+  };
+
+  await idbPut(STORE_BACKUPS, record);
+
+  // 5. Retention cleanup (keep latest 7 / 15 / 30 backups)
+  const allAfter = await listBackupRecords();
+  const prunedIds: string[] = [];
+  if (allAfter.length > settings.retentionCount) {
+    const toRemove = allAfter.slice(settings.retentionCount);
+    for (const old of toRemove) {
+      await idbDelete(STORE_BACKUPS, old.id);
+      prunedIds.push(old.id);
+      if (writtenToDeviceFolder && dirHandle) {
+        try {
+          const { databaseDir } = await resolveBackupSubdirs(dirHandle);
+          await databaseDir.removeEntry(old.fileName);
+        } catch {
+          // Ignore missing files on disk
+        }
+      }
+    }
+  }
+
+  return { record, writtenToDeviceFolder, prunedIds };
+}
+
+export async function deleteBackupRecord(record: BackupRecord): Promise<void> {
+  await deleteBackupRecords([record]);
+}
+
+export async function deleteBackupRecords(
+  recordsToDelete: BackupRecord[]
+): Promise<void> {
+  if (recordsToDelete.length === 0) return;
+
+  for (const record of recordsToDelete) {
+    await idbDelete(STORE_BACKUPS, record.id);
+  }
+
+  const dirHandle = await getSavedDirectoryHandle();
+  if (dirHandle) {
+    try {
+      const granted = await ensureFolderPermission(dirHandle, false);
+      if (granted) {
+        const { backupDir, databaseDir } = await resolveBackupSubdirs(dirHandle);
+        for (const record of recordsToDelete) {
+          try {
+            await databaseDir.removeEntry(record.fileName);
+          } catch {
+            // Ignore if already deleted
+          }
+        }
+        const remaining = await listBackupRecords();
+        const infoObj = await buildBackupInfoJson(
+          remaining,
+          dirHandle.name || 'Documents/XanhSM_POS/Backup'
+        );
+        await writeTextFile(
+          backupDir,
+          'Backup_Info.json',
+          JSON.stringify(infoObj, null, 2)
+        );
+      }
+    } catch {
+      // Ignore folder access errors
+    }
+  }
+}
+
+export class BackupNeedsPasswordError extends Error {
+  constructor() {
+    super('Tệp sao lưu này được bảo vệ bằng mật khẩu. Vui lòng nhập mật khẩu để khôi phục.');
+    this.name = 'BackupNeedsPasswordError';
+  }
+}
+
+export interface ValidatedRestoreResult {
+  schemaVersion: number;
+  createdAt?: string;
+  history: ReceiptData[];
+  driverProfile?: DriverProfile;
+  paymentProfile?: PaymentQrProfile;
+  paperWidth?: PaperWidth;
+  activityLog?: ActivityLogEntry[];
+  imageFiles?: Record<string, string>;
+}
+
+export async function parseAndValidateBackupJson(
+  rawText: string,
+  password?: string
+): Promise<ValidatedRestoreResult> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('Tệp không đúng định dạng JSON hợp lệ (lỗi cú pháp).');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Cấu trúc dữ liệu bên trong tệp JSON không hợp lệ.');
+  }
+
+  // Case A: Schema v2 (Encrypted or Plain with SHA-256 checksum verification)
+  const obj = parsed as Record<string, unknown>;
+  if (obj.schemaVersion === 2) {
+    if (obj.encrypted === true) {
+      if (!password) {
+        throw new BackupNeedsPasswordError();
+      }
+      const encEnvelope = parsed as EncryptedBackupEnvelope;
+      const decryptedJson = await decryptTextAesGcm(encEnvelope, password);
+      const actualHash = await sha256Hex(decryptedJson);
+      if (
+        encEnvelope.checksumSha256 &&
+        actualHash !== encEnvelope.checksumSha256
+      ) {
+        throw new Error(
+          'Kiểm tra toàn vẹn SHA-256 thất bại: tệp sao lưu đã bị thay đổi hoặc hỏng.'
+        );
+      }
+      const body = JSON.parse(decryptedJson) as BackupDataBody;
+      return validateDataBody(2, encEnvelope.createdAt, body);
+    }
+
+    const plainEnvelope = parsed as PlainBackupEnvelope;
+    if (!plainEnvelope.data || typeof plainEnvelope.data !== 'object') {
+      throw new Error('Tệp sao lưu v2 thiếu khối dữ liệu chính.');
+    }
+    const canonical = JSON.stringify(plainEnvelope.data);
+    const actualHash = await sha256Hex(canonical);
+    if (
+      plainEnvelope.checksumSha256 &&
+      actualHash !== plainEnvelope.checksumSha256
+    ) {
+      throw new Error(
+        'Kiểm tra toàn vẹn SHA-256 thất bại: dữ liệu trong tệp JSON không khớp mã kiểm tra.'
+      );
+    }
+    return validateDataBody(2, plainEnvelope.createdAt, plainEnvelope.data);
+  }
+
+  // Case B: Schema v1 bundle ({ history, profile, paymentProfile })
+  if (Array.isArray(obj.history)) {
+    const validHistory = sanitizeReceiptArray(obj.history);
+    return {
+      schemaVersion: Number(obj.version) || 1,
+      createdAt:
+        typeof obj.exportedAt === 'string' ? obj.exportedAt : undefined,
+      history: validHistory,
+      driverProfile:
+        obj.profile && typeof obj.profile === 'object'
+          ? (obj.profile as DriverProfile)
+          : undefined,
+      paymentProfile:
+        obj.paymentProfile && typeof obj.paymentProfile === 'object'
+          ? (obj.paymentProfile as PaymentQrProfile)
+          : undefined,
+    };
+  }
+
+  // Case C: Raw ReceiptData[] array
+  if (Array.isArray(parsed)) {
+    return {
+      schemaVersion: 1,
+      history: sanitizeReceiptArray(parsed),
+    };
+  }
+
+  throw new Error(
+    'Tệp JSON không phải bản sao lưu hợp lệ của ứng dụng E-SMART POS.'
+  );
+}
+
+function sanitizeReceiptArray(rawItems: unknown[]): ReceiptData[] {
+  const valid = rawItems.filter(
+    (item): item is ReceiptData =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as ReceiptData).id === 'string' &&
+      typeof (item as ReceiptData).total_pay_display === 'string'
+  );
+  if (valid.length === 0 && rawItems.length > 0) {
+    throw new Error('Không có bản ghi biên lai hợp lệ nào trong tệp sao lưu.');
+  }
+  return valid;
+}
+
+function validateDataBody(
+  schemaVersion: number,
+  createdAt: string,
+  body: BackupDataBody
+): ValidatedRestoreResult {
+  if (!Array.isArray(body.history)) {
+    throw new Error('Danh sách lịch sử hóa đơn trong bản sao lưu không hợp lệ.');
+  }
+  return {
+    schemaVersion,
+    createdAt,
+    history: sanitizeReceiptArray(body.history),
+    driverProfile: body.driverProfile,
+    paymentProfile: body.paymentProfile,
+    paperWidth: body.extraSettings?.paperWidth,
+    activityLog: Array.isArray(body.activityLog) ? body.activityLog : undefined,
+    imageFiles: body.imageFiles,
+  };
+}
+
+export async function readBackupFilesFromSystemFolder(): Promise<{
+  totalFoundOnDisk: number;
+  importedCount: number;
+  imageCountOnDisk: number;
+}> {
+  const dirHandle = await getSavedDirectoryHandle();
+  if (!dirHandle) {
+    throw new Error(
+      'Chưa liên kết thư mục hệ thống. Vui lòng bấm "Cấp quyền đọc/ghi" hoặc "Chọn thư mục lưu trữ" trước.'
+    );
+  }
+
+  const granted = await ensureFolderPermission(dirHandle, true);
+  if (!granted) {
+    throw new Error(
+      'Chưa được cấp quyền đọc và ghi cho thư mục đã chọn.'
+    );
+  }
+
+  let databaseDir: DirectoryHandleLike = dirHandle;
+  let imagesDir: DirectoryHandleLike | null = null;
+
+  try {
+    const sub = await resolveBackupSubdirs(dirHandle);
+    databaseDir = sub.databaseDir;
+    imagesDir = sub.imagesDir;
+  } catch {
+    databaseDir = dirHandle;
+  }
+
+  const existingRecords = await listBackupRecords();
+  const existingNames = new Set(existingRecords.map((r) => r.fileName));
+  const existingIds = new Set(existingRecords.map((r) => r.id));
+
+  let totalFoundOnDisk = 0;
+  let importedCount = 0;
+  let imageCountOnDisk = 0;
+
+  if (databaseDir.values) {
+    for await (const entry of databaseDir.values()) {
+      if (entry.kind === 'directory' || !entry.name.toLowerCase().endsWith('.json')) {
+        continue;
+      }
+      if (entry.name === 'Backup_Info.json') continue;
+
+      totalFoundOnDisk += 1;
+      if (existingNames.has(entry.name)) continue;
+
+      try {
+        const fileHandle = entry as FileHandleLike;
+        const file = await fileHandle.getFile();
+        const rawText = await file.text();
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        const recordId =
+          typeof parsed.backupId === 'string'
+            ? parsed.backupId
+            : `disk_${file.lastModified}_${entry.name}`;
+        if (existingIds.has(recordId)) continue;
+
+        let receiptCount = 0;
+        let imageCount = 0;
+        let encrypted = false;
+        let checksumSha256 = '';
+        let createdAt = new Date(file.lastModified || Date.now()).toISOString();
+        let trigger: BackupTriggerType = 'manual';
+
+        if (parsed.schemaVersion === 2 && parsed.encrypted === true) {
+          encrypted = true;
+          checksumSha256 =
+            typeof parsed.checksumSha256 === 'string'
+              ? parsed.checksumSha256
+              : await sha256Hex(rawText);
+          if (typeof parsed.createdAt === 'string') createdAt = parsed.createdAt;
+          if (typeof parsed.trigger === 'string') {
+            trigger = parsed.trigger as BackupTriggerType;
+          }
+        } else {
+          const validated = await parseAndValidateBackupJson(rawText);
+          receiptCount = validated.history.length;
+          imageCount = validated.imageFiles
+            ? Object.keys(validated.imageFiles).length
+            : 0;
+          checksumSha256 =
+            typeof parsed.checksumSha256 === 'string'
+              ? parsed.checksumSha256
+              : await sha256Hex(rawText);
+          if (validated.createdAt) createdAt = validated.createdAt;
+          if (typeof parsed.trigger === 'string') {
+            trigger = parsed.trigger as BackupTriggerType;
+          }
+        }
+
+        const record: BackupRecord = {
+          id: recordId,
+          fileName: entry.name,
+          createdAt,
+          trigger,
+          receiptCount,
+          imageCount,
+          byteSize: new TextEncoder().encode(rawText).byteLength,
+          encrypted,
+          checksumSha256,
+          jsonText: rawText,
+          writtenToDeviceFolder: true,
+        };
+
+        await idbPut(STORE_BACKUPS, record);
+        existingIds.add(recordId);
+        existingNames.add(entry.name);
+        importedCount += 1;
+      } catch {
+        // Skip malformed or unrelated JSON files on disk
+      }
+    }
+  }
+
+  if (imagesDir?.values) {
+    try {
+      for await (const entry of imagesDir.values()) {
+        if (entry.kind !== 'directory') {
+          imageCountOnDisk += 1;
+        }
+      }
+    } catch {
+      // Ignore folder iteration errors
+    }
+  }
+
+  return { totalFoundOnDisk, importedCount, imageCountOnDisk };
+}
+
+function triggerDomBlobDownload(jsonText: string, fileName: string): void {
+  const blob = new Blob([jsonText], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  window.setTimeout(() => {
+    if (a.parentNode) a.parentNode.removeChild(a);
+  }, 1500);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+export async function downloadBackupJsonToDevice(
+  jsonText: string,
+  fileName: string
+): Promise<{ cancelled?: boolean; message: string }> {
+  const bridge = getAndroidBridge();
+
+  // 1. Try native OS Save File Picker on browsers that support it (not inside restricted iframes)
+  const savePicker = (
+    window as Window & {
+      showSaveFilePicker?: (opts?: {
+        suggestedName?: string;
+        types?: Array<{
+          description?: string;
+          accept: Record<string, string[]>;
+        }>;
+      }) => Promise<FileHandleLike>;
+    }
+  ).showSaveFilePicker;
+
+  if (!bridge && typeof savePicker === 'function') {
+    try {
+      const fh = await savePicker({
+        suggestedName: fileName,
+        types: [
+          {
+            description: 'Tệp sao lưu JSON',
+            accept: { 'application/json': ['.json'] },
+          },
+        ],
+      });
+      const writable = await fh.createWritable();
+      await writable.write(jsonText);
+      await writable.close();
+      return {
+        message: `Đã lưu tệp sao lưu "${fh.name || fileName}" trực tiếp vào thư mục bạn chọn.`,
+      };
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return { cancelled: true, message: 'Đã hủy lưu tệp.' };
+      }
+      // Fall through if SecurityError (cross-origin iframe) or unsupported
+    }
+  }
+
+  // 2. Android APK WebView: <a href="blob:..."> fails silently in Android DownloadManager.
+  // Write to linked SAF folder if available, request storage permission if needed, and invoke native Android chooser/share sheet.
+  if (bridge) {
+    if (bridge.hasStoragePermission && !bridge.hasStoragePermission()) {
+      bridge.requestStoragePermission?.();
+    }
+
+    let savedToSaf = false;
+    const dirHandle = await getSavedDirectoryHandle();
+    if (dirHandle) {
+      try {
+        const granted = await ensureFolderPermission(dirHandle, false);
+        if (granted) {
+          const { databaseDir } = await resolveBackupSubdirs(dirHandle);
+          await writeTextFile(databaseDir, fileName, jsonText);
+          savedToSaf = true;
+        }
+      } catch {
+        // Ignore SAF fallback error
+      }
+    }
+
+    if (bridge.sharePngBase64) {
+      const utf8Bytes = new TextEncoder().encode(jsonText);
+      const base64 = toBase64(utf8Bytes);
+      const ok = bridge.sharePngBase64(
+        base64,
+        fileName,
+        'file',
+        `Tệp sao lưu ${fileName}`,
+        `Bản sao lưu dữ liệu E-SMART POS (${fileName})`
+      );
+      if (ok) {
+        return {
+          message: savedToSaf
+            ? `Đã ghi "${fileName}" vào thư mục liên kết và mở hộp thoại Lưu tệp Android (chọn Tệp / Tải xuống / Drive).`
+            : `Đã mở trình lưu tệp Android cho "${fileName}" — hãy chọn "Tệp / Files", "Lưu vào Drive" hoặc ứng dụng quản lý tệp để lưu về máy.`,
+        };
+      }
+    }
+  }
+
+  // 3. If running online on a real HTTP(S) server (non-Capacitor localhost), prefer HTTP attachment endpoint on restrictive mobile WebViews (iOS/in-app)
+  const isCapacitorLocalhost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.protocol === 'file:');
+  const isMobileWebKit =
+    typeof navigator !== 'undefined' &&
+    /iPad|iPhone|iPod|Android/i.test(navigator.userAgent);
+
+  if (!bridge && !isCapacitorLocalhost && navigator.onLine && isMobileWebKit) {
+    try {
+      const resp = await fetch('/api/backup-download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName, content: jsonText }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          downloadUrl?: string;
+          fileName?: string;
+        };
+        if (data.downloadUrl) {
+          const a = document.createElement('a');
+          a.href = data.downloadUrl;
+          a.download = data.fileName || fileName;
+          a.rel = 'noopener';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          window.setTimeout(() => {
+            if (a.parentNode) a.parentNode.removeChild(a);
+          }, 1500);
+          return {
+            message: `Đang tải tệp "${fileName}" về thư mục Tải xuống (Downloads) của máy.`,
+          };
+        }
+      }
+    } catch {
+      // Fall back to standard Blob download
+    }
+  }
+
+  // 4. Standard Blob download fallback (Desktop browsers, Chrome, Firefox, Edge)
+  triggerDomBlobDownload(jsonText, fileName);
+  return {
+    message: `Đã tải tệp "${fileName}" về thư mục Tải xuống (Downloads) trên máy.`,
+  };
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Xanh SM POS - In Biên Lai K57",
+  "description": "Ứng dụng tạo và in biên lai nhiệt khổ K57/K80 từ mã QR, ảnh chụp chuyến đi và JSON, hỗ trợ RawBT và Bluetooth trên Android.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
