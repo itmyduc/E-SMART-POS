@@ -539,13 +539,14 @@ export async function shareReceiptImage(
     'logo_thermal'
   );
   const file = new File([blob], fileName, { type: 'image/png' });
-  const title =
+  const title = 'Hoá đơn Xanh SM';
+  const summaryTitleLine =
     receipt.order_id && receipt.order_id !== '---'
-      ? `HÓA ĐƠN XANH SM #${receipt.order_id}`
-      : 'HÓA ĐƠN XANH SM';
+      ? `Hoá đơn Xanh SM #${receipt.order_id}`
+      : 'Hoá đơn Xanh SM';
   const summaryLines = [
-    title,
-    'Dịch vụ: Xanh SM',
+    summaryTitleLine,
+    'Ứng dụng: Xanh SM Premium',
     `Thời gian: ${receipt.printed_at}`,
     `Điểm đón: ${receipt.pickup || '---'}`,
     `Điểm trả: ${receipt.dropoff || '---'}`,
