@@ -33,11 +33,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={handleClick}
-        className="min-h-[38px] sm:min-h-[40px] flex items-center gap-1.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+        title="Cài ứng dụng / APK"
+        aria-label="Cài ứng dụng hoặc APK"
+        className="min-h-[36px] sm:min-h-[40px] flex items-center gap-1.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
       >
-        <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-        <span className="sm:hidden">Cài App</span>
-        <span className="hidden sm:inline">Cài App / APK</span>
+        <Download className="w-4 h-4 shrink-0" />
+        <span className="hidden sm:inline">Cài APK</span>
       </button>
 
       {showIOSGuide && (

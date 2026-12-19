@@ -226,20 +226,23 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-slate-900">
-            Lịch sử biên lai đã tạo
+          <h2 className="text-base font-semibold text-slate-900 truncate">
+            Lịch sử hóa đơn
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Lưu ngoại tuyến trên thiết bị · {history.length} biên lai
+          <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
+            {history.length} biên lai · Lưu trên máy
           </p>
         </div>
         {history.length > 0 && (
           <button
             type="button"
             onClick={onClearHistory}
-            className="min-h-[40px] px-3 rounded-lg border border-slate-200 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors shrink-0 whitespace-nowrap"
+            title="Xóa tất cả"
+            aria-label="Xóa tất cả"
+            className="min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-slate-200 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap"
           >
-            Xóa tất cả
+            <Trash2 className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Xóa hết</span>
           </button>
         )}
       </div>
@@ -251,7 +254,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm theo mã chuyến, tài xế, địa chỉ, ngày..."
+            placeholder="Tìm mã, tài xế, địa chỉ..."
+            aria-label="Tìm kiếm biên lai"
             className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
           />
         </div>
@@ -275,7 +279,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           }`}
         >
           <PieChart className="w-4 h-4 shrink-0" />
-          <span className="truncate">Phân tích Tròn</span>
+          <span className="truncate">Tròn</span>
         </button>
 
         <button
@@ -290,7 +294,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           }`}
         >
           <BarChart3 className="w-4 h-4 shrink-0" />
-          <span className="truncate">Biểu đồ Cột</span>
+          <span className="truncate">Cột</span>
         </button>
       </div>
 
@@ -316,36 +320,30 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
               <span className="font-semibold text-slate-800 min-w-0 truncate">
-                {activeDayGroup
-                  ? `Thu nhập ${activeDayGroup.dayTitle}`
-                  : 'Tổng thu nhập tất cả các ngày'}
+                {activeDayGroup ? activeDayGroup.dayTitle : 'Tất cả ngày'}
               </span>
               <span className="tabular-nums shrink-0 whitespace-nowrap">
-                {summaryScope.receiptCount} biên lai
+                {summaryScope.receiptCount} chuyến
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-              <div className="p-3.5 sm:p-4">
-                <div className="text-xs text-slate-500">Số tiền thực nhận</div>
-                <div className="text-lg font-bold text-[#007070] tabular-nums mt-0.5">
+            <div className="grid grid-cols-3 divide-x divide-slate-100">
+              <div className="p-3 sm:p-4 min-w-0">
+                <div className="text-[11px] sm:text-xs text-slate-500 truncate">Thực nhận</div>
+                <div className="text-sm sm:text-lg font-bold text-[#007070] tabular-nums mt-0.5 truncate">
                   {formatVnd(summaryScope.totalReceived)}
                 </div>
               </div>
-              <div className="p-3.5 sm:p-4">
-                <div className="text-xs text-slate-500">
-                  Số tiền trừ khuyến mại
-                </div>
-                <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+              <div className="p-3 sm:p-4 min-w-0">
+                <div className="text-[11px] sm:text-xs text-slate-500 truncate">Khuyến mại</div>
+                <div className="text-sm sm:text-lg font-bold text-slate-900 tabular-nums mt-0.5 truncate">
                   {summaryScope.totalDiscount > 0
                     ? `-${formatVnd(summaryScope.totalDiscount)}`
                     : '0đ'}
                 </div>
               </div>
-              <div className="p-3.5 sm:p-4">
-                <div className="text-xs text-slate-500">
-                  Tổng trước khuyến mại
-                </div>
-                <div className="text-lg font-semibold text-slate-700 tabular-nums mt-0.5">
+              <div className="p-3 sm:p-4 min-w-0">
+                <div className="text-[11px] sm:text-xs text-slate-500 truncate">Trước KM</div>
+                <div className="text-sm sm:text-lg font-semibold text-slate-700 tabular-nums mt-0.5 truncate">
                   {formatVnd(summaryScope.totalBeforeDiscount)}
                 </div>
               </div>
@@ -355,20 +353,20 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           {/* Thống kê thu nhập phân chia theo từng ngày */}
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <Calendar className="w-3.5 h-3.5 text-[#008080]" />
-                <span>Thống kê thu nhập theo ngày</span>
-                <span className="font-normal text-slate-500 tabular-nums">
-                  ({dailyGroups.length} ngày)
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 min-w-0">
+                <Calendar className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+                <span className="truncate">Theo ngày</span>
+                <span className="font-normal text-slate-500 tabular-nums shrink-0">
+                  ({dailyGroups.length})
                 </span>
               </div>
               {activeDayKey && (
                 <button
                   type="button"
                   onClick={() => setSelectedDayKey(null)}
-                  className="min-h-[32px] px-2.5 rounded-lg text-xs font-medium text-[#007070] hover:bg-teal-50 transition-colors"
+                  className="min-h-[32px] px-2.5 rounded-lg text-xs font-medium text-[#007070] hover:bg-teal-50 transition-colors shrink-0"
                 >
-                  Xem tất cả ngày
+                  Tất cả
                 </button>
               )}
             </div>
@@ -434,12 +432,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
           <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
           <div className="text-sm font-medium text-slate-700">
-            {history.length === 0
-              ? 'Chưa có biên lai nào được lưu'
-              : 'Không tìm thấy biên lai phù hợp'}
+            {history.length === 0 ? 'Chưa có biên lai' : 'Không tìm thấy'}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Mỗi lần bạn quét mã QR hoặc in biên lai, bản sao sẽ tự động lưu tại đây để in lại nhanh.
+            Biên lai đã quét hoặc in sẽ tự lưu tại đây.
           </p>
         </div>
       ) : (
@@ -514,7 +510,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectReceipt(item)}
-                          aria-label="Mở lại để in"
+                          aria-label="In hóa đơn"
+                          title="In hóa đơn"
                           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#008080] hover:bg-teal-50 transition-colors"
                         >
                           <Printer className="w-4 h-4" />
@@ -522,7 +519,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => onDeleteReceipt(item.id)}
-                          aria-label="Xóa biên lai"
+                          aria-label="Xóa"
+                          title="Xóa"
                           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />

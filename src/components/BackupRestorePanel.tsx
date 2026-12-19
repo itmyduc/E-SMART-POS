@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   ChevronDown,
   Copy,
   Download,
@@ -10,6 +12,7 @@ import {
   FileJson,
   FolderOpen,
   HardDrive,
+  Loader2,
   Lock,
   RefreshCw,
   RotateCcw,
@@ -628,12 +631,12 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   };
 
   const statusText = isBackingUp
-    ? 'Đang sao lưu...'
+    ? 'Đang lưu...'
     : backupSettings.lastStatus === 'error'
-      ? `Lỗi: ${backupSettings.lastError || 'Không rõ nguyên nhân'}`
+      ? 'Lỗi sao lưu'
       : backupSettings.enabled
-        ? `Đang bật · Chu kỳ ${backupSettings.intervalDays} ngày`
-        : 'Đang tắt sao lưu tự động';
+        ? `Bật · ${backupSettings.intervalDays} ngày`
+        : 'Tắt';
 
   const lastBackupFormatted = backupSettings.lastBackupAt
     ? new Date(backupSettings.lastBackupAt).toLocaleString('vi-VN')
@@ -647,11 +650,40 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <HardDrive className="w-4 h-4 text-[#008080] shrink-0" />
             <h2 className="text-sm font-semibold text-slate-900 truncate">
-              Trạng thái sao lưu dữ liệu
+              Trạng thái sao lưu
             </h2>
           </div>
-          <span className="text-xs font-medium text-[#007070] whitespace-nowrap">
-            {statusText}
+          <span
+            title={
+              backupSettings.lastStatus === 'error'
+                ? backupSettings.lastError || 'Lỗi sao lưu'
+                : statusText
+            }
+            className="text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            {isBackingUp ? (
+              <Loader2 className="w-3.5 h-3.5 text-[#008080] animate-spin shrink-0" />
+            ) : backupSettings.lastStatus === 'error' ? (
+              <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+            ) : (
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  backupSettings.enabled ? 'bg-emerald-500' : 'bg-slate-400'
+                }`}
+                aria-hidden="true"
+              />
+            )}
+            <span
+              className={
+                backupSettings.lastStatus === 'error'
+                  ? 'text-red-700'
+                  : backupSettings.enabled
+                    ? 'text-[#007070]'
+                    : 'text-slate-500'
+              }
+            >
+              {statusText}
+            </span>
           </span>
         </div>
 
@@ -696,26 +728,28 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       </section>
 
       {notice && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed">
-          {notice}
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <span className="min-w-0 break-words">{notice}</span>
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-800 leading-relaxed">
-          {error}
+        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs sm:text-sm text-red-800 leading-relaxed flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <span className="min-w-0 break-words">{error}</span>
         </div>
       )}
 
-      {/* 2. CÀI ĐẶT SAO LƯU DỮ LIỆU */}
+      {/* 2. Cài đặt sao lưu */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm sm:text-base font-bold text-slate-900">
-              CÀI ĐẶT SAO LƯU DỮ LIỆU
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+              Cài đặt sao lưu
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Tự động sao lưu định kỳ, khi có dữ liệu mới hoặc quá hạn khi mở lại ứng dụng
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              Tự động định kỳ hoặc khi có dữ liệu mới
             </p>
           </div>
           <button
@@ -723,13 +757,13 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
             role="switch"
             aria-checked={backupSettings.enabled}
             onClick={handleToggleAuto}
-            className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               backupSettings.enabled
                 ? 'bg-[#008080] text-white'
                 : 'bg-slate-200 text-slate-700'
             }`}
           >
-            {backupSettings.enabled ? 'Đang BẬT' : 'Đang TẮT'}
+            {backupSettings.enabled ? 'Bật' : 'Tắt'}
           </button>
         </div>
 
@@ -806,25 +840,27 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               onClick={handleRequestReadWritePermission}
               className="min-h-[40px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
-              Cấp quyền đọc/ghi
+              Cấp quyền
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleChooseFolder}
-              className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              title="Chọn thư mục lưu"
+              className="min-h-[44px] min-w-0 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
             >
               <FolderOpen className="w-4 h-4 text-[#008080] shrink-0" />
-              <span className="truncate">Chọn thư mục lưu</span>
+              <span className="truncate">Thư mục</span>
             </button>
 
             <button
               type="button"
               onClick={handleReadFromSystemFolder}
               disabled={isSyncingFolder}
-              className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              title="Đọc từ thư mục"
+              className="min-h-[44px] min-w-0 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
             >
               <RefreshCw
                 className={`w-4 h-4 text-[#008080] shrink-0 ${
@@ -832,17 +868,18 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                 }`}
               />
               <span className="truncate">
-                {isSyncingFolder ? 'Đang đọc...' : 'Đọc từ thư mục'}
+                {isSyncingFolder ? 'Đang đọc' : 'Đồng bộ'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowFolderModal(true)}
-              className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              title="Mở thư mục sao lưu"
+              className="min-h-[44px] min-w-0 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
             >
-              <FolderOpen className="w-4 h-4 text-slate-600 shrink-0" />
-              <span className="truncate">Mở thư mục sao lưu</span>
+              <HardDrive className="w-4 h-4 text-slate-600 shrink-0" />
+              <span className="truncate">Quản lý</span>
             </button>
           </div>
         </div>
@@ -921,7 +958,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               <RefreshCw
                 className={`w-4 h-4 shrink-0 ${isBackingUp ? 'animate-spin' : ''}`}
               />
-              <span>{isBackingUp ? 'Đang sao lưu...' : 'SAO LƯU NGAY'}</span>
+              <span className="truncate">{isBackingUp ? 'Đang sao lưu...' : 'Sao lưu ngay'}</span>
             </button>
 
             <button
@@ -930,7 +967,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               className="min-h-[48px] flex items-center justify-center gap-2 rounded-xl border border-[#008080] bg-teal-50/60 hover:bg-teal-50 text-[#007070] text-sm font-semibold transition-colors px-4"
             >
               <Upload className="w-4 h-4 shrink-0" />
-              <span>KHÔI PHỤC DỮ LIỆU</span>
+              <span className="truncate">Khôi phục</span>
             </button>
           </div>
 
@@ -941,7 +978,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
             className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors px-4"
           >
             <Share2 className="w-4 h-4 text-[#008080] shrink-0" />
-            <span>Gửi tệp JSON vào Google Drive / Zalo</span>
+            <span className="truncate">Chia sẻ Drive / Zalo</span>
           </button>
 
           <input
@@ -960,15 +997,15 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         <div className="p-4 sm:px-5 border-b border-slate-100 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <FileJson className="w-4 h-4 text-[#008080] shrink-0" />
-                <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                  Lịch sử bản sao lưu (Database)
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                  Lịch sử sao lưu
                 </h3>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                {records.length} / {backupSettings.retentionCount} bản lưu trữ ·{' '}
-                {formatBytes(databaseTotalBytes)} dữ liệu JSON
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
+                {records.length} / {backupSettings.retentionCount} bản ·{' '}
+                {formatBytes(databaseTotalBytes)}
               </p>
             </div>
 
@@ -978,7 +1015,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                 onClick={handlePruneOldRecords}
                 className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 transition-colors"
               >
-                Dọn bớt bản cũ
+                Dọn bản cũ
               </button>
             )}
           </div>
@@ -1010,10 +1047,10 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               >
                 {(
                   [
-                    { id: 'all', label: `Tất cả (${filterCounts.all})` },
-                    { id: 'manual', label: `Thủ công (${filterCounts.manual})` },
-                    { id: 'auto', label: `Tự động (${filterCounts.auto})` },
-                    { id: 'encrypted', label: `Mã hóa (${filterCounts.encrypted})` },
+                    { id: 'all', label: 'Tất cả', count: filterCounts.all },
+                    { id: 'manual', label: 'Tay', count: filterCounts.manual },
+                    { id: 'auto', label: 'Tự động', count: filterCounts.auto },
+                    { id: 'encrypted', label: 'Mã hóa', count: filterCounts.encrypted },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -1025,13 +1062,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                       setHistoryFilter(tab.id);
                       setShowAllRecords(false);
                     }}
-                    className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap truncate ${
+                    className={`min-h-[38px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap truncate ${
                       historyFilter === tab.id
                         ? 'bg-white text-[#007070] shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {tab.label}
+                    <span>{tab.label}</span>
+                    <span className="hidden sm:inline opacity-70 tabular-nums"> ({tab.count})</span>
                   </button>
                 ))}
               </div>
@@ -1410,6 +1448,8 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFolderModal(false)}
+                title="Đóng"
+                aria-label="Đóng"
                 className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 shrink-0"
               >
                 <X className="w-4 h-4" />
@@ -1420,35 +1460,38 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setFolderTab('database')}
-                className={`min-h-[38px] rounded-lg text-xs font-semibold ${
+                title="Thư mục Database"
+                className={`min-h-[38px] min-w-0 px-1.5 rounded-lg text-xs font-semibold truncate ${
                   folderTab === 'database'
                     ? 'bg-white text-[#007070] shadow-sm'
                     : 'text-slate-600'
                 }`}
               >
-                Database/ ({records.length})
+                Dữ liệu ({records.length})
               </button>
               <button
                 type="button"
                 onClick={() => setFolderTab('images')}
-                className={`min-h-[38px] rounded-lg text-xs font-semibold ${
+                title="Thư mục Images"
+                className={`min-h-[38px] min-w-0 px-1.5 rounded-lg text-xs font-semibold truncate ${
                   folderTab === 'images'
                     ? 'bg-white text-[#007070] shadow-sm'
                     : 'text-slate-600'
                 }`}
               >
-                Images/ ({images.length})
+                Ảnh ({images.length})
               </button>
               <button
                 type="button"
                 onClick={() => setFolderTab('info')}
-                className={`min-h-[38px] rounded-lg text-xs font-semibold ${
+                title="Backup_Info.json"
+                className={`min-h-[38px] min-w-0 px-1.5 rounded-lg text-xs font-semibold truncate ${
                   folderTab === 'info'
                     ? 'bg-white text-[#007070] shadow-sm'
                     : 'text-slate-600'
                 }`}
               >
-                Backup_Info.json
+                Thông tin
               </button>
             </div>
 

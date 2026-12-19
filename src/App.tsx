@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Bluetooth,
   CheckCircle2,
   Download,
   History,
   Info,
+  Loader2,
   Mail,
   Printer,
   QrCode,
   Receipt,
   Share2,
   Wallet,
+  Wifi,
   WifiOff,
   X,
   Zap,
@@ -120,6 +123,7 @@ export default function App() {
   const [isBluetoothPrinting, setIsBluetoothPrinting] = useState(false);
   const [sharingChannel, setSharingChannel] =
     useState<ShareTargetChannel | null>(null);
+  const [showConnTip, setShowConnTip] = useState(false);
 
   const [backupSettings, setBackupSettings] = useState<BackupSettings>(() =>
     loadBackupSettings()
@@ -565,12 +569,12 @@ export default function App() {
       {/* Paper Width Selector & Title */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Bản xem trước biên lai nhiệt
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-slate-900 truncate">
+              Xem trước hóa đơn
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {paperWidth === '58mm' ? 'Khổ giấy K57 (58mm)' : 'Khổ giấy K80 (80mm)'}
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              {paperWidth === '58mm' ? 'Khổ K57 (58mm)' : 'Khổ K80 (80mm)'}
             </p>
           </div>
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
@@ -606,8 +610,8 @@ export default function App() {
         {/* Toggle Show / Hide Payment QR on Print */}
         <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-800">
-              Mã QR thanh toán khi in
+            <div className="text-xs font-semibold text-slate-800 truncate">
+              QR thanh toán
             </div>
             <div className="text-[11px] text-slate-500 truncate">
               {paymentProfile.bankName} · {paymentProfile.accountHolder}
@@ -628,7 +632,7 @@ export default function App() {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Ẩn QR
+              Ẩn
             </button>
             <button
               type="button"
@@ -644,20 +648,22 @@ export default function App() {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Hiện QR
+              Hiện
             </button>
           </div>
         </div>
 
         {/* Print Feedback */}
         {printError && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800 leading-relaxed">
-            {printError}
+          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800 leading-relaxed flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span className="min-w-0 break-words">{printError}</span>
           </div>
         )}
         {printMessage && (
-          <div className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs text-teal-900 leading-relaxed">
-            {printMessage}
+          <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs text-teal-900 leading-relaxed flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span className="min-w-0 break-words">{printMessage}</span>
           </div>
         )}
 
@@ -666,41 +672,49 @@ export default function App() {
           <button
             type="button"
             onClick={handleSystemPrint}
+            title="In hóa đơn qua RawBT hoặc hệ thống"
             className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-sm font-semibold transition-all px-4"
           >
             <Printer className="w-4 h-4 shrink-0" />
-            <span>In biên lai (RawBT / Hệ thống)</span>
+            <span className="truncate">In hóa đơn</span>
           </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleRawBTDirect}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-3"
+              title="Gửi lệnh ESC/POS thẳng sang RawBT"
+              className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-1.5 sm:px-2.5"
             >
               <Zap className="w-3.5 h-3.5 text-[#008080] shrink-0" />
-              <span className="whitespace-nowrap">Gửi thẳng RawBT</span>
+              <span className="truncate">RawBT</span>
             </button>
 
             <button
               type="button"
               onClick={handleBluetoothPrint}
               disabled={isBluetoothPrinting}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-medium transition-colors px-3"
+              title="In qua máy in nhiệt Bluetooth"
+              className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-1.5 sm:px-2.5"
             >
-              <Bluetooth className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="whitespace-nowrap">
-                {isBluetoothPrinting ? 'Đang kết nối...' : 'In Bluetooth'}
+              {isBluetoothPrinting ? (
+                <Loader2 className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-spin" />
+              ) : (
+                <Bluetooth className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              )}
+              <span className="truncate">
+                {isBluetoothPrinting ? 'Đang nối' : 'Bluetooth'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={handleDownloadPng}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-3"
+              title="Lưu ảnh hóa đơn PNG"
+              className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-1.5 sm:px-2.5"
             >
               <Download className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-              <span className="whitespace-nowrap">Lưu ảnh PNG</span>
+              <span className="truncate">Lưu PNG</span>
             </button>
           </div>
 
@@ -709,11 +723,16 @@ export default function App() {
               type="button"
               onClick={() => handleShareReceipt('zalo')}
               disabled={sharingChannel !== null}
+              title="Chia sẻ hóa đơn qua Zalo"
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/60 hover:bg-blue-50 disabled:opacity-60 text-blue-800 text-xs font-semibold transition-colors px-2 sm:px-3"
             >
-              <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              {sharingChannel === 'zalo' ? (
+                <Loader2 className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-spin" />
+              ) : (
+                <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              )}
               <span className="truncate">
-                {sharingChannel === 'zalo' ? 'Đang tạo ảnh...' : 'Chia sẻ Zalo'}
+                {sharingChannel === 'zalo' ? 'Đang tạo...' : 'Zalo'}
               </span>
             </button>
 
@@ -721,11 +740,16 @@ export default function App() {
               type="button"
               onClick={() => handleShareReceipt('mail')}
               disabled={sharingChannel !== null}
+              title="Gửi hóa đơn qua email"
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold transition-colors px-2 sm:px-3"
             >
-              <Mail className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+              {sharingChannel === 'mail' ? (
+                <Loader2 className="w-3.5 h-3.5 text-[#008080] shrink-0 animate-spin" />
+              ) : (
+                <Mail className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+              )}
               <span className="truncate">
-                {sharingChannel === 'mail' ? 'Đang tạo ảnh...' : 'Gửi qua Mail'}
+                {sharingChannel === 'mail' ? 'Đang tạo...' : 'Mail'}
               </span>
             </button>
           </div>
@@ -757,39 +781,42 @@ export default function App() {
           </a>
 
           {/* Zone 2: Desktop Single-Line Navigation Links */}
-          <nav className="hidden md:flex items-center gap-6 lg:gap-8 text-sm font-medium">
+          <nav className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium">
             <button
               type="button"
               onClick={() => setActiveTab('create')}
-              className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 activeTab === 'create' || activeTab === 'preview'
                   ? 'border-[#008080] text-slate-900'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              Tạo & In biên lai
+              <Printer className="w-4 h-4 shrink-0" />
+              <span>In hóa đơn</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('payment')}
-              className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 activeTab === 'payment'
                   ? 'border-[#008080] text-slate-900'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              QR thanh toán
+              <QrCode className="w-4 h-4 shrink-0" />
+              <span>VietQR</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors tabular-nums ${
                 activeTab === 'history'
                   ? 'border-[#008080] text-slate-900'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              Lịch sử ({history.length})
+              <History className="w-4 h-4 shrink-0" />
+              <span>Lịch sử ({history.length})</span>
             </button>
             <button
               type="button"
@@ -797,18 +824,47 @@ export default function App() {
                 setActiveTab('about');
                 setAboutSection('overview');
               }}
-              className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 activeTab === 'about'
                   ? 'border-[#008080] text-slate-900'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              Giới thiệu
+              <Info className="w-4 h-4 shrink-0" />
+              <span>Thông tin</span>
             </button>
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Live Connection Status Icon + Primary Action */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
+            <button
+              type="button"
+              onClick={() => setShowConnTip((prev) => !prev)}
+              onBlur={() => window.setTimeout(() => setShowConnTip(false), 180)}
+              title={isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}
+              aria-label={isOnline ? 'Trạng thái: Đang hoạt động' : 'Trạng thái: Ngoại tuyến'}
+              className="w-9 h-9 rounded-xl border border-slate-200/80 bg-slate-50/80 hover:bg-slate-100 flex items-center justify-center relative shrink-0 transition-colors"
+            >
+              {isOnline ? (
+                <Wifi className="w-4 h-4 text-emerald-600" />
+              ) : (
+                <WifiOff className="w-4 h-4 text-slate-400" />
+              )}
+              <span
+                aria-hidden="true"
+                className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-white ${
+                  isOnline ? 'bg-emerald-500' : 'bg-slate-400'
+                }`}
+              />
+            </button>
+            {showConnTip && (
+              <div
+                role="status"
+                className="absolute right-0 top-11 z-50 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-medium whitespace-nowrap shadow-lg"
+              >
+                {isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}
+              </div>
+            )}
             <PWAInstallButton
               onOpenInstallTab={() => {
                 setActiveTab('about');
@@ -821,10 +877,11 @@ export default function App() {
 
       {/* Offline Status Banner */}
       {!isOnline && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-center gap-2 print:hidden">
-          <WifiOff className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            Đang ngoại tuyến — Bạn vẫn có thể quét QR, nhập JSON và in biên lai bình thường.
+        <div className="bg-slate-100 border-b border-slate-200 px-3 py-2 text-xs text-slate-700 flex items-center justify-center gap-2 print:hidden">
+          <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
+          <WifiOff className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+          <span className="truncate">
+            Ngoại tuyến · Vẫn quét QR và in bình thường.
           </span>
         </div>
       )}
@@ -832,19 +889,24 @@ export default function App() {
       {/* Auto-Backup Notification Banner */}
       {backupToast && (
         <div
-          className={`border-b px-4 py-2 text-xs flex items-center justify-center gap-2 print:hidden ${
+          className={`border-b px-3 py-2 text-xs flex items-center justify-center gap-2 print:hidden ${
             backupToast.type === 'error'
               ? 'bg-red-50 border-red-200 text-red-900'
               : 'bg-teal-50 border-teal-200 text-teal-900'
           }`}
         >
-          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{backupToast.message}</span>
+          {backupToast.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          )}
+          <span className="truncate min-w-0">{backupToast.message}</span>
           <button
             type="button"
             onClick={() => setBackupToast(null)}
-            aria-label="Đóng thông báo sao lưu"
-            className="ml-1 p-1 rounded hover:bg-black/5 shrink-0"
+            title="Đóng"
+            aria-label="Đóng thông báo"
+            className="ml-1 p-1 rounded-lg hover:bg-black/5 shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -857,10 +919,10 @@ export default function App() {
         <div className="hidden md:flex items-end justify-between mb-6 print:hidden">
           <div>
             <h1 className="font-display text-2xl font-bold text-slate-900">
-              E-SMART POS · In biên lai nhiệt
+              E-SMART POS · In hóa đơn
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              Khổ K57 (58mm) · Hỗ trợ RawBT, Bluetooth ESC/POS & Quét ảnh AI
+              Khổ K57/K80 · RawBT, Bluetooth &amp; AI
             </p>
           </div>
         </div>
@@ -982,33 +1044,37 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Bottom Tab Bar (60px height + safe-area inset for Xiaomi gesture bar) */}
+      {/* Mobile Bottom Tab Bar (iOS minimalist icon + short label) */}
       <nav
-        aria-label="Điều hướng ứng dụng"
+        aria-label="Điều hướng"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 pb-[env(safe-area-inset-bottom)] bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 items-center print:hidden"
       >
         <button
           type="button"
           onClick={() => setActiveTab('create')}
-          className={`h-[60px] min-w-0 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+          aria-label="Tạo mới"
+          title="Tạo mới"
+          className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
             activeTab === 'create' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
           <QrCode className="w-5 h-5 shrink-0" />
-          <span className="text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
-            Tạo mới
+          <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
+            Tạo
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('preview')}
-          className={`h-[60px] min-w-0 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+          aria-label="In hóa đơn"
+          title="In hóa đơn"
+          className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
             activeTab === 'preview' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
           <Receipt className="w-5 h-5 shrink-0" />
-          <span className="text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
+          <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
             In HĐ
           </span>
         </button>
@@ -1016,25 +1082,29 @@ export default function App() {
         <button
           type="button"
           onClick={() => setActiveTab('payment')}
-          className={`h-[60px] min-w-0 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+          aria-label="VietQR"
+          title="VietQR"
+          className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
             activeTab === 'payment' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
           <Wallet className="w-5 h-5 shrink-0" />
-          <span className="text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
-            QR tiền
+          <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
+            VietQR
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('history')}
-          className={`h-[60px] min-w-0 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+          aria-label="Lịch sử"
+          title="Lịch sử"
+          className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
             activeTab === 'history' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
           <History className="w-5 h-5 shrink-0" />
-          <span className="text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
+          <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
             Lịch sử
           </span>
         </button>
@@ -1042,13 +1112,15 @@ export default function App() {
         <button
           type="button"
           onClick={() => setActiveTab('about')}
-          className={`h-[60px] min-w-0 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+          aria-label="Thông tin"
+          title="Thông tin"
+          className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
             activeTab === 'about' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
           <Info className="w-5 h-5 shrink-0" />
-          <span className="text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
-            Giới thiệu
+          <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
+            Thông tin
           </span>
         </button>
       </nav>

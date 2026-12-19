@@ -601,10 +601,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Segmented Sub-Navigation: Tổng quan | Sao lưu | Cài APK (preserved exactly) */}
+      {/* Segmented Sub-Navigation: Tổng quan | Sao lưu | Cài APK */}
       <div
         role="tablist"
-        aria-label="Mục trong Giới thiệu"
+        aria-label="Mục thông tin"
         className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-200/75 border border-slate-200/80"
       >
         <button
@@ -612,14 +612,14 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
           role="tab"
           aria-selected={activeSection === 'overview'}
           onClick={() => onChangeSection('overview')}
-          className={`min-h-[44px] px-2 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+          className={`min-h-[44px] min-w-0 px-1.5 sm:px-3 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
             activeSection === 'overview'
               ? 'bg-white text-[#007070] shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Info className="w-4 h-4 shrink-0" />
-          <span>Tổng quan</span>
+          <span className="truncate">Tổng quan</span>
         </button>
 
         <button
@@ -627,14 +627,14 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
           role="tab"
           aria-selected={activeSection === 'backup'}
           onClick={() => onChangeSection('backup')}
-          className={`min-h-[44px] px-2 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+          className={`min-h-[44px] min-w-0 px-1.5 sm:px-3 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
             activeSection === 'backup'
               ? 'bg-white text-[#007070] shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <HardDrive className="w-4 h-4 shrink-0" />
-          <span>Sao lưu</span>
+          <span className="truncate">Sao lưu</span>
         </button>
 
         <button
@@ -642,14 +642,14 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
           role="tab"
           aria-selected={activeSection === 'apk'}
           onClick={() => onChangeSection('apk')}
-          className={`min-h-[44px] px-2 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+          className={`min-h-[44px] min-w-0 px-1.5 sm:px-3 rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
             activeSection === 'apk'
               ? 'bg-white text-[#007070] shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Smartphone className="w-4 h-4 shrink-0" />
-          <span>Cài APK</span>
+          <span className="truncate">Cài APK</span>
         </button>
       </div>
 
@@ -699,28 +699,32 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
               {/* Unboxed Dynamic Version Metadata */}
               <div className="mt-5 pt-4 border-t border-black/[0.06] dark:border-white/[0.08] grid grid-cols-3 divide-x divide-black/[0.06] dark:divide-white/[0.08]">
-                <div className="px-2">
-                  <div className="text-[11px] text-[#6E6E73] dark:text-[#8E8E93]">
+                <div className="px-1.5 min-w-0">
+                  <div className="text-[11px] text-[#6E6E73] dark:text-[#8E8E93] truncate">
                     Phiên bản
                   </div>
-                  <div className="mt-0.5 text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                  <div className="mt-0.5 text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums truncate">
                     {versionName}
                   </div>
                 </div>
-                <div className="px-2">
-                  <div className="text-[11px] text-[#6E6E73] dark:text-[#8E8E93]">
-                    Phiên bản Build
+                <div className="px-1.5 min-w-0">
+                  <div className="text-[11px] text-[#6E6E73] dark:text-[#8E8E93] truncate">
+                    Build
                   </div>
-                  <div className="mt-0.5 text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                  <div className="mt-0.5 text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums truncate">
                     {buildNumber}
                   </div>
                 </div>
-                <div className="px-2">
-                  <div className="text-[11px] text-[#6E6E73] dark:text-[#8E8E93]">
+                <div className="px-1.5 min-w-0" title="Đang hoạt động">
+                  <div className="text-[11px] text-[#6E6E73] dark:text-[#8E8E93] truncate">
                     Trạng thái
                   </div>
-                  <div className="mt-0.5 text-sm font-semibold text-[#007070] dark:text-[#5EEAD4]">
-                    Đang hoạt động
+                  <div className="mt-0.5 text-sm font-semibold text-[#1E8E3E] dark:text-[#30D158] inline-flex items-center justify-center gap-1.5 max-w-full">
+                    <span
+                      className="w-2 h-2 rounded-full bg-[#34C759] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Hoạt động</span>
                   </div>
                 </div>
               </div>

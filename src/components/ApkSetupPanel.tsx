@@ -200,11 +200,11 @@ keytool -genkeypair -v \\
             className="w-11 h-11 rounded-xl shrink-0"
           />
           <div className="flex-1 min-w-0">
-            <h2 className="text-base font-semibold text-slate-900">
-              File APK đã đóng gói & ký số cài đặt rời
+            <h2 className="text-base font-semibold text-slate-900 truncate">
+              Cài đặt APK Android
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-              Cài trực tiếp trên nhiều điện thoại Android (Android 6–15+) qua Zalo, Drive hoặc cáp USB mà không cần đưa lên Google Play.
+            <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
+              Cài trực tiếp trên Android 6–15+ không cần Google Play.
             </p>
           </div>
         </div>
@@ -261,33 +261,35 @@ keytool -genkeypair -v \\
             className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center"
           >
             <Download className="w-4 h-4 shrink-0" />
-            <span className="truncate">Tải ngay {APK_META.fileName} ({APK_META.sizeLabel})</span>
+            <span className="truncate">Tải APK ({APK_META.sizeLabel})</span>
           </a>
 
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={handleShareApkLink}
+              title="Chia sẻ link tải APK"
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3"
             >
               <Share2 className="w-3.5 h-3.5 text-[#008080] shrink-0" />
-              <span className="truncate">Gửi link tải APK</span>
+              <span className="truncate">Chia sẻ</span>
             </button>
 
             <button
               type="button"
               onClick={handleCopyApkLink}
+              title="Sao chép link APK"
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3"
             >
               {copiedLink ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-[#007070] shrink-0" />
-                  <span className="text-[#007070] truncate">Đã chép link</span>
+                  <span className="text-[#007070] truncate">Đã chép</span>
                 </>
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span className="truncate">Sao chép link APK</span>
+                  <span className="truncate">Sao chép</span>
                 </>
               )}
             </button>

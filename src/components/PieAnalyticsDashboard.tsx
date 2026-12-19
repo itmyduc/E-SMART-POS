@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Calendar,
+  CheckCircle2,
   ChevronRight,
   DollarSign,
   Download,
   Eye,
   EyeOff,
   FileText,
+  Loader2,
   RefreshCw,
   ShoppingBag,
   X,
@@ -358,18 +361,18 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
               : 'bg-white/80 border-slate-200 shadow-xs hover:border-slate-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 tracking-wide uppercase">
-              GIÁ TRỊ (Đ)
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-slate-500 truncate">
+              Giá trị
             </span>
-            <div className="w-8 h-8 rounded-full bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
-              <DollarSign className="w-4 h-4" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+              <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight tabular-nums mt-2 truncate">
+          <div className="text-base sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums mt-2 truncate">
             {formatVnd(snapshot.totalVisibleAmountVnd)}
           </div>
-          <div className="text-[11px] text-slate-500 tabular-nums mt-1 truncate">
+          <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 truncate">
             {snapshot.periodLabel}
           </div>
         </button>
@@ -378,25 +381,26 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
         <button
           type="button"
           onClick={() => setMetric('count')}
-          className={`p-4 rounded-[20px] border text-left transition-all ${
+          className={`p-3.5 sm:p-4 rounded-[20px] border text-left transition-all min-w-0 ${
             metric === 'count'
               ? 'bg-white border-slate-900 shadow-md ring-2 ring-slate-900/10'
               : 'bg-white/80 border-slate-200 shadow-xs hover:border-slate-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 tracking-wide uppercase">
-              SỐ CHUYẾN
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-slate-500 truncate">
+              Số chuyến
             </span>
-            <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              <ShoppingBag className="w-4 h-4" />
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight tabular-nums mt-2 truncate">
-            {snapshot.totalVisibleCount} <span className="text-xs font-medium text-slate-500">chuyến</span>
+          <div className="text-base sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums mt-2 truncate">
+            {snapshot.totalVisibleCount}{' '}
+            <span className="text-xs font-medium text-slate-500">chuyến</span>
           </div>
-          <div className="text-[11px] text-slate-500 tabular-nums mt-1 truncate">
-            {snapshot.totalVisibleDistanceKm.toFixed(1)} km tổng cộng
+          <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 truncate">
+            {snapshot.totalVisibleDistanceKm.toFixed(1)} km
           </div>
         </button>
       </div>
@@ -406,11 +410,11 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
         {/* Card Header & Chart Style toggle */}
         <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h4 className="text-sm font-bold text-slate-900 truncate">
-              Phân tích chi tiết &amp; Tỷ trọng
+            <h4 className="text-sm font-semibold text-slate-900 truncate">
+              Tỷ trọng chi tiết
             </h4>
-            <p className="text-[11px] text-slate-500 tabular-nums">
-              Cập nhật lúc {refreshedTimeLabel}
+            <p className="text-[11px] text-slate-500 tabular-nums truncate">
+              Cập nhật {refreshedTimeLabel}
             </p>
           </div>
 
@@ -443,6 +447,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
             <button
               type="button"
               onClick={handleRefresh}
+              title="Làm mới"
               aria-label="Làm mới"
               className="min-h-[34px] min-w-[34px] p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors flex items-center justify-center"
             >
@@ -733,41 +738,49 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
         {/* Export Footer Bar */}
         <div className="px-4 py-3 sm:px-5 bg-slate-50 border-t border-slate-100 space-y-2">
           {exportError && (
-            <div className="text-xs text-rose-700 font-medium">
-              {exportError}
+            <div className="text-xs text-rose-700 font-medium flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{exportError}</span>
             </div>
           )}
           {exportMessage && (
-            <div className="text-xs text-teal-700 font-medium">
-              {exportMessage}
+            <div className="text-xs text-teal-700 font-medium flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>{exportMessage}</span>
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500">
-              Xuất báo cáo tài chính iOS
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-500 truncate">
+              Xuất báo cáo
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={exportState !== null}
                 onClick={() => handleExport('png')}
+                title="Lưu ảnh PNG"
                 className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
-                <Download className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                <span>
-                  {exportState === 'png' ? 'Đang tạo...' : 'Lưu ảnh PNG'}
-                </span>
+                {exportState === 'png' ? (
+                  <Loader2 className="w-3.5 h-3.5 text-teal-700 shrink-0 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                )}
+                <span>PNG</span>
               </button>
               <button
                 type="button"
                 disabled={exportState !== null}
                 onClick={() => handleExport('pdf')}
+                title="Xuất PDF"
                 className="min-h-[38px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
-                <FileText className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {exportState === 'pdf' ? 'Đang xuất...' : 'Xuất PDF'}
-                </span>
+                {exportState === 'pdf' ? (
+                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>PDF</span>
               </button>
             </div>
           </div>

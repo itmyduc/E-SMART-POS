@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
+  AlertCircle,
   Camera,
   CameraOff,
+  CheckCircle2,
   FileCode2,
+  FileText,
   ImagePlus,
+  Loader2,
   Sparkles,
   SquarePen,
 } from 'lucide-react';
@@ -91,7 +95,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
         (decodedText) => {
           try {
             const parsed = parseXanhSMJson(decodedText, 'qr-camera', profile);
-            setStatusNotice('Đã quét thành công mã QR từ camera.');
+            setStatusNotice('Đã quét mã QR.');
             setStatusError(null);
             onApplyReceipt(parsed, true);
             stopCamera();
@@ -99,7 +103,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
             setStatusError(
               err instanceof Error
                 ? err.message
-                : 'Mã QR không đúng định dạng JSON cuốc xe.'
+                : 'Mã QR không đúng định dạng.'
             );
           }
         },
@@ -110,7 +114,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
     } catch {
       setIsCameraActive(false);
       setStatusError(
-        'Không thể mở camera. Vui lòng cấp quyền Camera hoặc dùng nút Chọn ảnh QR.'
+        'Không mở được camera. Hãy cấp quyền hoặc chọn ảnh QR.'
       );
     }
   };
@@ -119,7 +123,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
     new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Không đọc được tệp ảnh.'));
+      reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
       reader.readAsDataURL(file);
     });
 
@@ -142,11 +146,11 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
       try {
         const decoded = await fileScanner.scanFile(file, false);
         const parsed = parseXanhSMJson(decoded, 'qr-image', profile);
-        setStatusNotice('Đã giải mã QR từ ảnh và tạo biên lai thành công.');
+        setStatusNotice('Đã giải mã QR từ ảnh.');
         onApplyReceipt(parsed, true);
       } catch {
         setStatusError(
-          'Không tìm thấy mã QR rõ nét trong ảnh. Bạn có thể bấm "AI Đọc ảnh chuyến đi" bên dưới để tự động nhận diện chữ từ ảnh chụp màn hình.'
+          'Không thấy mã QR rõ nét. Nhấn "AI đọc ảnh" bên dưới để nhận diện tự động.'
         );
       } finally {
         try {
@@ -157,7 +161,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
       }
     } catch (err) {
       setStatusError(
-        err instanceof Error ? err.message : 'Không thể xử lý tệp ảnh đã chọn.'
+        err instanceof Error ? err.message : 'Không xử lý được ảnh.'
       );
     } finally {
       setIsScanningFile(false);
@@ -213,11 +217,11 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
         created_at_iso: new Date().toISOString(),
       };
 
-      setStatusNotice('AI đã trích xuất thông tin cuốc xe từ ảnh thành công.');
+      setStatusNotice('Đã đọc ảnh bằng AI.');
       onApplyReceipt(nextReceipt, true);
     } catch (err) {
       setStatusError(
-        err instanceof Error ? err.message : 'Lỗi kết nối AI nhận diện ảnh.'
+        err instanceof Error ? err.message : 'Lỗi kết nối AI.'
       );
     } finally {
       setIsAiScanning(false);
@@ -229,11 +233,11 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
     setStatusNotice(null);
     try {
       const parsed = parseXanhSMJson(jsonText, 'json', profile);
-      setStatusNotice('Đã tạo biên lai từ văn bản JSON.');
+      setStatusNotice('Đã tạo biên lai từ JSON.');
       onApplyReceipt(parsed, true);
     } catch (err) {
       setStatusError(
-        err instanceof Error ? err.message : 'Nội dung JSON không hợp lệ.'
+        err instanceof Error ? err.message : 'JSON không hợp lệ.'
       );
     }
   };
@@ -242,7 +246,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
     setStatusError(null);
     setJsonText(SAMPLE_XANH_SM_JSON);
     const parsed = parseXanhSMJson(SAMPLE_XANH_SM_JSON, 'sample', profile);
-    setStatusNotice('Đã nạp dữ liệu cuốc xe mẫu để xem trước và in thử.');
+    setStatusNotice('Đã nạp mẫu thử.');
     onApplyReceipt(parsed, true);
   };
 
@@ -265,8 +269,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
           }`}
         >
           <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="truncate sm:hidden">Quét QR</span>
-          <span className="hidden sm:inline truncate">Quét QR / Ảnh</span>
+          <span className="truncate">Quét QR</span>
         </button>
         <button
           type="button"
@@ -281,7 +284,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
           }`}
         >
           <FileCode2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="truncate">Dán JSON</span>
+          <span className="truncate">JSON</span>
         </button>
         <button
           type="button"
@@ -302,13 +305,15 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
 
       {/* Feedback Banner */}
       {statusError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-800 leading-relaxed">
-          {statusError}
+        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs sm:text-sm text-red-800 leading-relaxed flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <span className="min-w-0 break-words">{statusError}</span>
         </div>
       )}
       {statusNotice && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed">
-          {statusNotice}
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <span className="min-w-0 break-words">{statusNotice}</span>
         </div>
       )}
 
@@ -329,14 +334,16 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
             disabled={isScanningFile}
             className="w-full min-h-[76px] flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-[#008080] bg-teal-50/40 hover:bg-teal-50/80 active:scale-[0.99] transition-all px-4 py-4 text-[#007070]"
           >
-            <ImagePlus className="w-6 h-6" />
+            {isScanningFile ? (
+              <Loader2 className="w-6 h-6 animate-spin" />
+            ) : (
+              <ImagePlus className="w-6 h-6" />
+            )}
             <span className="text-sm font-semibold text-center">
-              {isScanningFile
-                ? 'Đang giải mã ảnh QR...'
-                : 'Chọn ảnh QR hoặc ảnh chụp chuyến đi'}
+              {isScanningFile ? 'Đang quét ảnh...' : 'Chọn ảnh QR / chuyến đi'}
             </span>
             <span className="text-xs text-slate-500 text-center">
-              Hỗ trợ quét QR tự động hoặc đọc chữ bằng AI nếu ảnh không có QR
+              Tự quét QR hoặc đọc chữ AI
             </span>
           </button>
 
@@ -353,13 +360,12 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               {isCameraActive ? (
                 <>
                   <CameraOff className="w-4 h-4 shrink-0" />
-                  <span className="truncate">Tắt Camera</span>
+                  <span className="truncate">Tắt camera</span>
                 </>
               ) : (
                 <>
                   <Camera className="w-4 h-4 shrink-0 text-[#008080]" />
-                  <span className="truncate sm:hidden">Mở Camera</span>
-                  <span className="hidden sm:inline truncate">Quét bằng Camera</span>
+                  <span className="truncate">Mở camera</span>
                 </>
               )}
             </button>
@@ -369,7 +375,8 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               onClick={handleLoadSample}
               className="min-h-[46px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 text-xs sm:text-sm font-medium transition-colors px-2 sm:px-3"
             >
-              <span className="truncate">Nạp cuốc mẫu</span>
+              <FileText className="w-4 h-4 shrink-0 text-slate-500" />
+              <span className="truncate">Mẫu thử</span>
             </button>
           </div>
 
@@ -380,11 +387,13 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               disabled={isAiScanning}
               className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-medium transition-colors px-4"
             >
-              <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
-              <span>
-                {isAiScanning
-                  ? 'AI đang đọc thông tin chuyến đi...'
-                  : 'AI Đọc ảnh chuyến đi vừa chọn'}
+              {isAiScanning ? (
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
+              )}
+              <span className="truncate">
+                {isAiScanning ? 'Đang đọc ảnh...' : 'AI đọc ảnh'}
               </span>
             </button>
           )}
@@ -405,7 +414,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               htmlFor="json-input"
               className="block text-xs font-medium text-slate-700 mb-1.5"
             >
-              Văn bản JSON cuốc xe
+              JSON cuốc xe
             </label>
             <textarea
               id="json-input"
@@ -416,20 +425,20 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#008080]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={handleParseJson}
-              className="min-h-[46px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-4"
+              className="min-h-[46px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-3 truncate"
             >
-              Tạo biên lai từ JSON
+              Tạo biên lai
             </button>
             <button
               type="button"
               onClick={handleLoadSample}
-              className="min-h-[46px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors px-4"
+              className="min-h-[46px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors px-3 truncate"
             >
-              Dùng mẫu thử
+              Mẫu thử
             </button>
           </div>
         </div>
@@ -496,7 +505,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              Điểm đón (Pick Up)
+              Điểm đón
             </label>
             <input
               type="text"
@@ -509,7 +518,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">
-              Điểm trả (Drop Off)
+              Điểm trả
             </label>
             <input
               type="text"
@@ -522,7 +531,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1 truncate">
                 Quãng đường
               </label>
               <input
@@ -533,8 +542,8 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Cước phí (Fee)
+              <label className="block text-xs font-medium text-slate-600 mb-1 truncate">
+                Cước phí
               </label>
               <input
                 type="text"
@@ -544,7 +553,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1 truncate">
                 Dịch vụ thêm
               </label>
               <input
@@ -555,7 +564,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1 truncate">
                 Phụ phí
               </label>
               <input
@@ -568,7 +577,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1 truncate">
                 Giảm giá
               </label>
               <input
@@ -579,7 +588,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#007070] mb-1">
+              <label className="block text-xs font-semibold text-[#007070] mb-1 truncate">
                 Tổng tiền
               </label>
               <input
@@ -594,9 +603,9 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
           <button
             type="button"
             onClick={() => onApplyReceipt({ ...receipt, source: 'manual' }, true)}
-            className="w-full min-h-[46px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors"
+            className="w-full min-h-[46px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-4 truncate"
           >
-            Cập nhật & Xem trước biên lai
+            Xem trước &amp; In
           </button>
         </div>
       )}

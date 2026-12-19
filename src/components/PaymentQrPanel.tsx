@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   Copy,
   Maximize2,
+  Pencil,
   Printer,
   QrCode,
   RotateCcw,
-  Settings2,
   Upload,
   X,
 } from 'lucide-react';
@@ -194,7 +195,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
               }`}
             >
               <QrCode className="w-4 h-4 shrink-0" />
-              <span className="truncate">Ảnh QR của tôi</span>
+              <span className="truncate">Ảnh QR</span>
             </button>
 
             <button
@@ -206,34 +207,37 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span className="truncate">VietQR kèm số tiền</span>
+              <span className="truncate">VietQR số tiền</span>
             </button>
           </div>
 
       {notice && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs sm:text-sm text-teal-900">
-          {notice}
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <span className="min-w-0 break-words">{notice}</span>
         </div>
       )}
 
       {/* Main QR Card */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Mã QR chuyển khoản cá nhân
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-slate-900 truncate">
+              QR thanh toán
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
               {paymentProfile.bankName} · {paymentProfile.accountHolder}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setIsFullscreen(true)}
-            className="min-h-[40px] px-3 flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
+            title="Phóng to QR"
+            aria-label="Phóng to QR"
+            className="min-h-[40px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
           >
-            <Maximize2 className="w-3.5 h-3.5" />
-            <span>Phóng to</span>
+            <Maximize2 className="w-4 h-4" />
+            <span className="hidden sm:inline">Phóng to</span>
           </button>
         </div>
 
@@ -242,7 +246,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-700">
-                Tạo mã VietQR có sẵn số tiền cuốc xe
+                Tạo VietQR theo số tiền
               </span>
               {parseVndAmount(receipt.total_pay_display) > 0 && (
                 <button
@@ -250,7 +254,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
                   onClick={handleUseReceiptAmount}
                   className="text-xs font-semibold text-[#008080] hover:underline whitespace-nowrap"
                 >
-                  Lấy từ biên lai ({receipt.total_pay_display})
+                  Dùng số tiền ({receipt.total_pay_display})
                 </button>
               )}
             </div>
@@ -343,11 +347,11 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
         {/* Receipt Integration Toggle */}
         <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-3 cursor-pointer">
           <div className="min-w-0">
-            <div className="text-sm font-medium text-slate-900">
-              In kèm QR thanh toán ở cuối biên lai K57
+            <div className="text-sm font-medium text-slate-900 truncate">
+              In kèm QR cuối hóa đơn
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              Tự động thêm mã VietQR (kèm số tiền cuốc xe) vào phần cuối giấy in nhiệt
+            <div className="text-xs text-slate-500 mt-0.5 truncate">
+              Tự chèn VietQR theo số tiền
             </div>
           </div>
           <input
@@ -364,32 +368,35 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
         </label>
 
         {/* Actions */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium transition-colors px-3"
+            title="Đổi ảnh QR"
+            className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-2"
           >
             <Upload className="w-4 h-4 text-[#008080] shrink-0" />
-            <span>Đổi ảnh QR khác</span>
+            <span className="truncate">Đổi ảnh</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsEditingBank((v) => !v)}
-            className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium transition-colors px-3"
+            title="Sửa tài khoản"
+            className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-2"
           >
-            <Settings2 className="w-4 h-4 text-slate-600 shrink-0" />
-            <span>Sửa thông tin TK</span>
+            <Pencil className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+            <span className="truncate">Sửa TK</span>
           </button>
 
           <button
             type="button"
             onClick={handlePrintWithQr}
-            className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs sm:text-sm font-semibold transition-colors px-3"
+            title="In hóa đơn kèm QR"
+            className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-[11px] sm:text-xs font-semibold transition-colors px-2"
           >
             <Printer className="w-4 h-4 shrink-0" />
-            <span>In biên lai kèm QR</span>
+            <span className="truncate">In kèm QR</span>
           </button>
         </div>
 

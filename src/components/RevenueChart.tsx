@@ -65,12 +65,12 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
           <div className="w-8 h-8 rounded-xl bg-teal-50 text-[#007070] flex items-center justify-center shrink-0">
             <BarChart3 className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900">
-              Biểu đồ phân tích trực quan
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-slate-900 truncate">
+              Biểu đồ cột
             </h3>
-            <p className="text-xs text-slate-500">
-              {chartMode === 'revenue' ? 'Thống kê dòng tiền theo ngày' : 'Tần suất chuyến đi theo ngày'}
+            <p className="text-xs text-slate-500 truncate">
+              {chartMode === 'revenue' ? 'Doanh thu theo ngày' : 'Số chuyến theo ngày'}
             </p>
           </div>
         </div>
@@ -79,26 +79,28 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
           <button
             type="button"
             onClick={() => setChartMode('revenue')}
-            className={`min-h-[36px] px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
+            className={`min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 whitespace-nowrap ${
               chartMode === 'revenue'
                 ? 'bg-white text-[#007070] shadow-sm font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <DollarSign className="w-3.5 h-3.5" />
-            <span>Doanh thu</span>
+            <DollarSign className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Thu</span>
+            <span className="hidden sm:inline">Doanh thu</span>
           </button>
           <button
             type="button"
             onClick={() => setChartMode('trips')}
-            className={`min-h-[36px] px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
+            className={`min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 whitespace-nowrap ${
               chartMode === 'trips'
                 ? 'bg-white text-[#007070] shadow-sm font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>Số chuyến</span>
+            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Chuyến</span>
+            <span className="hidden sm:inline">Số chuyến</span>
           </button>
         </div>
       </div>
@@ -253,7 +255,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
             Khuyến mại
           </span>
         </div>
-        <span>Chạm vào cột bất kỳ để lọc ngày</span>
+        <span className="truncate">Chạm cột để lọc</span>
       </div>
     </div>
   );
