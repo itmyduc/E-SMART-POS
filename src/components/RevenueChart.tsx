@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { BarChart3, TrendingUp, Calendar, DollarSign } from 'lucide-react';
+import {
+  IconBarChart,
+  IconCalendar,
+  IconRevenue,
+  IconTile,
+  IconTrend,
+} from './AppIcons';
 
 interface DaySummary {
   dayKey: string;
@@ -62,9 +68,9 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
       {/* Chart Header & Mode Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-teal-50 text-[#007070] flex items-center justify-center shrink-0">
-            <BarChart3 className="w-4 h-4" />
-          </div>
+          <IconTile tone="brand" size="md">
+            <IconBarChart className="w-4 h-4" />
+          </IconTile>
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-slate-900 truncate">
               Biểu đồ cột
@@ -85,7 +91,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <DollarSign className="w-3.5 h-3.5 shrink-0" />
+            <IconRevenue active={chartMode === 'revenue'} className="w-3.5 h-3.5" />
             <span className="sm:hidden">Thu</span>
             <span className="hidden sm:inline">Doanh thu</span>
           </button>
@@ -98,7 +104,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+            <IconTrend active={chartMode === 'trips'} className="w-3.5 h-3.5" />
             <span className="sm:hidden">Chuyến</span>
             <span className="hidden sm:inline">Số chuyến</span>
           </button>
@@ -109,7 +115,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
       {activeGroup && (
         <div className="rounded-xl bg-teal-50/80 border border-teal-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#007070] shrink-0" />
+            <IconCalendar className="w-4 h-4 text-[#007070]" />
             <span className="font-semibold text-slate-900">{activeGroup.dayTitle}</span>
             <span className="text-slate-500">({activeGroup.receipts.length} chuyến)</span>
           </div>

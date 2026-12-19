@@ -14,10 +14,14 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
+          'icon-monochrome.svg',
+          'favicon-32x32.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'xanhsm-receipt-logo-mono.png',
+          'assets/aistudio/Xanh_SM_logo.svg_93f10231.webp',
         ],
         manifest: {
           id: '/',
@@ -25,13 +29,19 @@ export default defineConfig(() => {
           short_name: 'E-SMART POS',
           description:
             'E-SMART POS — Ứng dụng tạo và in biên lai nhiệt khổ K57/K80 từ mã QR, ảnh chụp chuyến đi và JSON, hỗ trợ RawBT và Bluetooth trên Android.',
-          theme_color: '#008080',
-          background_color: '#F4F6F6',
+          theme_color: '#0A4D9E',
+          background_color: '#0A4D9E',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
           scope: '/',
           icons: [
+            {
+              src: '/icon.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'any',
+            },
             {
               src: '/pwa-192x192.png',
               sizes: '192x192',
@@ -54,7 +64,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
           navigateFallbackDenylist: [/^\/downloads\//, /^\/api\//],
           runtimeCaching: [
             {

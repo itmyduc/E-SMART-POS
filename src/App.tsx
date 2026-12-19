@@ -1,23 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  Bluetooth,
-  CheckCircle2,
-  Download,
-  History,
-  Info,
-  Loader2,
-  Mail,
-  Printer,
-  QrCode,
-  Receipt,
-  Share2,
-  Wallet,
-  Wifi,
-  WifiOff,
-  X,
-  Zap,
-} from 'lucide-react';
+  IconBluetooth,
+  IconClose,
+  IconDownload,
+  IconError,
+  IconHistory,
+  IconInfo,
+  IconLoading,
+  IconMail,
+  IconOffline,
+  IconOnline,
+  IconPrinter,
+  IconQrCode,
+  IconQuickPrint,
+  IconReceipt,
+  IconShare,
+  IconSuccess,
+  IconWallet,
+  StatusDot,
+} from './components/AppIcons';
+import { BrandMark } from './components/BrandLogo';
 import {
   AboutSection,
   DeveloperAboutPanel,
@@ -656,13 +658,13 @@ export default function App() {
         {/* Print Feedback */}
         {printError && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800 leading-relaxed flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <IconError className="w-4 h-4 text-red-600 mt-0.5" />
             <span className="min-w-0 break-words">{printError}</span>
           </div>
         )}
         {printMessage && (
           <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs text-teal-900 leading-relaxed flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5" />
             <span className="min-w-0 break-words">{printMessage}</span>
           </div>
         )}
@@ -675,7 +677,7 @@ export default function App() {
             title="In hóa đơn qua RawBT hoặc hệ thống"
             className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-sm font-semibold transition-all px-4"
           >
-            <Printer className="w-4 h-4 shrink-0" />
+            <IconPrinter className="w-4 h-4" />
             <span className="truncate">In hóa đơn</span>
           </button>
 
@@ -686,7 +688,7 @@ export default function App() {
               title="Gửi lệnh ESC/POS thẳng sang RawBT"
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-1.5 sm:px-2.5"
             >
-              <Zap className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+              <IconQuickPrint className="w-3.5 h-3.5 text-[#008080]" />
               <span className="truncate">RawBT</span>
             </button>
 
@@ -698,9 +700,9 @@ export default function App() {
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-1.5 sm:px-2.5"
             >
               {isBluetoothPrinting ? (
-                <Loader2 className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-spin" />
+                <IconLoading className="w-3.5 h-3.5 text-blue-600 animate-spin" />
               ) : (
-                <Bluetooth className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <IconBluetooth className="w-3.5 h-3.5 text-blue-600" />
               )}
               <span className="truncate">
                 {isBluetoothPrinting ? 'Đang nối' : 'Bluetooth'}
@@ -713,7 +715,7 @@ export default function App() {
               title="Lưu ảnh hóa đơn PNG"
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-1.5 sm:px-2.5"
             >
-              <Download className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              <IconDownload className="w-3.5 h-3.5 text-slate-600" />
               <span className="truncate">Lưu PNG</span>
             </button>
           </div>
@@ -727,9 +729,9 @@ export default function App() {
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/60 hover:bg-blue-50 disabled:opacity-60 text-blue-800 text-xs font-semibold transition-colors px-2 sm:px-3"
             >
               {sharingChannel === 'zalo' ? (
-                <Loader2 className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-spin" />
+                <IconLoading className="w-3.5 h-3.5 text-blue-600 animate-spin" />
               ) : (
-                <Share2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <IconShare className="w-3.5 h-3.5 text-blue-600" />
               )}
               <span className="truncate">
                 {sharingChannel === 'zalo' ? 'Đang tạo...' : 'Zalo'}
@@ -744,9 +746,9 @@ export default function App() {
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold transition-colors px-2 sm:px-3"
             >
               {sharingChannel === 'mail' ? (
-                <Loader2 className="w-3.5 h-3.5 text-[#008080] shrink-0 animate-spin" />
+                <IconLoading className="w-3.5 h-3.5 text-[#008080] animate-spin" />
               ) : (
-                <Mail className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+                <IconMail className="w-3.5 h-3.5 text-[#008080]" />
               )}
               <span className="truncate">
                 {sharingChannel === 'mail' ? 'Đang tạo...' : 'Mail'}
@@ -770,13 +772,9 @@ export default function App() {
               e.preventDefault();
               setActiveTab('create');
             }}
-            className="min-w-0 flex items-center gap-2 font-display text-sm sm:text-base lg:text-lg font-bold tracking-tight text-[#007070] shrink"
+            className="min-w-0 flex items-center gap-2 font-display text-sm sm:text-base lg:text-lg font-bold tracking-tight text-[#0A4D9E] shrink"
           >
-            <img
-              src="/pwa-192x192.png"
-              alt=""
-              className="w-7 h-7 rounded-lg shrink-0"
-            />
+            <BrandMark size={28} decorative />
             <span className="truncate">E-SMART POS</span>
           </a>
 
@@ -791,7 +789,10 @@ export default function App() {
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Printer className="w-4 h-4 shrink-0" />
+              <IconPrinter
+                active={activeTab === 'create' || activeTab === 'preview'}
+                className="w-4 h-4"
+              />
               <span>In hóa đơn</span>
             </button>
             <button
@@ -803,7 +804,7 @@ export default function App() {
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              <QrCode className="w-4 h-4 shrink-0" />
+              <IconQrCode active={activeTab === 'payment'} className="w-4 h-4" />
               <span>VietQR</span>
             </button>
             <button
@@ -815,7 +816,7 @@ export default function App() {
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              <History className="w-4 h-4 shrink-0" />
+              <IconHistory active={activeTab === 'history'} className="w-4 h-4" />
               <span>Lịch sử ({history.length})</span>
             </button>
             <button
@@ -830,7 +831,7 @@ export default function App() {
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Info className="w-4 h-4 shrink-0" />
+              <IconInfo active={activeTab === 'about'} className="w-4 h-4" />
               <span>Thông tin</span>
             </button>
           </nav>
@@ -843,18 +844,16 @@ export default function App() {
               onBlur={() => window.setTimeout(() => setShowConnTip(false), 180)}
               title={isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}
               aria-label={isOnline ? 'Trạng thái: Đang hoạt động' : 'Trạng thái: Ngoại tuyến'}
-              className="w-9 h-9 rounded-xl border border-slate-200/80 bg-slate-50/80 hover:bg-slate-100 flex items-center justify-center relative shrink-0 transition-colors"
+              className="w-9 h-9 rounded-xl border border-black/[0.06] bg-white/70 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] hover:bg-slate-100/80 flex items-center justify-center relative shrink-0 transition-colors"
             >
               {isOnline ? (
-                <Wifi className="w-4 h-4 text-emerald-600" />
+                <IconOnline className="w-4 h-4 text-[#1E8E3E]" />
               ) : (
-                <WifiOff className="w-4 h-4 text-slate-400" />
+                <IconOffline className="w-4 h-4 text-[#8E8E93]" />
               )}
-              <span
-                aria-hidden="true"
-                className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-white ${
-                  isOnline ? 'bg-emerald-500' : 'bg-slate-400'
-                }`}
+              <StatusDot
+                state={isOnline ? 'online' : 'offline'}
+                className="absolute top-1.5 right-1.5 ring-2 ring-white"
               />
             </button>
             {showConnTip && (
@@ -878,8 +877,8 @@ export default function App() {
       {/* Offline Status Banner */}
       {!isOnline && (
         <div className="bg-slate-100 border-b border-slate-200 px-3 py-2 text-xs text-slate-700 flex items-center justify-center gap-2 print:hidden">
-          <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" aria-hidden="true" />
-          <WifiOff className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+          <StatusDot state="offline" />
+          <IconOffline className="w-3.5 h-3.5 text-slate-500" />
           <span className="truncate">
             Ngoại tuyến · Vẫn quét QR và in bình thường.
           </span>
@@ -896,9 +895,9 @@ export default function App() {
           }`}
         >
           {backupToast.type === 'error' ? (
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            <IconError className="w-4 h-4 text-red-600" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <IconSuccess className="w-4 h-4 text-emerald-600" />
           )}
           <span className="truncate min-w-0">{backupToast.message}</span>
           <button
@@ -908,7 +907,7 @@ export default function App() {
             aria-label="Đóng thông báo"
             className="ml-1 p-1 rounded-lg hover:bg-black/5 shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
+            <IconClose className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -1058,7 +1057,7 @@ export default function App() {
             activeTab === 'create' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
-          <QrCode className="w-5 h-5 shrink-0" />
+          <IconQrCode active={activeTab === 'create'} className="w-5 h-5" />
           <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
             Tạo
           </span>
@@ -1073,7 +1072,7 @@ export default function App() {
             activeTab === 'preview' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
-          <Receipt className="w-5 h-5 shrink-0" />
+          <IconReceipt active={activeTab === 'preview'} className="w-5 h-5" />
           <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
             In HĐ
           </span>
@@ -1088,7 +1087,7 @@ export default function App() {
             activeTab === 'payment' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
-          <Wallet className="w-5 h-5 shrink-0" />
+          <IconWallet active={activeTab === 'payment'} className="w-5 h-5" />
           <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
             VietQR
           </span>
@@ -1103,7 +1102,7 @@ export default function App() {
             activeTab === 'history' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
-          <History className="w-5 h-5 shrink-0" />
+          <IconHistory active={activeTab === 'history'} className="w-5 h-5" />
           <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
             Lịch sử
           </span>
@@ -1118,7 +1117,7 @@ export default function App() {
             activeTab === 'about' ? 'text-[#008080]' : 'text-slate-500'
           }`}
         >
-          <Info className="w-5 h-5 shrink-0" />
+          <IconInfo active={activeTab === 'about'} className="w-5 h-5" />
           <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap truncate max-w-full">
             Thông tin
           </span>

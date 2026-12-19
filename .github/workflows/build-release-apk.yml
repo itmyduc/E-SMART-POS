@@ -110,6 +110,9 @@ jobs:
           fi
           npx cap sync android
           python3 scripts/merge-android-manifest.py android-apk/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          if [ -d android-apk/res ]; then
+            cp -rf android-apk/res/. android/app/src/main/res/
+          fi
           if [ -f android/app/src/main/res/values/strings.xml ]; then
             python3 -c "
           import os, re

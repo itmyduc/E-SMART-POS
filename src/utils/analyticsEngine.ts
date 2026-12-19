@@ -1,4 +1,5 @@
 import { ReceiptData, ReceiptSource } from '../types/receipt';
+import { BRAND_COLORS, BRAND_NAME, drawBrandEmblemOnCanvas } from './brandLogo';
 import { getAndroidBridge } from './thermalPrinter';
 import { parseVndAmount } from './vietqr';
 
@@ -701,14 +702,17 @@ function renderAnalyticsReportCanvas(
   ctx.fillRect(0, 0, width, height);
 
   // Header band
-  ctx.fillStyle = accent;
+  const headerAccent = isDark ? '#38BDF8' : BRAND_COLORS.primaryStart;
+  ctx.fillStyle = headerAccent;
   ctx.fillRect(0, 0, width, 10);
+
+  drawBrandEmblemOnCanvas(ctx, 64, 42, 38, { withTile: true });
 
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillStyle = accent;
+  ctx.fillStyle = headerAccent;
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText('XANH SM POS · BÁO CÁO PHÂN TÍCH TRỰC QUAN', 64, 52);
+  ctx.fillText(`${BRAND_NAME} · BÁO CÁO PHÂN TÍCH TRỰC QUAN`, 114, 49);
 
   ctx.fillStyle = textMain;
   ctx.font = 'bold 42px sans-serif';

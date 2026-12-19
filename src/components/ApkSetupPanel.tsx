@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
 import {
-  Check,
-  CheckCircle2,
-  Copy,
-  Download,
-  FileCode,
-  HardDrive,
-  Printer,
-  Share2,
-  Smartphone,
-} from 'lucide-react';
+  IconCheck,
+  IconCopy,
+  IconDevice,
+  IconDownload,
+  IconFileCode,
+  IconPrinter,
+  IconShare,
+  IconStorage,
+  IconSuccess,
+  IconTile,
+} from './AppIcons';
 import { DriverProfile, PaperWidth } from '../types/receipt';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { getAndroidBridge } from '../utils/thermalPrinter';
+import { DEFAULT_IMAGES_FOLDER_LABEL } from '../utils/storagePaths';
+import { BrandMark } from './BrandLogo';
 
 interface ApkSetupPanelProps {
   profile: DriverProfile;
@@ -194,9 +197,9 @@ keytool -genkeypair -v \\
       {/* Section 1: Signed APK Direct Download & Sideload Guide */}
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start gap-3">
-          <img
-            src="/pwa-192x192.png"
-            alt="E-SMART POS"
+          <BrandMark
+            size={44}
+            label="E-SMART POS"
             className="w-11 h-11 rounded-xl shrink-0"
           />
           <div className="flex-1 min-w-0">
@@ -260,7 +263,7 @@ keytool -genkeypair -v \\
             download={APK_META.fileName}
             className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center"
           >
-            <Download className="w-4 h-4 shrink-0" />
+            <IconDownload className="w-4 h-4" />
             <span className="truncate">Tải APK ({APK_META.sizeLabel})</span>
           </a>
 
@@ -271,7 +274,7 @@ keytool -genkeypair -v \\
               title="Chia sẻ link tải APK"
               className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3"
             >
-              <Share2 className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+              <IconShare className="w-3.5 h-3.5 text-[#008080]" />
               <span className="truncate">Chia sẻ</span>
             </button>
 
@@ -283,12 +286,12 @@ keytool -genkeypair -v \\
             >
               {copiedLink ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-[#007070] shrink-0" />
+                  <IconCheck className="w-3.5 h-3.5 text-[#007070]" />
                   <span className="text-[#007070] truncate">Đã chép</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <IconCopy className="w-3.5 h-3.5 text-slate-500" />
                   <span className="truncate">Sao chép</span>
                 </>
               )}
@@ -315,9 +318,9 @@ keytool -genkeypair -v \\
       {/* Section 2: Instant WebAPK Install */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-            <Smartphone className="w-5 h-5" />
-          </div>
+          <IconTile tone="neutral" size="xl">
+            <IconDevice className="w-5 h-5" />
+          </IconTile>
           <div className="flex-1">
             <h2 className="text-base font-semibold text-slate-900">
               Hoặc cài nhanh qua trình duyệt (WebAPK / iOS)
@@ -330,7 +333,7 @@ keytool -genkeypair -v \\
 
         {isInstalled ? (
           <div className="flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-sm font-medium text-teal-900">
-            <CheckCircle2 className="w-4 h-4 text-[#008080] shrink-0" />
+            <IconSuccess className="w-4 h-4 text-[#008080]" />
             <span>Ứng dụng đã được cài đặt trên thiết bị này.</span>
           </div>
         ) : isInstallable ? (
@@ -339,7 +342,7 @@ keytool -genkeypair -v \\
             onClick={install}
             className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#008080] text-[#007070] hover:bg-teal-50 text-sm font-semibold transition-colors px-4"
           >
-            <Download className="w-4 h-4" />
+            <IconDownload className="w-4 h-4" />
             <span>Ghim ứng dụng vào màn hình chính</span>
           </button>
         ) : isIOS ? (
@@ -363,16 +366,16 @@ keytool -genkeypair -v \\
       {/* Section 2.5: Storage Access Permission (Device Memory) */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#008080] flex items-center justify-center shrink-0">
-            <HardDrive className="w-5 h-5" />
-          </div>
+          <IconTile tone="brand" size="xl">
+            <IconStorage className="w-5 h-5" />
+          </IconTile>
           <div className="flex-1 min-w-0">
             <h2 className="text-base font-semibold text-slate-900">
               Quyền truy cập bộ nhớ máy (Lưu ảnh hóa đơn)
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
               Cho phép lưu trực tiếp hình ảnh hóa đơn vào thư mục{' '}
-              <span className="font-mono text-slate-800">Pictures/XanhSM_POS</span>{' '}
+              <span className="font-mono text-slate-800">{DEFAULT_IMAGES_FOLDER_LABEL}</span>{' '}
               hoặc <span className="font-mono text-slate-800">Download</span> trên điện thoại.
             </p>
           </div>
@@ -381,7 +384,7 @@ keytool -genkeypair -v \\
         {bridge?.requestStoragePermission ? (
           storageGranted ? (
             <div className="flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900">
-              <CheckCircle2 className="w-4 h-4 text-[#008080] shrink-0" />
+              <IconSuccess className="w-4 h-4 text-[#008080]" />
               <span>Đã cấp quyền truy cập bộ nhớ máy.</span>
             </div>
           ) : (
@@ -390,7 +393,7 @@ keytool -genkeypair -v \\
               onClick={handleRequestStorage}
               className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-4"
             >
-              <HardDrive className="w-4 h-4" />
+              <IconStorage className="w-4 h-4" />
               <span>Cấp quyền truy cập bộ nhớ máy</span>
             </button>
           )
@@ -404,7 +407,7 @@ keytool -genkeypair -v \\
       {/* Section 3: Driver Defaults & Thermal Paper */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5">
         <div className="flex items-center gap-2.5">
-          <Printer className="w-5 h-5 text-[#008080]" />
+          <IconPrinter className="w-5 h-5 text-[#008080]" />
           <h2 className="text-base font-semibold text-slate-900">
             Cấu hình mặc định cho tài xế & khổ giấy
           </h2>
@@ -473,7 +476,7 @@ keytool -genkeypair -v \\
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <FileCode className="w-5 h-5 text-slate-600 shrink-0" />
+            <IconFileCode className="w-5 h-5 text-slate-600" />
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900">
                 Mã nguồn đóng gói & ký số lại APK
@@ -573,7 +576,7 @@ keytool -genkeypair -v \\
                 onClick={downloadKeystoreScript}
                 className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-3"
               >
-                <Download className="w-4 h-4 shrink-0" />
+                <IconDownload className="w-4 h-4" />
                 <span>Tải script tạo Keystore mới</span>
               </button>
               <button
@@ -581,7 +584,7 @@ keytool -genkeypair -v \\
                 onClick={downloadCapacitorFiles}
                 className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold transition-colors px-3"
               >
-                <Download className="w-4 h-4 shrink-0" />
+                <IconDownload className="w-4 h-4" />
                 <span>Tải script đóng gói &amp; ký APK</span>
               </button>
             </div>

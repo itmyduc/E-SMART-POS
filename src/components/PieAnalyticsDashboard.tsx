@@ -1,19 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertCircle,
-  Calendar,
-  CheckCircle2,
-  ChevronRight,
-  DollarSign,
-  Download,
-  Eye,
-  EyeOff,
-  FileText,
-  Loader2,
-  RefreshCw,
-  ShoppingBag,
-  X,
-} from 'lucide-react';
+  IconCalendar,
+  IconChevronRight,
+  IconClose,
+  IconDownload,
+  IconError,
+  IconEye,
+  IconEyeOff,
+  IconFileText,
+  IconLoading,
+  IconRefresh,
+  IconRevenue,
+  IconSuccess,
+  IconTile,
+  IconTrips,
+} from './AppIcons';
 import { ReceiptData } from '../types/receipt';
 import {
   AnalyticsDimension,
@@ -303,7 +304,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
         <div className="grid grid-cols-2 gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
           <label className="block space-y-1">
             <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-              <Calendar className="w-3 h-3" />
+              <IconCalendar className="w-3 h-3" />
               Từ ngày
             </span>
             <input
@@ -315,7 +316,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
           </label>
           <label className="block space-y-1">
             <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-              <Calendar className="w-3 h-3" />
+              <IconCalendar className="w-3 h-3" />
               Đến ngày
             </span>
             <input
@@ -365,9 +366,9 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
             <span className="text-xs font-medium text-slate-500 truncate">
               Giá trị
             </span>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
-              <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </div>
+            <IconTile tone="brand" size="sm">
+              <IconRevenue className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </IconTile>
           </div>
           <div className="text-base sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums mt-2 truncate">
             {formatVnd(snapshot.totalVisibleAmountVnd)}
@@ -391,9 +392,9 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
             <span className="text-xs font-medium text-slate-500 truncate">
               Số chuyến
             </span>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </div>
+            <IconTile tone="neutral" size="sm">
+              <IconTrips className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </IconTile>
           </div>
           <div className="text-base sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums mt-2 truncate">
             {snapshot.totalVisibleCount}{' '}
@@ -451,7 +452,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
               aria-label="Làm mới"
               className="min-h-[34px] min-w-[34px] p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors flex items-center justify-center"
             >
-              <RefreshCw
+              <IconRefresh
                 className={`w-3.5 h-3.5 text-slate-600 ${
                   isSpinning ? 'animate-spin' : ''
                 }`}
@@ -462,9 +463,9 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
 
         {history.length === 0 ? (
           <div className="p-8 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-              <ShoppingBag className="w-6 h-6" />
-            </div>
+            <IconTile tone="neutral" size="xl" className="mx-auto w-12 h-12 rounded-2xl">
+              <IconTrips className="w-6 h-6" />
+            </IconTile>
             <p className="text-sm font-semibold text-slate-800">
               Chưa có dữ liệu chuyến xe nào
             </p>
@@ -475,7 +476,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
                 className="min-h-[40px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1"
               >
                 <span>Tạo biên lai ngay</span>
-                <ChevronRight className="w-4 h-4" />
+                <IconChevronRight className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -498,7 +499,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
             <div className="lg:col-span-5 flex flex-col items-center">
               {snapshot.visibleGroups.length === 0 ? (
                 <div className="w-[200px] h-[200px] rounded-full border-2 border-dashed border-slate-200 flex flex-col items-center justify-center text-center p-3">
-                  <EyeOff className="w-5 h-5 text-slate-400 mb-1" />
+                  <IconEyeOff className="w-5 h-5 text-slate-400 mb-1" />
                   <p className="text-[11px] text-slate-500">
                     Tất cả các nhóm đang ẩn.
                   </p>
@@ -668,9 +669,9 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
                         className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 hover:bg-slate-200/60 transition-colors shrink-0"
                       >
                         {isHidden ? (
-                          <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                          <IconEyeOff className="w-3.5 h-3.5 text-slate-400" />
                         ) : (
-                          <Eye className="w-3.5 h-3.5" />
+                          <IconEye className="w-3.5 h-3.5" />
                         )}
                       </button>
                     </div>
@@ -701,7 +702,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
                 aria-label="Đóng chi tiết"
                 className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 transition-colors shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <IconClose className="w-3.5 h-3.5" />
               </button>
             </div>
 
@@ -726,7 +727,7 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
                       <span className="text-xs font-bold text-teal-700 tabular-nums">
                         {r.total_pay_display}
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      <IconChevronRight className="w-3.5 h-3.5 text-slate-400" />
                     </div>
                   </button>
                 ))}
@@ -739,13 +740,13 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
         <div className="px-4 py-3 sm:px-5 bg-slate-50 border-t border-slate-100 space-y-2">
           {exportError && (
             <div className="text-xs text-rose-700 font-medium flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <IconError className="w-3.5 h-3.5" />
               <span>{exportError}</span>
             </div>
           )}
           {exportMessage && (
             <div className="text-xs text-teal-700 font-medium flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <IconSuccess className="w-3.5 h-3.5 text-emerald-600" />
               <span>{exportMessage}</span>
             </div>
           )}
@@ -762,9 +763,9 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
                 className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
                 {exportState === 'png' ? (
-                  <Loader2 className="w-3.5 h-3.5 text-teal-700 shrink-0 animate-spin" />
+                  <IconLoading className="w-3.5 h-3.5 text-teal-700 animate-spin" />
                 ) : (
-                  <Download className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                  <IconDownload className="w-3.5 h-3.5 text-teal-700" />
                 )}
                 <span>PNG</span>
               </button>
@@ -776,9 +777,9 @@ export const PieAnalyticsDashboard: React.FC<PieAnalyticsDashboardProps> = ({
                 className="min-h-[38px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
                 {exportState === 'pdf' ? (
-                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                  <IconLoading className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  <IconFileText className="w-3.5 h-3.5" />
                 )}
                 <span>PDF</span>
               </button>

@@ -1,5 +1,11 @@
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
 import {
+  RECEIPT_LOGO_SPEC,
+  ReceiptLogoVariant,
+  loadReceiptLogoImage,
+  rasterizeOriginalToThermalCanvas,
+} from './brandLogo';
+import {
   PaymentQrProfile,
   formatAccountDisplay,
   generateVietQRCanvas,
@@ -50,7 +56,8 @@ export async function renderReceiptToCanvas(
   receipt: ReceiptData,
   profile: DriverProfile,
   paperWidth: PaperWidth = '58mm',
-  paymentProfile?: PaymentQrProfile
+  paymentProfile?: PaymentQrProfile,
+  logoVariant: ReceiptLogoVariant = 'logo_thermal'
 ): Promise<HTMLCanvasElement> {
   const width = paperWidth === '80mm' ? 576 : 384;
   const padX = paperWidth === '80mm' ? 18 : 10;
@@ -60,7 +67,34 @@ export async function renderReceiptToCanvas(
   const fontSmall = Math.round(18 * scale);
   const fontNormal = Math.round(20 * scale);
   const fontBold = Math.round(23 * scale);
-  const fontBrand = Math.round(34 * scale);
+
+  let logoImg = await loadReceiptLogoImage(logoVariant);
+  let fallbackThermalCanvas: HTMLCanvasElement | null = null;
+  if (!logoImg && logoVariant === 'logo_thermal') {
+    const orig = await loadReceiptLogoImage('logo_original');
+    if (orig && orig.naturalWidth > 0) {
+      logoImg = orig;
+      const ratio =
+        paperWidth === '80mm'
+          ? RECEIPT_LOGO_SPEC.widthRatio80
+          : RECEIPT_LOGO_SPEC.widthRatio58;
+      const w = Math.round(width * ratio);
+      const h = Math.round(w * (orig.naturalHeight / orig.naturalWidth));
+      fallbackThermalCanvas = rasterizeOriginalToThermalCanvas(orig, w, h);
+    }
+  }
+  const logoRatio =
+    paperWidth === '80mm'
+      ? RECEIPT_LOGO_SPEC.widthRatio80
+      : RECEIPT_LOGO_SPEC.widthRatio58;
+  const logoDrawW = Math.round(width * logoRatio);
+  const logoAspect =
+    logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0
+      ? logoImg.naturalHeight / logoImg.naturalWidth
+      : RECEIPT_LOGO_SPEC.naturalHeight / RECEIPT_LOGO_SPEC.naturalWidth;
+  const logoDrawH = Math.round(logoDrawW * logoAspect);
+  const logoPadTop = Math.round(14 * scale);
+  const logoPadBottom = Math.round(12 * scale);
 
   const measureCanvas = document.createElement('canvas');
   measureCanvas.width = width;
@@ -88,7 +122,10 @@ export async function renderReceiptToCanvas(
     : 0;
 
   const estimatedHeight =
-    Math.round(90 * scale) +
+    logoPadTop +
+    logoDrawH +
+    logoPadBottom +
+    Math.round(80 * scale) +
     companyLines.length * lhSmall +
     lhSmall * 2 +
     lhRow * 10 +
@@ -97,7 +134,7 @@ export async function renderReceiptToCanvas(
     dropoffLines.length * lhSmall +
     footerLines.length * lhSmall +
     qrBlockHeight +
-    Math.round(180 * scale);
+    Math.round(200 * scale);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -109,13 +146,33 @@ export async function renderReceiptToCanvas(
   ctx.fillStyle = '#000000';
   ctx.textBaseline = 'top';
 
-  let y = Math.round(16 * scale);
+  let y = logoPadTop;
 
-  // Brand title (clean crisp monochrome for thermal printing)
-  ctx.font = `italic bold ${fontBrand}px sans-serif`;
+  // Centered V XANH SM logo:
+  // - 'logo_thermal': crisp 1-bit monochrome bitmap unified across print, export & share
+  // - 'logo_original': untouched full-color brand logo (reserved for on-screen preview)
+  if (fallbackThermalCanvas) {
+    const logoX = Math.round((width - logoDrawW) / 2);
+    ctx.drawImage(fallbackThermalCanvas, logoX, y, logoDrawW, logoDrawH);
+    y += logoDrawH + logoPadBottom;
+  } else if (logoImg && logoImg.naturalWidth > 0) {
+    const logoX = Math.round((width - logoDrawW) / 2);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(logoImg, logoX, y, logoDrawW, logoDrawH);
+    ctx.restore();
+    y += logoDrawH + logoPadBottom;
+  } else {
+    ctx.font = `italic bold ${Math.round(34 * scale)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('XANH SM', width / 2, y);
+    y += Math.round(44 * scale) + logoPadBottom;
+  }
+
   ctx.textAlign = 'center';
-  ctx.fillText('XANH SM', width / 2, y);
-  y += Math.round(42 * scale);
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#000000';
 
   ctx.font = `bold ${fontSmall}px sans-serif`;
   for (const line of companyLines) {
@@ -286,6 +343,8 @@ export function canvasToEscPosRaster(canvas: HTMLCanvasElement): Uint8Array {
         const x = xByte * 8 + bit;
         if (x < width) {
           const idx = (y * width + x) * 4;
+          const alpha = imgData[idx + 3];
+          if (alpha < 128) continue;
           const lum =
             0.299 * imgData[idx] +
             0.587 * imgData[idx + 1] +
@@ -329,7 +388,8 @@ export async function launchRawBTIntent(
     receipt,
     profile,
     paperWidth,
-    paymentProfile
+    paymentProfile,
+    'logo_thermal'
   );
   const escPosBytes = canvasToEscPosRaster(canvas);
   const base64 = uint8ToBase64(escPosBytes);
@@ -341,13 +401,15 @@ export async function renderReceiptPNGBlob(
   receipt: ReceiptData,
   profile: DriverProfile,
   paperWidth: PaperWidth,
-  paymentProfile?: PaymentQrProfile
+  paymentProfile?: PaymentQrProfile,
+  logoVariant: ReceiptLogoVariant = 'logo_thermal'
 ): Promise<{ blob: Blob; fileName: string }> {
   const canvas = await renderReceiptToCanvas(
     receipt,
     profile,
     paperWidth,
-    paymentProfile
+    paymentProfile,
+    logoVariant
   );
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -361,7 +423,7 @@ export async function renderReceiptPNGBlob(
   const safeOrder = (receipt.order_id || '')
     .replace(/[^a-zA-Z0-9_-]/g, '')
     .slice(0, 32);
-  const fileName = `bien-lai-${safeOrder || Date.now()}.png`;
+  const fileName = `hoa-don-xanh-sm-${safeOrder || Date.now()}.png`;
   return { blob, fileName };
 }
 
@@ -414,13 +476,15 @@ export async function downloadReceiptPNG(
   receipt: ReceiptData,
   profile: DriverProfile,
   paperWidth: PaperWidth,
-  paymentProfile?: PaymentQrProfile
+  paymentProfile?: PaymentQrProfile,
+  logoVariant: ReceiptLogoVariant = 'logo_thermal'
 ): Promise<{ message: string }> {
   const { blob, fileName } = await renderReceiptPNGBlob(
     receipt,
     profile,
     paperWidth,
-    paymentProfile
+    paymentProfile,
+    logoVariant
   );
   const bridge = getAndroidBridge();
 
@@ -471,14 +535,17 @@ export async function shareReceiptImage(
     receipt,
     profile,
     paperWidth,
-    paymentProfile
+    paymentProfile,
+    'logo_thermal'
   );
   const file = new File([blob], fileName, { type: 'image/png' });
-  const title = receipt.order_id
-    ? `Hóa đơn Xanh SM #${receipt.order_id}`
-    : 'Hóa đơn cước xe Xanh SM';
+  const title =
+    receipt.order_id && receipt.order_id !== '---'
+      ? `HÓA ĐƠN XANH SM #${receipt.order_id}`
+      : 'HÓA ĐƠN XANH SM';
   const summaryLines = [
     title,
+    'Dịch vụ: Xanh SM',
     `Thời gian: ${receipt.printed_at}`,
     `Điểm đón: ${receipt.pickup || '---'}`,
     `Điểm trả: ${receipt.dropoff || '---'}`,
@@ -651,7 +718,8 @@ export async function printViaWebBluetooth(
     receipt,
     profile,
     paperWidth,
-    paymentProfile
+    paymentProfile,
+    'logo_thermal'
   );
   const escPosBytes = canvasToEscPosRaster(canvas);
   const chunkSize = 100;

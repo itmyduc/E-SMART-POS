@@ -71,6 +71,10 @@ if [ ! -d android ]; then
 fi
 npx cap sync android
 python3 scripts/merge-android-manifest.py android-apk/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+if [ -d android-apk/res ]; then
+  echo "Syncing unified E-SMART POS Android icons & splash screen resources..."
+  cp -rf android-apk/res/. android/app/src/main/res/
+fi
 
 python3 - "$APP_NAME" "$APP_ID" "$VERSION_NAME" "$VERSION_CODE" <<'PYEOF'
 import sys, re, os

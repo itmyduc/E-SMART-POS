@@ -1,4 +1,15 @@
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
+import {
+  APP_STORAGE_FOLDER,
+  BACKUP_DATABASE_SUBFOLDER,
+  BACKUP_IMAGES_SUBFOLDER,
+  BACKUP_INFO_FILE,
+  BACKUP_SUBFOLDER,
+  DEFAULT_BACKUP_FOLDER_LABEL,
+  LEGACY_STORAGE_FOLDER,
+  formatBackupFolderLabel,
+  normalizeLegacyBackupFolderLabel,
+} from './storagePaths';
 import { getAndroidBridge, renderReceiptToCanvas } from './thermalPrinter';
 import { PaymentQrProfile } from './vietqr';
 
@@ -41,7 +52,7 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   enabled: true,
   intervalDays: 1,
   retentionCount: 15,
-  folderLabel: 'Documents/XanhSM_POS/Backup',
+  folderLabel: DEFAULT_BACKUP_FOLDER_LABEL,
   passwordProtected: false,
   lastBackupAt: null,
   lastDataChangedAt: null,
@@ -193,7 +204,11 @@ export function loadBackupSettings(): BackupSettings {
   try {
     const raw = localStorage.getItem(BACKUP_SETTINGS_KEY);
     if (!raw) return DEFAULT_BACKUP_SETTINGS;
-    return { ...DEFAULT_BACKUP_SETTINGS, ...JSON.parse(raw) };
+    const merged = { ...DEFAULT_BACKUP_SETTINGS, ...JSON.parse(raw) };
+    return {
+      ...merged,
+      folderLabel: normalizeLegacyBackupFolderLabel(merged.folderLabel),
+    };
   } catch {
     return DEFAULT_BACKUP_SETTINGS;
   }
@@ -498,7 +513,7 @@ export async function requestSystemFolderReadWritePermission(): Promise<{
     granted: ok,
     folderName: handle.name,
     message: ok
-      ? `Đã cấp quyền đọc & ghi cho thư mục "${handle.name}/XanhSM_POS/Backup".`
+      ? `Đã cấp quyền đọc & ghi cho thư mục "${formatBackupFolderLabel(handle.name)}".`
       : 'Bạn chưa cấp quyền ghi cho thư mục vừa chọn.',
   };
 }
@@ -640,7 +655,8 @@ async function renderReceiptToJpegBlob(
     receipt,
     profile,
     paperWidth,
-    paymentProfile
+    paymentProfile,
+    'logo_thermal'
   );
   return new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -694,29 +710,92 @@ export async function buildBackupInfoJson(
   };
 }
 
-async function resolveBackupSubdirs(rootHandle: DirectoryHandleLike): Promise<{
+interface ResolvedBackupDirs {
   backupDir: DirectoryHandleLike;
   databaseDir: DirectoryHandleLike;
   imagesDir: DirectoryHandleLike;
-}> {
+}
+
+async function resolveBackupSubdirs(
+  rootHandle: DirectoryHandleLike,
+  options: { create?: boolean } = {}
+): Promise<ResolvedBackupDirs> {
+  const create = options.create ?? true;
+  if (rootHandle.name === LEGACY_STORAGE_FOLDER) {
+    throw new Error(
+      `Thư mục đang liên kết là thư mục cũ "${LEGACY_STORAGE_FOLDER}". Vui lòng chọn thư mục cha (như Documents) hoặc "${APP_STORAGE_FOLDER}" để lưu dữ liệu mới.`
+    );
+  }
+
   let backupDir = rootHandle;
-  if (rootHandle.name !== 'Backup') {
-    if (rootHandle.name === 'XanhSM_POS') {
-      backupDir = await rootHandle.getDirectoryHandle('Backup', { create: true });
-    } else {
-      const appDir = await rootHandle.getDirectoryHandle('XanhSM_POS', {
-        create: true,
+  if (rootHandle.name !== BACKUP_SUBFOLDER) {
+    if (rootHandle.name === APP_STORAGE_FOLDER) {
+      backupDir = await rootHandle.getDirectoryHandle(BACKUP_SUBFOLDER, {
+        create,
       });
-      backupDir = await appDir.getDirectoryHandle('Backup', { create: true });
+    } else {
+      const appDir = await rootHandle.getDirectoryHandle(APP_STORAGE_FOLDER, {
+        create,
+      });
+      backupDir = await appDir.getDirectoryHandle(BACKUP_SUBFOLDER, { create });
     }
   }
-  const databaseDir = await backupDir.getDirectoryHandle('Database', {
-    create: true,
-  });
-  const imagesDir = await backupDir.getDirectoryHandle('Images', {
-    create: true,
-  });
+  const databaseDir = await backupDir.getDirectoryHandle(
+    BACKUP_DATABASE_SUBFOLDER,
+    { create }
+  );
+  const imagesDir = await backupDir.getDirectoryHandle(
+    BACKUP_IMAGES_SUBFOLDER,
+    { create }
+  );
   return { backupDir, databaseDir, imagesDir };
+}
+
+/**
+ * Strictly read-only lookup for legacy XanhSM_POS/Backup/{Database,Images}.
+ * Never creates, moves, overwrites, or deletes any legacy file or folder.
+ */
+async function resolveLegacyBackupSubdirs(
+  rootHandle: DirectoryHandleLike
+): Promise<{
+  backupDir: DirectoryHandleLike;
+  databaseDir: DirectoryHandleLike | null;
+  imagesDir: DirectoryHandleLike | null;
+} | null> {
+  try {
+    let legacyAppDir: DirectoryHandleLike;
+    if (rootHandle.name === LEGACY_STORAGE_FOLDER) {
+      legacyAppDir = rootHandle;
+    } else {
+      legacyAppDir = await rootHandle.getDirectoryHandle(
+        LEGACY_STORAGE_FOLDER,
+        { create: false }
+      );
+    }
+    const backupDir = await legacyAppDir.getDirectoryHandle(BACKUP_SUBFOLDER, {
+      create: false,
+    });
+    let databaseDir: DirectoryHandleLike | null = null;
+    let imagesDir: DirectoryHandleLike | null = null;
+    try {
+      databaseDir = await backupDir.getDirectoryHandle(
+        BACKUP_DATABASE_SUBFOLDER,
+        { create: false }
+      );
+    } catch {
+      databaseDir = null;
+    }
+    try {
+      imagesDir = await backupDir.getDirectoryHandle(BACKUP_IMAGES_SUBFOLDER, {
+        create: false,
+      });
+    } catch {
+      imagesDir = null;
+    }
+    return { backupDir, databaseDir, imagesDir };
+  } catch {
+    return null;
+  }
 }
 
 async function writeTextFile(
@@ -923,11 +1002,11 @@ export async function createBackupSnapshot(params: {
 
         const infoObj = await buildBackupInfoJson(
           combinedForInfo,
-          settings.folderLabel
+          normalizeLegacyBackupFolderLabel(settings.folderLabel)
         );
         await writeTextFile(
           backupDir,
-          'Backup_Info.json',
+          BACKUP_INFO_FILE,
           JSON.stringify(infoObj, null, 2)
         );
         writtenToDeviceFolder = true;
@@ -963,7 +1042,9 @@ export async function createBackupSnapshot(params: {
       prunedIds.push(old.id);
       if (writtenToDeviceFolder && dirHandle) {
         try {
-          const { databaseDir } = await resolveBackupSubdirs(dirHandle);
+          const { databaseDir } = await resolveBackupSubdirs(dirHandle, {
+            create: false,
+          });
           await databaseDir.removeEntry(old.fileName);
         } catch {
           // Ignore missing files on disk
@@ -993,7 +1074,10 @@ export async function deleteBackupRecords(
     try {
       const granted = await ensureFolderPermission(dirHandle, false);
       if (granted) {
-        const { backupDir, databaseDir } = await resolveBackupSubdirs(dirHandle);
+        const { backupDir, databaseDir } = await resolveBackupSubdirs(
+          dirHandle,
+          { create: false }
+        );
         for (const record of recordsToDelete) {
           try {
             await databaseDir.removeEntry(record.fileName);
@@ -1004,11 +1088,11 @@ export async function deleteBackupRecords(
         const remaining = await listBackupRecords();
         const infoObj = await buildBackupInfoJson(
           remaining,
-          dirHandle.name || 'Documents/XanhSM_POS/Backup'
+          formatBackupFolderLabel(dirHandle.name)
         );
         await writeTextFile(
           backupDir,
-          'Backup_Info.json',
+          BACKUP_INFO_FILE,
           JSON.stringify(infoObj, null, 2)
         );
       }
@@ -1156,10 +1240,119 @@ function validateDataBody(
   };
 }
 
+async function scanBackupDatabaseDir(
+  databaseDir: DirectoryHandleLike,
+  existingNames: Set<string>,
+  existingIds: Set<string>
+): Promise<{ foundCount: number; importedCount: number }> {
+  let foundCount = 0;
+  let importedCount = 0;
+  if (!databaseDir.values) return { foundCount, importedCount };
+
+  for await (const entry of databaseDir.values()) {
+    if (
+      entry.kind === 'directory' ||
+      !entry.name.toLowerCase().endsWith('.json')
+    ) {
+      continue;
+    }
+    if (entry.name === BACKUP_INFO_FILE) continue;
+
+    foundCount += 1;
+    if (existingNames.has(entry.name)) continue;
+
+    try {
+      const fileHandle = entry as FileHandleLike;
+      const file = await fileHandle.getFile();
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      const recordId =
+        typeof parsed.backupId === 'string'
+          ? parsed.backupId
+          : `disk_${file.lastModified}_${entry.name}`;
+      if (existingIds.has(recordId)) continue;
+
+      let receiptCount = 0;
+      let imageCount = 0;
+      let encrypted = false;
+      let checksumSha256 = '';
+      let createdAt = new Date(file.lastModified || Date.now()).toISOString();
+      let trigger: BackupTriggerType = 'manual';
+
+      if (parsed.schemaVersion === 2 && parsed.encrypted === true) {
+        encrypted = true;
+        checksumSha256 =
+          typeof parsed.checksumSha256 === 'string'
+            ? parsed.checksumSha256
+            : await sha256Hex(rawText);
+        if (typeof parsed.createdAt === 'string') createdAt = parsed.createdAt;
+        if (typeof parsed.trigger === 'string') {
+          trigger = parsed.trigger as BackupTriggerType;
+        }
+      } else {
+        const validated = await parseAndValidateBackupJson(rawText);
+        receiptCount = validated.history.length;
+        imageCount = validated.imageFiles
+          ? Object.keys(validated.imageFiles).length
+          : 0;
+        checksumSha256 =
+          typeof parsed.checksumSha256 === 'string'
+            ? parsed.checksumSha256
+            : await sha256Hex(rawText);
+        if (validated.createdAt) createdAt = validated.createdAt;
+        if (typeof parsed.trigger === 'string') {
+          trigger = parsed.trigger as BackupTriggerType;
+        }
+      }
+
+      const record: BackupRecord = {
+        id: recordId,
+        fileName: entry.name,
+        createdAt,
+        trigger,
+        receiptCount,
+        imageCount,
+        byteSize: new TextEncoder().encode(rawText).byteLength,
+        encrypted,
+        checksumSha256,
+        jsonText: rawText,
+        writtenToDeviceFolder: true,
+      };
+
+      await idbPut(STORE_BACKUPS, record);
+      existingIds.add(recordId);
+      existingNames.add(entry.name);
+      importedCount += 1;
+    } catch {
+      // Skip malformed or unrelated JSON files on disk
+    }
+  }
+
+  return { foundCount, importedCount };
+}
+
+async function countFilesInDir(dir: DirectoryHandleLike | null): Promise<number> {
+  if (!dir?.values) return 0;
+  let count = 0;
+  try {
+    for await (const entry of dir.values()) {
+      if (entry.kind !== 'directory') {
+        count += 1;
+      }
+    }
+  } catch {
+    // Ignore folder iteration errors
+  }
+  return count;
+}
+
 export async function readBackupFilesFromSystemFolder(): Promise<{
   totalFoundOnDisk: number;
   importedCount: number;
   imageCountOnDisk: number;
+  legacyFoundCount: number;
+  legacyImportedCount: number;
+  legacyImageCount: number;
 }> {
   const dirHandle = await getSavedDirectoryHandle();
   if (!dirHandle) {
@@ -1175,17 +1368,6 @@ export async function readBackupFilesFromSystemFolder(): Promise<{
     );
   }
 
-  let databaseDir: DirectoryHandleLike = dirHandle;
-  let imagesDir: DirectoryHandleLike | null = null;
-
-  try {
-    const sub = await resolveBackupSubdirs(dirHandle);
-    databaseDir = sub.databaseDir;
-    imagesDir = sub.imagesDir;
-  } catch {
-    databaseDir = dirHandle;
-  }
-
   const existingRecords = await listBackupRecords();
   const existingNames = new Set(existingRecords.map((r) => r.fileName));
   const existingIds = new Set(existingRecords.map((r) => r.id));
@@ -1194,97 +1376,156 @@ export async function readBackupFilesFromSystemFolder(): Promise<{
   let importedCount = 0;
   let imageCountOnDisk = 0;
 
-  if (databaseDir.values) {
-    for await (const entry of databaseDir.values()) {
-      if (entry.kind === 'directory' || !entry.name.toLowerCase().endsWith('.json')) {
+  // 1. Read from the primary E-SMART_POS/Backup directory (read-only; do not fail if missing yet)
+  try {
+    const sub = await resolveBackupSubdirs(dirHandle, { create: false });
+    const primaryScan = await scanBackupDatabaseDir(
+      sub.databaseDir,
+      existingNames,
+      existingIds
+    );
+    totalFoundOnDisk += primaryScan.foundCount;
+    importedCount += primaryScan.importedCount;
+    imageCountOnDisk += await countFilesInDir(sub.imagesDir);
+  } catch {
+    // New folder may not exist yet or linked handle may be legacy XanhSM_POS
+  }
+
+  // 2. Strictly read-only scan of legacy XanhSM_POS/Backup directory (never delete/overwrite/move)
+  let legacyFoundCount = 0;
+  let legacyImportedCount = 0;
+  let legacyImageCount = 0;
+  const legacySub = await resolveLegacyBackupSubdirs(dirHandle);
+  if (legacySub) {
+    if (legacySub.databaseDir) {
+      const legacyScan = await scanBackupDatabaseDir(
+        legacySub.databaseDir,
+        existingNames,
+        existingIds
+      );
+      legacyFoundCount = legacyScan.foundCount;
+      legacyImportedCount = legacyScan.importedCount;
+      totalFoundOnDisk += legacyScan.foundCount;
+      importedCount += legacyScan.importedCount;
+    }
+    legacyImageCount = await countFilesInDir(legacySub.imagesDir);
+    imageCountOnDisk += legacyImageCount;
+  }
+
+  return {
+    totalFoundOnDisk,
+    importedCount,
+    imageCountOnDisk,
+    legacyFoundCount,
+    legacyImportedCount,
+    legacyImageCount,
+  };
+}
+
+/**
+ * Non-destructive copy migration from legacy XanhSM_POS/Backup to E-SMART_POS/Backup.
+ * Must only be invoked after explicit user confirmation.
+ * Never deletes, modifies, or overwrites files in the legacy folder or existing target files.
+ */
+export async function migrateLegacyBackupFolderToNew(): Promise<{
+  copiedBackups: number;
+  skippedBackups: number;
+  copiedImages: number;
+  skippedImages: number;
+}> {
+  const dirHandle = await getSavedDirectoryHandle();
+  if (!dirHandle) {
+    throw new Error('Chưa liên kết thư mục hệ thống để thực hiện sao chép.');
+  }
+  if (dirHandle.name === LEGACY_STORAGE_FOLDER) {
+    throw new Error(
+      `Thư mục đang liên kết là "${LEGACY_STORAGE_FOLDER}". Hãy chọn thư mục cha (ví dụ: Documents) rồi thực hiện chuyển dữ liệu sang "${APP_STORAGE_FOLDER}".`
+    );
+  }
+
+  const granted = await ensureFolderPermission(dirHandle, true);
+  if (!granted) {
+    throw new Error('Chưa được cấp quyền đọc và ghi cho thư mục đã chọn.');
+  }
+
+  const legacySub = await resolveLegacyBackupSubdirs(dirHandle);
+  if (!legacySub) {
+    return {
+      copiedBackups: 0,
+      skippedBackups: 0,
+      copiedImages: 0,
+      skippedImages: 0,
+    };
+  }
+
+  const targetSub = await resolveBackupSubdirs(dirHandle, { create: true });
+
+  let copiedBackups = 0;
+  let skippedBackups = 0;
+  let copiedImages = 0;
+  let skippedImages = 0;
+
+  if (legacySub.databaseDir?.values) {
+    for await (const entry of legacySub.databaseDir.values()) {
+      if (
+        entry.kind === 'directory' ||
+        !entry.name.toLowerCase().endsWith('.json') ||
+        entry.name === BACKUP_INFO_FILE
+      ) {
         continue;
       }
-      if (entry.name === 'Backup_Info.json') continue;
-
-      totalFoundOnDisk += 1;
-      if (existingNames.has(entry.name)) continue;
-
       try {
-        const fileHandle = entry as FileHandleLike;
-        const file = await fileHandle.getFile();
-        const rawText = await file.text();
-        const parsed = JSON.parse(rawText) as Record<string, unknown>;
-        const recordId =
-          typeof parsed.backupId === 'string'
-            ? parsed.backupId
-            : `disk_${file.lastModified}_${entry.name}`;
-        if (existingIds.has(recordId)) continue;
-
-        let receiptCount = 0;
-        let imageCount = 0;
-        let encrypted = false;
-        let checksumSha256 = '';
-        let createdAt = new Date(file.lastModified || Date.now()).toISOString();
-        let trigger: BackupTriggerType = 'manual';
-
-        if (parsed.schemaVersion === 2 && parsed.encrypted === true) {
-          encrypted = true;
-          checksumSha256 =
-            typeof parsed.checksumSha256 === 'string'
-              ? parsed.checksumSha256
-              : await sha256Hex(rawText);
-          if (typeof parsed.createdAt === 'string') createdAt = parsed.createdAt;
-          if (typeof parsed.trigger === 'string') {
-            trigger = parsed.trigger as BackupTriggerType;
-          }
-        } else {
-          const validated = await parseAndValidateBackupJson(rawText);
-          receiptCount = validated.history.length;
-          imageCount = validated.imageFiles
-            ? Object.keys(validated.imageFiles).length
-            : 0;
-          checksumSha256 =
-            typeof parsed.checksumSha256 === 'string'
-              ? parsed.checksumSha256
-              : await sha256Hex(rawText);
-          if (validated.createdAt) createdAt = validated.createdAt;
-          if (typeof parsed.trigger === 'string') {
-            trigger = parsed.trigger as BackupTriggerType;
-          }
-        }
-
-        const record: BackupRecord = {
-          id: recordId,
-          fileName: entry.name,
-          createdAt,
-          trigger,
-          receiptCount,
-          imageCount,
-          byteSize: new TextEncoder().encode(rawText).byteLength,
-          encrypted,
-          checksumSha256,
-          jsonText: rawText,
-          writtenToDeviceFolder: true,
-        };
-
-        await idbPut(STORE_BACKUPS, record);
-        existingIds.add(recordId);
-        existingNames.add(entry.name);
-        importedCount += 1;
+        await targetSub.databaseDir.getFileHandle(entry.name, { create: false });
+        skippedBackups += 1;
+        continue;
       } catch {
-        // Skip malformed or unrelated JSON files on disk
+        // Target file does not exist yet — safe to copy
+      }
+      try {
+        const srcFile = await (entry as FileHandleLike).getFile();
+        const text = await srcFile.text();
+        await writeTextFile(targetSub.databaseDir, entry.name, text);
+        copiedBackups += 1;
+      } catch {
+        skippedBackups += 1;
       }
     }
   }
 
-  if (imagesDir?.values) {
-    try {
-      for await (const entry of imagesDir.values()) {
-        if (entry.kind !== 'directory') {
-          imageCountOnDisk += 1;
-        }
+  if (legacySub.imagesDir?.values) {
+    for await (const entry of legacySub.imagesDir.values()) {
+      if (entry.kind === 'directory') continue;
+      try {
+        await targetSub.imagesDir.getFileHandle(entry.name, { create: false });
+        skippedImages += 1;
+        continue;
+      } catch {
+        // Target image does not exist yet — safe to copy
       }
-    } catch {
-      // Ignore folder iteration errors
+      try {
+        const srcFile = await (entry as FileHandleLike).getFile();
+        await writeBlobFileIfMissing(targetSub.imagesDir, entry.name, srcFile);
+        copiedImages += 1;
+      } catch {
+        skippedImages += 1;
+      }
     }
   }
 
-  return { totalFoundOnDisk, importedCount, imageCountOnDisk };
+  if (copiedBackups > 0) {
+    const records = await listBackupRecords();
+    const infoObj = await buildBackupInfoJson(
+      records,
+      formatBackupFolderLabel(dirHandle.name)
+    );
+    await writeTextFile(
+      targetSub.backupDir,
+      BACKUP_INFO_FILE,
+      JSON.stringify(infoObj, null, 2)
+    );
+  }
+
+  return { copiedBackups, skippedBackups, copiedImages, skippedImages };
 }
 
 function triggerDomBlobDownload(jsonText: string, fileName: string): void {

@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
-  AlertCircle,
-  Camera,
-  CameraOff,
-  CheckCircle2,
-  FileCode2,
-  FileText,
-  ImagePlus,
-  Loader2,
-  Sparkles,
-  SquarePen,
-} from 'lucide-react';
+  IconAiScan,
+  IconCamera,
+  IconCameraOff,
+  IconEdit,
+  IconError,
+  IconFileCode,
+  IconFileText,
+  IconImagePlus,
+  IconLoading,
+  IconSuccess,
+} from './AppIcons';
 import {
   DriverProfile,
   ReceiptData,
@@ -268,7 +268,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <IconCamera active={mode === 'qr'} className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           <span className="truncate">Quét QR</span>
         </button>
         <button
@@ -283,7 +283,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <FileCode2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <IconFileCode active={mode === 'json'} className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           <span className="truncate">JSON</span>
         </button>
         <button
@@ -298,7 +298,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <SquarePen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <IconEdit active={mode === 'manual'} className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           <span className="truncate">Nhập tay</span>
         </button>
       </div>
@@ -306,13 +306,13 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
       {/* Feedback Banner */}
       {statusError && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs sm:text-sm text-red-800 leading-relaxed flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <IconError className="w-4 h-4 text-red-600 mt-0.5" />
           <span className="min-w-0 break-words">{statusError}</span>
         </div>
       )}
       {statusNotice && (
         <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5" />
           <span className="min-w-0 break-words">{statusNotice}</span>
         </div>
       )}
@@ -335,9 +335,9 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
             className="w-full min-h-[76px] flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-[#008080] bg-teal-50/40 hover:bg-teal-50/80 active:scale-[0.99] transition-all px-4 py-4 text-[#007070]"
           >
             {isScanningFile ? (
-              <Loader2 className="w-6 h-6 animate-spin" />
+              <IconLoading className="w-6 h-6 animate-spin" />
             ) : (
-              <ImagePlus className="w-6 h-6" />
+              <IconImagePlus className="w-6 h-6" />
             )}
             <span className="text-sm font-semibold text-center">
               {isScanningFile ? 'Đang quét ảnh...' : 'Chọn ảnh QR / chuyến đi'}
@@ -359,12 +359,12 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
             >
               {isCameraActive ? (
                 <>
-                  <CameraOff className="w-4 h-4 shrink-0" />
+                  <IconCameraOff className="w-4 h-4" />
                   <span className="truncate">Tắt camera</span>
                 </>
               ) : (
                 <>
-                  <Camera className="w-4 h-4 shrink-0 text-[#008080]" />
+                  <IconCamera className="w-4 h-4 text-[#008080]" />
                   <span className="truncate">Mở camera</span>
                 </>
               )}
@@ -375,7 +375,7 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               onClick={handleLoadSample}
               className="min-h-[46px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 text-xs sm:text-sm font-medium transition-colors px-2 sm:px-3"
             >
-              <FileText className="w-4 h-4 shrink-0 text-slate-500" />
+              <IconFileText className="w-4 h-4 text-slate-500" />
               <span className="truncate">Mẫu thử</span>
             </button>
           </div>
@@ -388,9 +388,9 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-medium transition-colors px-4"
             >
               {isAiScanning ? (
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                <IconLoading className="w-4 h-4 animate-spin" />
               ) : (
-                <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
+                <IconAiScan className="w-4 h-4 text-teal-300" />
               )}
               <span className="truncate">
                 {isAiScanning ? 'Đang đọc ảnh...' : 'AI đọc ảnh'}

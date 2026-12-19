@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
-  BarChart3,
-  Calendar,
-  History,
-  PieChart,
-  Printer,
-  Search,
-  Trash2,
-} from 'lucide-react';
+  IconBarChart,
+  IconCalendar,
+  IconDelete,
+  IconHistory,
+  IconPieChart,
+  IconPrinter,
+  IconSearch,
+} from './AppIcons';
 import { ReceiptData } from '../types/receipt';
 import { parseVndAmount } from '../utils/vietqr';
 import { PieAnalyticsDashboard } from './PieAnalyticsDashboard';
@@ -241,7 +241,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             aria-label="Xóa tất cả"
             className="min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-slate-200 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Trash2 className="w-4 h-4 shrink-0" />
+            <IconDelete className="w-4 h-4" />
             <span className="hidden sm:inline">Xóa hết</span>
           </button>
         )}
@@ -249,7 +249,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
       {history.length > 0 && (
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <IconSearch className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
@@ -278,7 +278,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <PieChart className="w-4 h-4 shrink-0" />
+          <IconPieChart active={chartView === 'pie'} className="w-4 h-4" />
           <span className="truncate">Tròn</span>
         </button>
 
@@ -293,7 +293,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <BarChart3 className="w-4 h-4 shrink-0" />
+          <IconBarChart active={chartView === 'bar'} className="w-4 h-4" />
           <span className="truncate">Cột</span>
         </button>
       </div>
@@ -354,7 +354,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 min-w-0">
-                <Calendar className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+                <IconCalendar className="w-3.5 h-3.5 text-[#008080]" />
                 <span className="truncate">Theo ngày</span>
                 <span className="font-normal text-slate-500 tabular-nums shrink-0">
                   ({dailyGroups.length})
@@ -430,7 +430,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
       {visibleGroups.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-          <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+          <IconHistory className="w-8 h-8 text-slate-300 mx-auto mb-2" />
           <div className="text-sm font-medium text-slate-700">
             {history.length === 0 ? 'Chưa có biên lai' : 'Không tìm thấy'}
           </div>
@@ -514,7 +514,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           title="In hóa đơn"
                           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#008080] hover:bg-teal-50 transition-colors"
                         >
-                          <Printer className="w-4 h-4" />
+                          <IconPrinter className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
@@ -523,7 +523,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           title="Xóa"
                           className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <IconDelete className="w-4 h-4" />
                         </button>
                       </div>
                     </div>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download } from 'lucide-react';
+import { IconDownload } from './AppIcons';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -37,7 +37,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         aria-label="Cài ứng dụng hoặc APK"
         className="min-h-[36px] sm:min-h-[40px] flex items-center gap-1.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
       >
-        <Download className="w-4 h-4 shrink-0" />
+        <IconDownload className="w-4 h-4" />
         <span className="hidden sm:inline">Cài APK</span>
       </button>
 

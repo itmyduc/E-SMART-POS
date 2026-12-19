@@ -1,28 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  Copy,
-  Download,
-  Eye,
-  EyeOff,
-  FileImage,
-  FileJson,
-  FolderOpen,
-  HardDrive,
-  Loader2,
-  Lock,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  Share2,
-  ShieldCheck,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
+  IconCheck,
+  IconChevronDown,
+  IconClose,
+  IconCopy,
+  IconDelete,
+  IconDownload,
+  IconError,
+  IconEye,
+  IconEyeOff,
+  IconFileImage,
+  IconFileJson,
+  IconFolder,
+  IconLoading,
+  IconLock,
+  IconRefresh,
+  IconRestore,
+  IconSearch,
+  IconShare,
+  IconShield,
+  IconStorage,
+  IconSuccess,
+  IconTile,
+  IconUpload,
+  StatusDot,
+} from './AppIcons';
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
 import {
   BackupInfoJson,
@@ -43,6 +45,7 @@ import {
   isDirectoryPickerSupported,
   listBackupRecords,
   listStoredImages,
+  migrateLegacyBackupFolderToNew,
   parseAndValidateBackupJson,
   pickAndSaveBackupDirectory,
   querySystemStoragePermission,
@@ -50,6 +53,11 @@ import {
   requestSystemFolderReadWritePermission,
   setSessionBackupPassword,
 } from '../utils/backupManager';
+import {
+  APP_STORAGE_FOLDER,
+  LEGACY_STORAGE_FOLDER,
+  formatBackupFolderLabel,
+} from '../utils/storagePaths';
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { PaymentQrProfile, parseVndAmount } from '../utils/vietqr';
 
@@ -143,6 +151,11 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   const [permState, setPermState] =
     useState<SystemStoragePermissionState | null>(null);
   const [isSyncingFolder, setIsSyncingFolder] = useState(false);
+  const [legacyDetected, setLegacyDetected] = useState<{
+    backupCount: number;
+    imageCount: number;
+  } | null>(null);
+  const [isMigratingLegacy, setIsMigratingLegacy] = useState(false);
   const [jsonModalRecord, setJsonModalRecord] = useState<{
     fileName: string;
     jsonText: string;
@@ -297,13 +310,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     }
     try {
       const handle = await pickAndSaveBackupDirectory();
+      const nextLabel = formatBackupFolderLabel(handle.name);
       onUpdateBackupSettings({
         ...backupSettings,
-        folderLabel: `${handle.name}/XanhSM_POS/Backup`,
+        folderLabel: nextLabel,
       });
       await refreshVault();
       setNotice(
-        `Đã liên kết thư mục "${handle.name}/XanhSM_POS/Backup" với quyền đọc & ghi file trực tiếp.`
+        `Đã liên kết thư mục "${nextLabel}" với quyền đọc & ghi file trực tiếp.`
       );
     } catch (err) {
       setError(
@@ -320,7 +334,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       if (res.folderName) {
         onUpdateBackupSettings({
           ...backupSettings,
-          folderLabel: `${res.folderName}/XanhSM_POS/Backup`,
+          folderLabel: formatBackupFolderLabel(res.folderName),
         });
       }
       window.setTimeout(() => {
@@ -344,14 +358,26 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   const handleReadFromSystemFolder = async () => {
     setError(null);
     setNotice(null);
+    setLegacyDetected(null);
     setIsSyncingFolder(true);
     try {
       const res = await readBackupFilesFromSystemFolder();
       await refreshVault();
+      if (res.legacyFoundCount > 0 || res.legacyImageCount > 0) {
+        setLegacyDetected({
+          backupCount: res.legacyFoundCount,
+          imageCount: res.legacyImageCount,
+        });
+      }
+      const legacySuffix =
+        res.legacyFoundCount > 0 || res.legacyImageCount > 0
+          ? ` (phát hiện ${res.legacyFoundCount} file JSON, ${res.legacyImageCount} ảnh trong thư mục cũ "${LEGACY_STORAGE_FOLDER}" — đã đọc an toàn, không xóa dữ liệu cũ)`
+          : '';
       setNotice(
-        res.importedCount > 0
+        (res.importedCount > 0
           ? `Đã đọc thư mục hệ thống: tìm thấy ${res.totalFoundOnDisk} file JSON (${res.imageCountOnDisk} ảnh) và nạp thêm ${res.importedCount} bản sao lưu mới.`
-          : `Đã kiểm tra thư mục hệ thống (${res.totalFoundOnDisk} file JSON, ${res.imageCountOnDisk} ảnh): dữ liệu trong ứng dụng đã đồng bộ đầy đủ.`
+          : `Đã kiểm tra thư mục hệ thống (${res.totalFoundOnDisk} file JSON, ${res.imageCountOnDisk} ảnh): dữ liệu trong ứng dụng đã đồng bộ đầy đủ.`) +
+          legacySuffix
       );
     } catch (err) {
       setError(
@@ -361,6 +387,34 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       );
     } finally {
       setIsSyncingFolder(false);
+    }
+  };
+
+  const handleMigrateLegacyFolder = async () => {
+    if (!legacyDetected) return;
+    const confirmed = window.confirm(
+      `Sao chép dữ liệu từ thư mục cũ "${LEGACY_STORAGE_FOLDER}" sang "${APP_STORAGE_FOLDER}"?\n\n(${legacyDetected.backupCount} file JSON, ${legacyDetected.imageCount} ảnh)\n\nCác tệp đã tồn tại sẽ được bỏ qua để tránh trùng lặp. Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" sẽ KHÔNG bị xóa hoặc ghi đè.`
+    );
+    if (!confirmed) return;
+
+    setError(null);
+    setNotice(null);
+    setIsMigratingLegacy(true);
+    try {
+      const res = await migrateLegacyBackupFolderToNew();
+      await refreshVault();
+      setLegacyDetected(null);
+      setNotice(
+        `Đã sao chép an toàn sang "${APP_STORAGE_FOLDER}": ${res.copiedBackups} bản sao lưu, ${res.copiedImages} ảnh (bỏ qua ${res.skippedBackups} JSON, ${res.skippedImages} ảnh đã có). Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" được giữ nguyên.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Không thể sao chép dữ liệu từ "${LEGACY_STORAGE_FOLDER}" sang "${APP_STORAGE_FOLDER}".`
+      );
+    } finally {
+      setIsMigratingLegacy(false);
     }
   };
 
@@ -648,7 +702,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
         <div className="px-4 py-3 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <HardDrive className="w-4 h-4 text-[#008080] shrink-0" />
+            <IconStorage className="w-4 h-4 text-[#008080]" />
             <h2 className="text-sm font-semibold text-slate-900 truncate">
               Trạng thái sao lưu
             </h2>
@@ -662,16 +716,11 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
             className="text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             {isBackingUp ? (
-              <Loader2 className="w-3.5 h-3.5 text-[#008080] animate-spin shrink-0" />
+              <IconLoading className="w-3.5 h-3.5 text-[#008080] animate-spin" />
             ) : backupSettings.lastStatus === 'error' ? (
-              <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+              <IconError className="w-3.5 h-3.5 text-red-600" />
             ) : (
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  backupSettings.enabled ? 'bg-emerald-500' : 'bg-slate-400'
-                }`}
-                aria-hidden="true"
-              />
+              <StatusDot state={backupSettings.enabled ? 'online' : 'offline'} />
             )}
             <span
               className={
@@ -728,15 +777,29 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       </section>
 
       {notice && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-          <span className="min-w-0 break-words">{notice}</span>
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+            <span className="min-w-0 break-words">{notice}</span>
+          </div>
+          {legacyDetected && (
+            <button
+              type="button"
+              onClick={handleMigrateLegacyFolder}
+              disabled={isMigratingLegacy}
+              className="min-h-[34px] px-3 rounded-lg bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              {isMigratingLegacy
+                ? 'Đang sao chép...'
+                : `Chuyển sang ${APP_STORAGE_FOLDER}`}
+            </button>
+          )}
         </div>
       )}
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs sm:text-sm text-red-800 leading-relaxed flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <IconError className="w-4 h-4 text-red-600 mt-0.5" />
           <span className="min-w-0 break-words">{error}</span>
         </div>
       )}
@@ -826,7 +889,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                     ? 'Android APK: Đã cấp quyền bộ nhớ · Hỗ trợ lưu/chia sẻ trực tiếp file JSON'
                     : 'Android APK: Chưa cấp quyền bộ nhớ — hãy bấm Cấp quyền đọc/ghi'
                   : permState?.folderLinked && permState.folderPermission === 'granted'
-                    ? `Đã cấp quyền Đọc & Ghi vào "${permState.folderName}/XanhSM_POS/Backup"`
+                    ? `Đã cấp quyền Đọc & Ghi vào "${formatBackupFolderLabel(permState.folderName)}"`
                     : permState?.folderLinked
                       ? `Đã liên kết "${permState.folderName}" (cần xác nhận lại quyền đọc/ghi)`
                       : dirPickerSupported
@@ -851,7 +914,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               title="Chọn thư mục lưu"
               className="min-h-[44px] min-w-0 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
             >
-              <FolderOpen className="w-4 h-4 text-[#008080] shrink-0" />
+              <IconFolder className="w-4 h-4 text-[#008080]" />
               <span className="truncate">Thư mục</span>
             </button>
 
@@ -862,8 +925,8 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               title="Đọc từ thư mục"
               className="min-h-[44px] min-w-0 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
             >
-              <RefreshCw
-                className={`w-4 h-4 text-[#008080] shrink-0 ${
+              <IconRefresh
+                className={`w-4 h-4 text-[#008080] ${
                   isSyncingFolder ? 'animate-spin' : ''
                 }`}
               />
@@ -878,7 +941,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               title="Mở thư mục sao lưu"
               className="min-h-[44px] min-w-0 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
             >
-              <HardDrive className="w-4 h-4 text-slate-600 shrink-0" />
+              <IconStorage className="w-4 h-4 text-slate-600" />
               <span className="truncate">Quản lý</span>
             </button>
           </div>
@@ -888,7 +951,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <Lock className="w-4 h-4 text-[#008080] shrink-0" />
+              <IconLock className="w-4 h-4 text-[#008080]" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-800">
                   Mã hóa sao lưu bằng mật khẩu (AES-256)
@@ -928,9 +991,9 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                   className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-700"
                 >
                   {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
+                    <IconEyeOff className="w-4 h-4" />
                   ) : (
-                    <Eye className="w-4 h-4" />
+                    <IconEye className="w-4 h-4" />
                   )}
                 </button>
               </div>
@@ -939,7 +1002,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                 onClick={handleSaveSessionPassword}
                 className="min-h-[42px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1"
               >
-                <Check className="w-3.5 h-3.5" />
+                <IconCheck className="w-3.5 h-3.5" />
                 <span>Áp dụng</span>
               </button>
             </div>
@@ -955,8 +1018,8 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               disabled={isBackingUp}
               className="min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] disabled:opacity-60 text-white text-sm font-semibold transition-all px-4"
             >
-              <RefreshCw
-                className={`w-4 h-4 shrink-0 ${isBackingUp ? 'animate-spin' : ''}`}
+              <IconRefresh
+                className={`w-4 h-4 ${isBackingUp ? 'animate-spin' : ''}`}
               />
               <span className="truncate">{isBackingUp ? 'Đang sao lưu...' : 'Sao lưu ngay'}</span>
             </button>
@@ -966,7 +1029,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className="min-h-[48px] flex items-center justify-center gap-2 rounded-xl border border-[#008080] bg-teal-50/60 hover:bg-teal-50 text-[#007070] text-sm font-semibold transition-colors px-4"
             >
-              <Upload className="w-4 h-4 shrink-0" />
+              <IconUpload className="w-4 h-4" />
               <span className="truncate">Khôi phục</span>
             </button>
           </div>
@@ -977,7 +1040,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
             disabled={isBackingUp}
             className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors px-4"
           >
-            <Share2 className="w-4 h-4 text-[#008080] shrink-0" />
+            <IconShare className="w-4 h-4 text-[#008080]" />
             <span className="truncate">Chia sẻ Drive / Zalo</span>
           </button>
 
@@ -998,7 +1061,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <FileJson className="w-4 h-4 text-[#008080] shrink-0" />
+                <IconFileJson className="w-4 h-4 text-[#008080]" />
                 <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
                   Lịch sử sao lưu
                 </h3>
@@ -1075,7 +1138,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               </div>
 
               <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <IconSearch className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={historyQuery}
@@ -1091,7 +1154,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                     aria-label="Xóa từ khóa tìm kiếm"
                     className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <IconClose className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
@@ -1102,9 +1165,9 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         {/* Empty / Filtered / Populated States */}
         {records.length === 0 ? (
           <div className="p-8 text-center space-y-3">
-            <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
-              <FileJson className="w-5 h-5" />
-            </div>
+            <IconTile tone="neutral" size="xl" className="mx-auto w-11 h-11 rounded-2xl">
+              <IconFileJson className="w-5 h-5" />
+            </IconTile>
             <div className="space-y-1">
               <p className="text-sm font-semibold text-slate-800">
                 Chưa có bản sao lưu Database nào
@@ -1119,7 +1182,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               disabled={isBackingUp}
               className="min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
-              <RefreshCw
+              <IconRefresh
                 className={`w-3.5 h-3.5 ${isBackingUp ? 'animate-spin' : ''}`}
               />
               <span>Tạo bản sao lưu đầu tiên</span>
@@ -1189,7 +1252,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                                 ·
                               </span>
                               <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700">
-                                <Lock className="w-3 h-3 shrink-0" />
+                                <IconLock className="w-3 h-3" />
                                 <span>AES-256</span>
                               </span>
                             </>
@@ -1230,7 +1293,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                           onClick={() => handleRestoreFromRecord(rec)}
                           className="min-h-[44px] px-3.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[#007070] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
-                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <IconRestore className="w-3.5 h-3.5" />
                           <span>Khôi phục</span>
                         </button>
 
@@ -1242,7 +1305,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                             title="Gửi sang Drive / Zalo"
                             className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors"
                           >
-                            <Share2 className="w-4 h-4" />
+                            <IconShare className="w-4 h-4" />
                           </button>
 
                           <button
@@ -1254,7 +1317,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                             title="Tải file JSON"
                             className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors"
                           >
-                            <Download className="w-4 h-4" />
+                            <IconDownload className="w-4 h-4" />
                           </button>
 
                           <button
@@ -1269,7 +1332,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                             title="Chi tiết kiểm tra toàn vẹn"
                             className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center transition-colors"
                           >
-                            <ChevronDown
+                            <IconChevronDown
                               className={`w-4 h-4 transition-transform duration-150 ${
                                 isExpanded ? 'rotate-180 text-[#007070]' : ''
                               }`}
@@ -1283,7 +1346,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                             title="Xóa bản sao lưu"
                             className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 hover:border-red-300 hover:bg-red-50 text-slate-400 hover:text-red-600 flex items-center justify-center transition-colors"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <IconDelete className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
@@ -1307,12 +1370,12 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                             >
                               {copiedChecksumId === rec.id ? (
                                 <>
-                                  <Check className="w-3 h-3 text-[#007070]" />
+                                  <IconCheck className="w-3 h-3 text-[#007070]" />
                                   <span className="text-[#007070]">Đã chép</span>
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3 h-3" />
+                                  <IconCopy className="w-3 h-3" />
                                   <span>Chép</span>
                                 </>
                               )}
@@ -1380,7 +1443,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#008080]" />
+                <IconShield className="w-5 h-5 text-[#008080]" />
                 <h4 className="text-base font-bold text-slate-900">
                   Nhập mật khẩu giải mã
                 </h4>
@@ -1390,7 +1453,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                 onClick={() => setPendingEncryptedRaw(null)}
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100"
               >
-                <X className="w-4 h-4" />
+                <IconClose className="w-4 h-4" />
               </button>
             </div>
 
@@ -1452,7 +1515,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                 aria-label="Đóng"
                 className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 shrink-0"
               >
-                <X className="w-4 h-4" />
+                <IconClose className="w-4 h-4" />
               </button>
             </div>
 
@@ -1508,7 +1571,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                       className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <FileJson className="w-4 h-4 text-[#008080] shrink-0" />
+                        <IconFileJson className="w-4 h-4 text-[#008080]" />
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-slate-900 font-mono truncate">
                             Database/{rec.fileName}
@@ -1544,7 +1607,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                       className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <FileImage className="w-4 h-4 text-[#008080] shrink-0" />
+                        <IconFileImage className="w-4 h-4 text-[#008080]" />
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-slate-900 font-mono truncate">
                             {img.path}
@@ -1628,7 +1691,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                 onClick={() => setJsonModalRecord(null)}
                 className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 shrink-0"
               >
-                <X className="w-4 h-4" />
+                <IconClose className="w-4 h-4" />
               </button>
             </div>
 
@@ -1656,12 +1719,12 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               >
                 {copiedJsonModal ? (
                   <>
-                    <Check className="w-4 h-4 text-[#007070]" />
+                    <IconCheck className="w-4 h-4 text-[#007070]" />
                     <span className="text-[#007070]">Đã chép JSON</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-4 h-4" />
+                    <IconCopy className="w-4 h-4" />
                     <span>Sao chép JSON</span>
                   </>
                 )}
@@ -1677,7 +1740,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                 }
                 className="min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
               >
-                <Download className="w-4 h-4" />
+                <IconDownload className="w-4 h-4" />
                 <span>Lưu tệp về máy</span>
               </button>
             </div>

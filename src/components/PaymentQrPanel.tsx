@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Check,
-  CheckCircle2,
-  Copy,
-  Maximize2,
-  Pencil,
-  Printer,
-  QrCode,
-  RotateCcw,
-  Upload,
-  X,
-} from 'lucide-react';
+  IconCheck,
+  IconClose,
+  IconCopy,
+  IconEdit,
+  IconExpand,
+  IconPrinter,
+  IconQrCode,
+  IconRestore,
+  IconSuccess,
+  IconUpload,
+} from './AppIcons';
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
 import {
   DEFAULT_PAYMENT_PROFILE,
@@ -194,7 +194,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <QrCode className="w-4 h-4 shrink-0" />
+              <IconQrCode active={viewMode === 'saved-image'} className="w-4 h-4" />
               <span className="truncate">Ảnh QR</span>
             </button>
 
@@ -213,7 +213,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
 
       {notice && (
         <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5" />
           <span className="min-w-0 break-words">{notice}</span>
         </div>
       )}
@@ -236,7 +236,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
             aria-label="Phóng to QR"
             className="min-h-[40px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
           >
-            <Maximize2 className="w-4 h-4" />
+            <IconExpand className="w-4 h-4" />
             <span className="hidden sm:inline">Phóng to</span>
           </button>
         </div>
@@ -309,12 +309,12 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
             >
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-[#008080]" />
+                  <IconCheck className="w-3.5 h-3.5 text-[#008080]" />
                   <span>Đã chép</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5" />
+                  <IconCopy className="w-3.5 h-3.5" />
                   <span>Chép</span>
                 </>
               )}
@@ -375,7 +375,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
             title="Đổi ảnh QR"
             className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-2"
           >
-            <Upload className="w-4 h-4 text-[#008080] shrink-0" />
+            <IconUpload className="w-4 h-4 text-[#008080]" />
             <span className="truncate">Đổi ảnh</span>
           </button>
 
@@ -385,7 +385,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
             title="Sửa tài khoản"
             className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-medium transition-colors px-2"
           >
-            <Pencil className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+            <IconEdit className="w-3.5 h-3.5 text-slate-600" />
             <span className="truncate">Sửa TK</span>
           </button>
 
@@ -395,7 +395,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
             title="In hóa đơn kèm QR"
             className="min-h-[44px] min-w-0 flex items-center justify-center gap-1 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-[11px] sm:text-xs font-semibold transition-colors px-2"
           >
-            <Printer className="w-4 h-4 shrink-0" />
+            <IconPrinter className="w-4 h-4" />
             <span className="truncate">In kèm QR</span>
           </button>
         </div>
@@ -413,7 +413,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
                   onClick={handleResetDefaultQr}
                   className="flex items-center gap-1 text-xs text-[#008080] hover:underline"
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  <IconRestore className="w-3 h-3" />
                   <span>Khôi phục ảnh mặc định</span>
                 </button>
               )}
@@ -496,7 +496,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
               aria-label="Đóng màn hình phóng to"
               className="absolute right-3 top-3 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
             >
-              <X className="w-5 h-5" />
+              <IconClose className="w-5 h-5" />
             </button>
 
             <div className="pt-1">

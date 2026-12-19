@@ -1,31 +1,36 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Bug,
-  Building2,
-  Check,
-  ChevronRight,
-  Code2,
-  Copy,
-  FileText,
-  Globe,
-  HardDrive,
-  History,
-  Info,
-  Mail,
-  MapPin,
-  MessageCircle,
-  Phone,
-  ShieldCheck,
-  Smartphone,
-  Star,
-  User,
-  X,
-} from 'lucide-react';
+  IconBrand,
+  IconBug,
+  IconCheck,
+  IconChevronRight,
+  IconClose,
+  IconCode,
+  IconCopy,
+  IconDevice,
+  IconFileText,
+  IconGlobe,
+  IconHistory,
+  IconInfo,
+  IconLocation,
+  IconMail,
+  IconMessage,
+  IconPhone,
+  IconShield,
+  IconStar,
+  IconStorage,
+  IconTile,
+  IconTileTone,
+  IconUser,
+  StatusDot,
+  type AppIconComponent,
+} from './AppIcons';
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
 import { BackupRecord, BackupSettings } from '../utils/backupManager';
 import { PaymentQrProfile } from '../utils/vietqr';
 import { APK_META, ApkSetupPanel } from './ApkSetupPanel';
 import { BackupRestorePanel } from './BackupRestorePanel';
+import { BrandMark } from './BrandLogo';
 
 export type AboutSection = 'overview' | 'backup' | 'apk';
 
@@ -227,64 +232,64 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
     id: InfoSheetId;
     title: string;
     subtitle: string;
-    icon: React.ComponentType<{ className?: string }>;
-    iconTint: string;
+    icon: AppIconComponent;
+    tone: IconTileTone;
   }> = [
     {
       id: 'about',
       title: 'Giới thiệu ứng dụng',
       subtitle: 'Tổng quan tính năng và nền tảng hỗ trợ',
-      icon: Info,
-      iconTint: 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#409CFF]',
+      icon: IconInfo,
+      tone: 'blue',
     },
     {
       id: 'changelog',
       title: 'Lịch sử cập nhật',
       subtitle: `Phiên bản hiện tại ${versionName} (Build ${buildNumber})`,
-      icon: History,
-      iconTint: 'bg-[#008080]/12 text-[#007070] dark:bg-[#14B8A6]/20 dark:text-[#5EEAD4]',
+      icon: IconHistory,
+      tone: 'brand',
     },
     {
       id: 'terms',
       title: 'Điều khoản sử dụng',
       subtitle: 'Quy định vận hành và trách nhiệm dữ liệu',
-      icon: FileText,
-      iconTint: 'bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/20 dark:text-[#A5A3FF]',
+      icon: IconFileText,
+      tone: 'indigo',
     },
     {
       id: 'privacy',
       title: 'Chính sách quyền riêng tư',
       subtitle: 'Quyền camera, bộ nhớ và lưu trữ cục bộ',
-      icon: ShieldCheck,
-      iconTint: 'bg-[#34C759]/14 text-[#1E8E3E] dark:bg-[#30D158]/20 dark:text-[#6EE792]',
+      icon: IconShield,
+      tone: 'emerald',
     },
     {
       id: 'licenses',
       title: 'Giấy phép mã nguồn mở',
       subtitle: `${OPEN_SOURCE_PACKAGES.length} thư viện đang sử dụng`,
-      icon: Code2,
-      iconTint: 'bg-[#8E8E93]/15 text-[#48484A] dark:bg-[#98989D]/20 dark:text-[#D1D1D6]',
+      icon: IconCode,
+      tone: 'neutral',
     },
     {
       id: 'contact',
       title: 'Liên hệ nhà phát triển',
       subtitle: DEVELOPER_INFO.email,
-      icon: MessageCircle,
-      iconTint: 'bg-[#008080]/12 text-[#007070] dark:bg-[#14B8A6]/20 dark:text-[#5EEAD4]',
+      icon: IconMessage,
+      tone: 'brand',
     },
     {
       id: 'bug',
       title: 'Báo cáo lỗi',
       subtitle: 'Gửi mô tả lỗi qua ứng dụng email',
-      icon: Bug,
-      iconTint: 'bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/20 dark:text-[#FF857D]',
+      icon: IconBug,
+      tone: 'red',
     },
     {
       id: 'rate',
       title: 'Đánh giá ứng dụng',
       subtitle: 'Gửi phản hồi trải nghiệm sử dụng',
-      icon: Star,
-      iconTint: 'bg-[#FF9500]/14 text-[#C96B00] dark:bg-[#FF9F0A]/20 dark:text-[#FFC062]',
+      icon: IconStar,
+      tone: 'amber',
     },
   ];
 
@@ -294,10 +299,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
         return (
           <div className="space-y-4">
             <div className="flex items-center gap-3.5">
-              <img
-                src="/pwa-192x192.png"
-                alt="Logo E-SMART POS"
-                className="w-14 h-14 rounded-[16px] shrink-0 object-cover border border-black/[0.06] dark:border-white/10"
+              <BrandMark
+                size={56}
+                label="Logo E-SMART POS"
+                className="w-14 h-14 rounded-[14px] shrink-0 shadow-[0_4px_14px_rgba(10,77,158,0.18)]"
               />
               <div className="min-w-0">
                 <div className="text-base font-bold text-[#1C1C1E] dark:text-white">
@@ -461,12 +466,12 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 >
                   {copiedField === 'email' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
+                      <IconCheck className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
                       <span>Đã chép</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
+                      <IconCopy className="w-3.5 h-3.5" />
                       <span>Sao chép</span>
                     </>
                   )}
@@ -486,12 +491,12 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 >
                   {copiedField === 'phone' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
+                      <IconCheck className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
                       <span>Đã chép</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
+                      <IconCopy className="w-3.5 h-3.5" />
                       <span>Sao chép</span>
                     </>
                   )}
@@ -503,14 +508,14 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 href={`tel:${DEVELOPER_INFO.phoneRaw}`}
                 className="min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
               >
-                <Phone className="w-4 h-4 shrink-0" />
+                <IconPhone className="w-4 h-4" />
                 <span>Gọi {DEVELOPER_INFO.phoneDisplay}</span>
               </a>
               <a
                 href={`mailto:${DEVELOPER_INFO.email}`}
                 className="min-h-[44px] px-4 rounded-xl bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.08] dark:hover:bg-white/[0.15] text-[#1C1C1E] dark:text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
               >
-                <Mail className="w-4 h-4 shrink-0 text-[#008080] dark:text-[#5EEAD4]" />
+                <IconMail className="w-4 h-4 text-[#008080] dark:text-[#5EEAD4]" />
                 <span>Mở Email</span>
               </a>
             </div>
@@ -543,7 +548,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               href={bugReportHref}
               className="w-full min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
             >
-              <Mail className="w-4 h-4 shrink-0" />
+              <IconMail className="w-4 h-4" />
               <span>Gửi báo cáo qua Email</span>
             </a>
           </div>
@@ -565,7 +570,8 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     onClick={() => setRatingStars(star)}
                     className="w-11 h-11 rounded-xl flex items-center justify-center transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                   >
-                    <Star
+                    <IconStar
+                      active={star <= ratingStars}
                       className={`w-7 h-7 transition-colors ${
                         star <= ratingStars
                           ? 'fill-[#FF9500] text-[#FF9500]'
@@ -596,7 +602,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               href={ratingFeedbackHref}
               className="w-full min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
             >
-              <Mail className="w-4 h-4 shrink-0" />
+              <IconMail className="w-4 h-4" />
               <span>Gửi đánh giá qua Email</span>
             </a>
           </div>
@@ -627,7 +633,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Info className="w-4 h-4 shrink-0" />
+          <IconInfo active={activeSection === 'overview'} className="w-4 h-4" />
           <span className="truncate">Tổng quan</span>
         </button>
 
@@ -642,7 +648,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <HardDrive className="w-4 h-4 shrink-0" />
+          <IconStorage active={activeSection === 'backup'} className="w-4 h-4" />
           <span className="truncate">Sao lưu</span>
         </button>
 
@@ -657,7 +663,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Smartphone className="w-4 h-4 shrink-0" />
+          <IconDevice active={activeSection === 'apk'} className="w-4 h-4" />
           <span className="truncate">Cài APK</span>
         </button>
       </div>
@@ -694,10 +700,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               aria-label="Thông tin ứng dụng"
               className="rounded-[24px] bg-white/80 dark:bg-[#1C1C1E]/80 backdrop-blur-xl p-6 text-center shadow-[0_2px_16px_rgba(0,0,0,0.04)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.08]"
             >
-              <img
-                src="/pwa-192x192.png"
-                alt="Logo E-SMART POS"
-                className="w-20 h-20 mx-auto rounded-[22px] object-cover shadow-[0_8px_24px_rgba(0,128,128,0.18)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] border border-black/[0.05] dark:border-white/10"
+              <BrandMark
+                size={80}
+                label="Logo E-SMART POS"
+                className="w-20 h-20 mx-auto rounded-[20px] shadow-[0_10px_28px_rgba(10,77,158,0.22)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.48)]"
               />
               <h2 className="mt-4 text-[22px] sm:text-2xl font-bold tracking-tight text-[#1C1C1E] dark:text-white text-balance">
                 E-SMART POS
@@ -729,10 +735,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     Trạng thái
                   </div>
                   <div className="mt-0.5 text-sm font-semibold text-[#1E8E3E] dark:text-[#30D158] inline-flex items-center justify-center gap-1.5 max-w-full">
-                    <span
-                      className="w-2 h-2 rounded-full bg-[#34C759] shrink-0"
-                      aria-hidden="true"
-                    />
+                    <StatusDot state="online" />
                     <span className="truncate">Hoạt động</span>
                   </div>
                 </div>
@@ -747,9 +750,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 className="min-h-[60px] rounded-[20px] bg-white/90 dark:bg-[#1C1C1E] px-4 py-3 flex items-center justify-between gap-3 text-left border border-black/[0.04] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-[11px] bg-[#008080]/12 dark:bg-[#14B8A6]/20 text-[#007070] dark:text-[#5EEAD4] flex items-center justify-center shrink-0">
-                    <HardDrive className="w-[18px] h-[18px]" />
-                  </span>
+                  <IconTile tone="brand" size="lg">
+                    <IconStorage className="w-[18px] h-[18px]" />
+                  </IconTile>
                   <div className="min-w-0">
                     <div className="text-[14px] font-semibold text-[#1C1C1E] dark:text-white truncate">
                       Sao lưu &amp; Khôi phục
@@ -762,7 +765,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     </div>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A] shrink-0" />
+                <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
               </button>
 
               <button
@@ -771,9 +774,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 className="min-h-[60px] rounded-[20px] bg-white/90 dark:bg-[#1C1C1E] px-4 py-3 flex items-center justify-between gap-3 text-left border border-black/[0.04] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-[11px] bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-[#007AFF] dark:text-[#409CFF] flex items-center justify-center shrink-0">
-                    <Smartphone className="w-[18px] h-[18px]" />
-                  </span>
+                  <IconTile tone="blue" size="lg">
+                    <IconDevice className="w-[18px] h-[18px]" />
+                  </IconTile>
                   <div className="min-w-0">
                     <div className="text-[14px] font-semibold text-[#1C1C1E] dark:text-white truncate">
                       Cài APK &amp; Cấu hình
@@ -783,7 +786,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     </div>
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A] shrink-0" />
+                <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
               </button>
             </section>
 
@@ -795,9 +798,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <span className="w-9 h-9 rounded-[11px] bg-[#008080]/12 dark:bg-[#14B8A6]/20 text-[#007070] dark:text-[#5EEAD4] flex items-center justify-center shrink-0">
-                    <User className="w-[18px] h-[18px]" />
-                  </span>
+                  <IconTile tone="brand" size="lg">
+                    <IconUser className="w-[18px] h-[18px]" />
+                  </IconTile>
                   <div className="min-w-0">
                     <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93]">
                       Nhà phát triển
@@ -812,9 +815,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 </div>
 
                 <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <span className="w-9 h-9 rounded-[11px] bg-[#5856D6]/12 dark:bg-[#5E5CE6]/20 text-[#5856D6] dark:text-[#A5A3FF] flex items-center justify-center shrink-0">
-                    <Building2 className="w-[18px] h-[18px]" />
-                  </span>
+                  <IconTile tone="indigo" size="lg">
+                    <IconBrand className="w-[18px] h-[18px]" />
+                  </IconTile>
                   <div className="min-w-0">
                     <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93]">
                       Thương hiệu
@@ -826,9 +829,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 </div>
 
                 <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <span className="w-9 h-9 rounded-[11px] bg-[#34C759]/14 dark:bg-[#30D158]/20 text-[#1E8E3E] dark:text-[#6EE792] flex items-center justify-center shrink-0">
-                    <Smartphone className="w-[18px] h-[18px]" />
-                  </span>
+                  <IconTile tone="emerald" size="lg">
+                    <IconDevice className="w-[18px] h-[18px]" />
+                  </IconTile>
                   <div className="min-w-0">
                     <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93]">
                       Nền tảng
@@ -840,9 +843,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 </div>
 
                 <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <span className="w-9 h-9 rounded-[11px] bg-[#8E8E93]/14 dark:bg-[#98989D]/20 text-[#48484A] dark:text-[#D1D1D6] flex items-center justify-center shrink-0">
-                    <MapPin className="w-[18px] h-[18px]" />
-                  </span>
+                  <IconTile tone="neutral" size="lg">
+                    <IconLocation className="w-[18px] h-[18px]" />
+                  </IconTile>
                   <div className="min-w-0">
                     <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93]">
                       Địa chỉ
@@ -859,9 +862,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   className="min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.04] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-[11px] bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-[#007AFF] dark:text-[#409CFF] flex items-center justify-center shrink-0">
-                      <Mail className="w-[18px] h-[18px]" />
-                    </span>
+                    <IconTile tone="blue" size="lg">
+                      <IconMail className="w-[18px] h-[18px]" />
+                    </IconTile>
                     <div className="min-w-0">
                       <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93]">
                         Email hỗ trợ
@@ -871,7 +874,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A] shrink-0" />
+                  <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
                 </a>
 
                 {/* Kênh hỗ trợ (configured phone / Zalo) */}
@@ -880,9 +883,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   className="min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.04] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-[11px] bg-[#008080]/12 dark:bg-[#14B8A6]/20 text-[#007070] dark:text-[#5EEAD4] flex items-center justify-center shrink-0">
-                      <Phone className="w-[18px] h-[18px]" />
-                    </span>
+                    <IconTile tone="brand" size="lg">
+                      <IconPhone className="w-[18px] h-[18px]" />
+                    </IconTile>
                     <div className="min-w-0">
                       <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93]">
                         Kênh hỗ trợ (Điện thoại / Zalo)
@@ -892,7 +895,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A] shrink-0" />
+                  <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
                 </a>
 
                 {/* Website (rendered ONLY when an official URL is actually configured) */}
@@ -904,9 +907,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     className="sm:col-span-2 min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.04] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-9 h-9 rounded-[11px] bg-[#5AC8FA]/16 dark:bg-[#64D2FF]/20 text-[#0077B6] dark:text-[#70D7FF] flex items-center justify-center shrink-0">
-                        <Globe className="w-[18px] h-[18px]" />
-                      </span>
+                      <IconTile tone="sky" size="lg">
+                        <IconGlobe className="w-[18px] h-[18px]" />
+                      </IconTile>
                       <div className="min-w-0">
                         <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93]">
                           Website chính thức
@@ -916,7 +919,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A] shrink-0" />
+                    <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
                   </a>
                 )}
               </div>
@@ -939,11 +942,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       className="w-full min-h-[58px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-black/[0.025] dark:hover:bg-white/[0.04] active:bg-black/[0.05] dark:active:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#008080]"
                     >
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <span
-                          className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 ${item.iconTint}`}
-                        >
+                        <IconTile tone={item.tone} size="md">
                           <Icon className="w-[17px] h-[17px]" />
-                        </span>
+                        </IconTile>
                         <div className="min-w-0">
                           <div className="text-[15px] font-medium text-[#1C1C1E] dark:text-white leading-snug truncate">
                             {item.title}
@@ -953,7 +954,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                           </div>
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A] shrink-0" />
+                      <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
                     </button>
                   );
                 })}
@@ -985,11 +986,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               >
                 <div className="px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 ${activeSheetMeta.iconTint}`}
-                    >
+                    <IconTile tone={activeSheetMeta.tone} size="md">
                       <activeSheetMeta.icon className="w-[17px] h-[17px]" />
-                    </span>
+                    </IconTile>
                     <h3
                       id="developer-sheet-title"
                       className="text-[16px] font-semibold text-[#1C1C1E] dark:text-white truncate"
@@ -1003,7 +1002,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     aria-label="Đóng cửa sổ"
                     className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center hover:bg-black/[0.1] dark:hover:bg-white/[0.16] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                   >
-                    <X className="w-4 h-4" />
+                    <IconClose className="w-4 h-4" />
                   </button>
                 </div>
                 <div className="p-5 overflow-y-auto pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
