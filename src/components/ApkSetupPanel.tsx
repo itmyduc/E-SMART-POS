@@ -19,7 +19,7 @@ interface ApkSetupPanelProps {
   onUpdateProfile: (next: DriverProfile) => void;
 }
 
-const APK_META = {
+export const APK_META = {
   fileName: 'e-smart-pos-release.apk',
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
