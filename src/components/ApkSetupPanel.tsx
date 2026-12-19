@@ -24,14 +24,14 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.0.0 (build 4)',
+  version: '2.1.0 (build 5)',
   sizeLabel: '4.6 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    'bca710e9f8cc32db57e6bcfae2885d58dd5c5aa2a0d2e9201a4c97af4beb3a02',
+    'a7f0cd48d2ce7715a507887500b005c2ed8b17a675b6077a233acfbbdf253f5a',
   fileSha256:
-    'a3f882f2ca360ef263332f82adbf9a82531796b9159d33e18e371dc26cfcce35',
+    'a1217456e875a18dac66ffd6158d0457a75f133308eb55e69703f7dc0002d1ed',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -43,8 +43,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(true);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.0.0');
-  const [pkgVersionCode, setPkgVersionCode] = useState('4');
+  const [pkgVersionName, setPkgVersionName] = useState('2.1.0');
+  const [pkgVersionCode, setPkgVersionCode] = useState('5');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const bridge = getAndroidBridge();
@@ -97,10 +97,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.0.0';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.1.0';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '4';
+    : '5';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
   const outputFilePrefix =
@@ -252,7 +252,7 @@ keytool -genkeypair -v \\
           </div>
 
           <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-            Bản APK mới <strong>E-SMART POS v2.0.0 (build 4)</strong> với mã gói <code className="font-mono font-semibold">{APK_META.targetPackageId}</code> đã được đóng gói, căn chỉnh 4-byte (<code className="font-mono">zipalign</code>) và xác minh chữ ký V1/V2/V3 hợp lệ — có thể cài đặt song song hoặc độc lập trên nhiều máy Android.
+            Bản APK mới <strong>E-SMART POS v{APK_META.version}</strong> với mã gói <code className="font-mono font-semibold">{APK_META.targetPackageId}</code> đã được đóng gói, căn chỉnh 4-byte (<code className="font-mono">zipalign</code>) và xác minh chữ ký V1/V2/V3 hợp lệ — có thể cài đặt song song hoặc độc lập trên nhiều máy Android.
           </div>
 
           <a

@@ -337,9 +337,18 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">Hiện tại</span>
               </div>
               <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
-                <li>Chuẩn hóa toàn bộ nhận diện thương hiệu sang E-SMART POS.</li>
-                <li>Cập nhật mã gói Android sang <span className="font-mono">{APK_META.targetPackageId}</span>.</li>
+                <li>Tối ưu ngôn ngữ tiếng Việt ngắn gọn, dễ đọc theo phong cách Apple iOS.</li>
+                <li>Đồng bộ icon Lucide, chấm trạng thái kết nối trực tiếp kèm chú thích khi chạm.</li>
+                <li>Cải thiện hiển thị responsive, tránh tràn chữ trên điện thoại màn hình nhỏ.</li>
                 <li>Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 hợp lệ.</li>
+              </ul>
+            </div>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 2.0.0 (Build 4)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
+                <li>Chuẩn hóa nhận diện thương hiệu E-SMART POS và mã gói <span className="font-mono">{APK_META.targetPackageId}</span>.</li>
                 <li>Thiết kế lại trang Thông tin nhà phát triển theo phong cách Apple iOS hỗ trợ Dark Mode tự động.</li>
               </ul>
             </div>
