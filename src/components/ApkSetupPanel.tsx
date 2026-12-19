@@ -25,13 +25,13 @@ export const APK_META = {
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
   version: '2.0.0 (build 4)',
-  sizeLabel: '4.4 MB',
+  sizeLabel: '4.6 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    'bb4cca565eda8f2525328a18181f60c8e17694321553d6b608dedee0f9fc363b',
+    'bca710e9f8cc32db57e6bcfae2885d58dd5c5aa2a0d2e9201a4c97af4beb3a02',
   fileSha256:
-    '0d9218f15cda1bf78fdd484bdecd7f052ebec2ed9a1046617d774812e86b8c62',
+    'a3f882f2ca360ef263332f82adbf9a82531796b9159d33e18e371dc26cfcce35',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
