@@ -6,12 +6,19 @@ set -euo pipefail
 
 APP_NAME="${APP_NAME:-E-SMART POS}"
 APP_ID="${APP_ID:-com.esmartpos.app}"
-VERSION_NAME="${VERSION_NAME:-2.3.0}"
-VERSION_CODE="${VERSION_CODE:-7}"
+VERSION_NAME="${VERSION_NAME:-2.4.0}"
+VERSION_CODE="${VERSION_CODE:-8}"
 KEYSTORE_PATH="${KEYSTORE_PATH:-./esmart-pos-release.jks}"
 KEY_ALIAS="${KEY_ALIAS:-esmartpos}"
 ENABLE_V2="${ENABLE_V2:-true}"
 ENABLE_V3="${ENABLE_V3:-true}"
+
+if [ -f ".env.signing" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source ".env.signing"
+  set +a
+fi
 
 SAFE_PREFIX="$(echo "$APP_NAME" | tr -cd '[:alnum:] ._-' | tr ' ' '-' | tr -s '-')"
 OUT_APK="release-output/${SAFE_PREFIX}-v${VERSION_NAME}-b${VERSION_CODE}-release.apk"
@@ -122,7 +129,37 @@ echo "4/4 Zipalign & Sign APK (v1 + v2=$ENABLE_V2 + v3=$ENABLE_V3)..."
   --out "$OUT_APK" \
   "$ALIGNED_APK"
 
-"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK"
+CERT_INFO="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK")"
+echo "$CERT_INFO"
 "$BUILD_TOOLS/aapt2" dump badging "$OUT_APK" | head -n 10 || true
 sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+APK_SHA256="$(awk '{print $1}' "${OUT_APK}.sha256")"
+CERT_SHA256="$(echo "$CERT_INFO" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print $NF}')"
+SIGNER_DN="$(echo "$CERT_INFO" | grep -m1 'Signer #1 certificate DN:' | sed 's/.*Signer #1 certificate DN: //')"
+APK_SIZE="$(stat -c '%s' "$OUT_APK")"
+RELEASE_DATE="$(date -u +%Y-%m-%d)"
+OUT_APK_BASENAME="$(basename "$OUT_APK")"
+export APP_NAME APP_ID VERSION_NAME VERSION_CODE RELEASE_DATE OUT_APK_BASENAME APK_SIZE APK_SHA256 CERT_SHA256 SIGNER_DN
+python3 - <<'PY'
+import json, os
+manifest = {
+    "appName": os.environ["APP_NAME"],
+    "packageId": os.environ["APP_ID"],
+    "versionName": os.environ["VERSION_NAME"],
+    "versionCode": int(os.environ["VERSION_CODE"]),
+    "releaseDate": os.environ["RELEASE_DATE"],
+    "updateType": "normal",
+    "minSupportedVersionCode": 1,
+    "apkFileName": os.environ["OUT_APK_BASENAME"],
+    "apkUrl": f"/downloads/{os.environ['OUT_APK_BASENAME']}",
+    "apkSizeBytes": int(os.environ["APK_SIZE"]),
+    "apkSha256": os.environ["APK_SHA256"].lower(),
+    "signingCertSha256": os.environ["CERT_SHA256"].lower(),
+    "signerDn": os.environ["SIGNER_DN"],
+    "sourceLabel": "Official Release Build",
+}
+with open("release-output/release-manifest.json", "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
 echo "Hoan tat! File APK Release da ky nam tai: $OUT_APK"

@@ -1,0 +1,818 @@
+import { APK_META } from '../components/ApkSetupPanel';
+import { getAndroidBridge } from './thermalPrinter';
+
+export type UpdateClassification = 'normal' | 'important' | 'mandatory';
+
+export interface ReleaseHistoryEntry {
+  versionName: string;
+  versionCode: number;
+  releaseDate: string;
+  updateType: UpdateClassification;
+  whatsNew: string[];
+}
+
+export interface OfficialReleaseInfo {
+  appName: string;
+  packageId: string;
+  versionName: string;
+  versionCode: number;
+  releaseDate: string;
+  updateType: UpdateClassification;
+  minSupportedVersionCode: number;
+  apkFileName: string;
+  apkUrl: string;
+  apkSizeBytes: number;
+  apkSha256: string;
+  signingCertSha256: string;
+  signerDn: string;
+  sourceLabel: string;
+  whatsNew: string[];
+  history: ReleaseHistoryEntry[];
+}
+
+export interface InstalledAppVersion {
+  versionName: string;
+  versionCode: number;
+  packageId: string;
+}
+
+export interface UpdateSettings {
+  autoCheckEnabled: boolean;
+  notificationsEnabled: boolean;
+  lastCheckedAt: string | null;
+  lastCheckedStatus: 'idle' | 'up_to_date' | 'update_available' | 'error';
+  lastError: string | null;
+  dismissedVersionCode: number | null;
+}
+
+export interface UpdateCheckResult {
+  checkedAt: string;
+  installed: InstalledAppVersion;
+  latest: OfficialReleaseInfo;
+  hasUpdate: boolean;
+  effectiveType: UpdateClassification;
+}
+
+export interface ApkVerificationSummary {
+  sha256Matches: boolean;
+  computedApkSha256: string;
+  expectedApkSha256: string;
+  signatureScheme: 'v2+v3' | 'v2' | 'v3' | 'native' | 'missing';
+  certSha256: string | null;
+  expectedCertSha256: string;
+  certMatches: boolean;
+  sizeBytes: number;
+}
+
+export interface DownloadedApkPayload {
+  bytes: Uint8Array;
+  blob: Blob;
+  fileName: string;
+  verification: ApkVerificationSummary;
+}
+
+export const UPDATE_SETTINGS_STORAGE_KEY = 'esmart_pos_update_settings_v1';
+
+/** Minimum time between automatic background checks (4 hours) to preserve battery and mobile data. */
+export const AUTO_UPDATE_CHECK_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+
+export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {
+  autoCheckEnabled: true,
+  notificationsEnabled: true,
+  lastCheckedAt: null,
+  lastCheckedStatus: 'idle',
+  lastError: null,
+  dismissedVersionCode: null,
+};
+
+export function loadUpdateSettings(): UpdateSettings {
+  try {
+    const raw = localStorage.getItem(UPDATE_SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_UPDATE_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<UpdateSettings>;
+    return {
+      autoCheckEnabled:
+        typeof parsed.autoCheckEnabled === 'boolean'
+          ? parsed.autoCheckEnabled
+          : true,
+      notificationsEnabled:
+        typeof parsed.notificationsEnabled === 'boolean'
+          ? parsed.notificationsEnabled
+          : true,
+      lastCheckedAt:
+        typeof parsed.lastCheckedAt === 'string' ? parsed.lastCheckedAt : null,
+      lastCheckedStatus:
+        parsed.lastCheckedStatus === 'up_to_date' ||
+        parsed.lastCheckedStatus === 'update_available' ||
+        parsed.lastCheckedStatus === 'error'
+          ? parsed.lastCheckedStatus
+          : 'idle',
+      lastError: typeof parsed.lastError === 'string' ? parsed.lastError : null,
+      dismissedVersionCode:
+        typeof parsed.dismissedVersionCode === 'number' &&
+        Number.isFinite(parsed.dismissedVersionCode)
+          ? parsed.dismissedVersionCode
+          : null,
+    };
+  } catch {
+    return DEFAULT_UPDATE_SETTINGS;
+  }
+}
+
+export function saveUpdateSettings(settings: UpdateSettings): void {
+  try {
+    localStorage.setItem(UPDATE_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getInstalledAppVersion(): InstalledAppVersion {
+  const versionMatch = APK_META.version.match(/^\s*([0-9]+(?:\.[0-9]+)*)/);
+  const buildMatch = APK_META.version.match(/build\s*([0-9]+)/i);
+  let versionName = versionMatch?.[1] || '2.3.0';
+  let versionCode = buildMatch?.[1] ? Number.parseInt(buildMatch[1], 10) : 7;
+  let packageId = APK_META.targetPackageId;
+
+  const bridge = getAndroidBridge();
+  try {
+    const nativeName = bridge?.getInstalledVersionName?.();
+    if (typeof nativeName === 'string' && nativeName.trim()) {
+      versionName = nativeName.trim();
+    }
+    const nativeCode = bridge?.getInstalledVersionCode?.();
+    if (typeof nativeCode === 'number' && Number.isFinite(nativeCode) && nativeCode > 0) {
+      versionCode = nativeCode;
+    }
+    const nativePkg = bridge?.getPackageName?.();
+    if (typeof nativePkg === 'string' && nativePkg.trim()) {
+      packageId = nativePkg.trim();
+    }
+  } catch {
+    // Fallback to bundled metadata if native bridge throws
+  }
+
+  return {
+    versionName,
+    versionCode,
+    packageId,
+  };
+}
+
+export function compareSemver(a: string, b: string): number {
+  const pa = a
+    .replace(/^v/i, '')
+    .split('.')
+    .map((part) => Number.parseInt(part.replace(/[^0-9]/g, ''), 10) || 0);
+  const pb = b
+    .replace(/^v/i, '')
+    .split('.')
+    .map((part) => Number.parseInt(part.replace(/[^0-9]/g, ''), 10) || 0);
+
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export function isNewerRelease(
+  installed: InstalledAppVersion,
+  latest: Pick<OfficialReleaseInfo, 'versionName' | 'versionCode'>
+): boolean {
+  if (latest.versionCode > installed.versionCode) {
+    return true;
+  }
+  if (
+    latest.versionCode === installed.versionCode &&
+    compareSemver(latest.versionName, installed.versionName) > 0
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveEffectiveUpdateType(
+  installed: InstalledAppVersion,
+  latest: OfficialReleaseInfo
+): UpdateClassification {
+  if (
+    latest.updateType === 'mandatory' ||
+    installed.versionCode < latest.minSupportedVersionCode
+  ) {
+    return 'mandatory';
+  }
+  if (latest.updateType === 'important') {
+    return 'important';
+  }
+  return 'normal';
+}
+
+function getOfficialGithubRepo(): string | null {
+  const raw = import.meta.env.VITE_GITHUB_RELEASE_REPO;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Ensures update APKs and manifests are accepted ONLY from official E-SMART POS origins:
+ * - Same-origin `/downloads/` path
+ * - Official GitHub Releases (`https://github.com/<repo>/releases/...` or `https://objects.githubusercontent.com/...`)
+ * - Explicitly configured `VITE_OFFICIAL_UPDATE_ORIGINS` (HTTPS only)
+ */
+export function isOfficialReleaseUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+
+  if (trimmed.startsWith('/downloads/') && !trimmed.includes('..')) {
+    return true;
+  }
+
+  try {
+    const base =
+      typeof window !== 'undefined' ? window.location.origin : 'https://localhost';
+    const parsed = new URL(trimmed, base);
+
+    if (typeof window !== 'undefined' && parsed.origin === window.location.origin) {
+      return parsed.pathname.startsWith('/downloads/');
+    }
+
+    if (parsed.protocol !== 'https:') {
+      return false;
+    }
+
+    const officialRepo = getOfficialGithubRepo();
+    if (officialRepo) {
+      if (
+        parsed.hostname === 'github.com' &&
+        parsed.pathname.toLowerCase().startsWith(`/${officialRepo.toLowerCase()}/releases/`)
+      ) {
+        return true;
+      }
+      if (parsed.hostname === 'objects.githubusercontent.com') {
+        return true;
+      }
+    }
+
+    const extraOriginsRaw = import.meta.env.VITE_OFFICIAL_UPDATE_ORIGINS;
+    if (typeof extraOriginsRaw === 'string' && extraOriginsRaw.trim()) {
+      const allowedOrigins = extraOriginsRaw
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean);
+      if (allowedOrigins.includes(parsed.origin)) {
+        return true;
+      }
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function formatReleaseDateVi(rawDate: string): string {
+  if (!rawDate) return '—';
+  const isoDateMatch = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoDateMatch) {
+    return `${isoDateMatch[3]}/${isoDateMatch[2]}/${isoDateMatch[1]}`;
+  }
+  const parsed = new Date(rawDate);
+  if (!Number.isNaN(parsed.getTime())) {
+    const dd = String(parsed.getDate()).padStart(2, '0');
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const yyyy = parsed.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return rawDate;
+}
+
+export function formatBytesReadable(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function normalizeReleaseManifest(raw: unknown): OfficialReleaseInfo {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Dữ liệu thông tin phiên bản từ máy chủ không hợp lệ.');
+  }
+  const obj = raw as Record<string, unknown>;
+
+  const versionName =
+    typeof obj.versionName === 'string' ? obj.versionName.trim() : '';
+  const versionCode =
+    typeof obj.versionCode === 'number'
+      ? obj.versionCode
+      : Number.parseInt(String(obj.versionCode ?? ''), 10);
+  const apkUrl = typeof obj.apkUrl === 'string' ? obj.apkUrl.trim() : '';
+  const apkSha256 =
+    typeof obj.apkSha256 === 'string' ? obj.apkSha256.trim().toLowerCase() : '';
+  const signingCertSha256 =
+    typeof obj.signingCertSha256 === 'string'
+      ? obj.signingCertSha256.trim().toLowerCase()
+      : APK_META.sha256.toLowerCase();
+
+  if (!versionName || !Number.isFinite(versionCode) || versionCode <= 0) {
+    throw new Error('Thiếu thông tin số phiên bản hợp lệ từ nguồn phát hành.');
+  }
+
+  if (!isOfficialReleaseUrl(apkUrl)) {
+    throw new Error(
+      'Đường dẫn tải APK không thuộc nguồn phát hành chính thức của E-SMART POS.'
+    );
+  }
+
+  if (!/^[a-f0-9]{64}$/.test(apkSha256)) {
+    throw new Error('Nguồn phát hành chưa cung cấp mã kiểm tra toàn vẹn SHA-256 hợp lệ.');
+  }
+
+  const rawType = obj.updateType;
+  const updateType: UpdateClassification =
+    rawType === 'mandatory' || rawType === 'important' ? rawType : 'normal';
+
+  const minSupported =
+    typeof obj.minSupportedVersionCode === 'number' &&
+    Number.isFinite(obj.minSupportedVersionCode)
+      ? obj.minSupportedVersionCode
+      : 1;
+
+  const whatsNew = Array.isArray(obj.whatsNew)
+    ? obj.whatsNew
+        .map((line) => String(line || '').trim())
+        .filter(Boolean)
+    : [];
+
+  const history: ReleaseHistoryEntry[] = Array.isArray(obj.history)
+    ? obj.history
+        .map((item): ReleaseHistoryEntry | null => {
+          if (!item || typeof item !== 'object') return null;
+          const h = item as Record<string, unknown>;
+          const hName = typeof h.versionName === 'string' ? h.versionName.trim() : '';
+          const hCode =
+            typeof h.versionCode === 'number'
+              ? h.versionCode
+              : Number.parseInt(String(h.versionCode ?? ''), 10);
+          if (!hName || !Number.isFinite(hCode)) return null;
+          const hType: UpdateClassification =
+            h.updateType === 'mandatory' || h.updateType === 'important'
+              ? h.updateType
+              : 'normal';
+          return {
+            versionName: hName,
+            versionCode: hCode,
+            releaseDate:
+              typeof h.releaseDate === 'string' ? h.releaseDate : '',
+            updateType: hType,
+            whatsNew: Array.isArray(h.whatsNew)
+              ? h.whatsNew.map((w) => String(w || '').trim()).filter(Boolean)
+              : [],
+          };
+        })
+        .filter((x): x is ReleaseHistoryEntry => x !== null)
+    : [];
+
+  return {
+    appName: typeof obj.appName === 'string' ? obj.appName : 'E-SMART POS',
+    packageId:
+      typeof obj.packageId === 'string'
+        ? obj.packageId
+        : APK_META.targetPackageId,
+    versionName,
+    versionCode,
+    releaseDate:
+      typeof obj.releaseDate === 'string' ? obj.releaseDate : '',
+    updateType,
+    minSupportedVersionCode: minSupported,
+    apkFileName:
+      typeof obj.apkFileName === 'string' && obj.apkFileName.trim()
+        ? obj.apkFileName.trim()
+        : APK_META.fileName,
+    apkUrl,
+    apkSizeBytes:
+      typeof obj.apkSizeBytes === 'number' && Number.isFinite(obj.apkSizeBytes)
+        ? obj.apkSizeBytes
+        : 0,
+    apkSha256,
+    signingCertSha256,
+    signerDn:
+      typeof obj.signerDn === 'string' && obj.signerDn.trim()
+        ? obj.signerDn.trim()
+        : APK_META.signerDn,
+    sourceLabel:
+      typeof obj.sourceLabel === 'string' && obj.sourceLabel.trim()
+        ? obj.sourceLabel.trim()
+        : 'Nguồn phát hành chính thức E-SMART POS',
+    whatsNew,
+    history,
+  };
+}
+
+export function shouldRunAutoUpdateCheck(
+  settings: UpdateSettings,
+  nowMs: number = Date.now()
+): boolean {
+  if (!settings.autoCheckEnabled) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+  if (!settings.lastCheckedAt) return true;
+  const lastMs = new Date(settings.lastCheckedAt).getTime();
+  if (!Number.isFinite(lastMs)) return true;
+  return nowMs - lastMs >= AUTO_UPDATE_CHECK_COOLDOWN_MS;
+}
+
+export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error(
+      'Thiết bị đang ngoại tuyến. Vui lòng kết nối Internet để kiểm tra phiên bản mới.'
+    );
+  }
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 10_000);
+
+  let response: Response;
+  try {
+    response = await fetch('/api/app-update/latest', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+  } catch (err) {
+    window.clearTimeout(timeoutId);
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        'Máy chủ kiểm tra cập nhật phản hồi quá chậm. Vui lòng thử lại sau.'
+      );
+    }
+    throw new Error(
+      'Không thể kết nối tới máy chủ phát hành chính thức. Kiểm tra lại kết nối mạng.'
+    );
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  if (!response.ok) {
+    let serverErr = '';
+    try {
+      const errBody = (await response.json()) as { error?: string };
+      if (errBody?.error) serverErr = errBody.error;
+    } catch {
+      // Ignore parse failure
+    }
+    throw new Error(
+      serverErr ||
+        `Máy chủ cập nhật phản hồi mã lỗi ${response.status}. Vui lòng thử lại sau.`
+    );
+  }
+
+  const json = await response.json();
+  const latest = normalizeReleaseManifest(json);
+  const installed = getInstalledAppVersion();
+  const hasUpdate = isNewerRelease(installed, latest);
+  const effectiveType = resolveEffectiveUpdateType(installed, latest);
+
+  return {
+    checkedAt: new Date().toISOString(),
+    installed,
+    latest,
+    hasUpdate,
+    effectiveType,
+  };
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function computeSha256Hex(data: Uint8Array): Promise<string> {
+  if (!window.crypto?.subtle) {
+    throw new Error('Trình duyệt không hỗ trợ Web Crypto SHA-256 để xác minh tệp.');
+  }
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  const digest = await window.crypto.subtle.digest('SHA-256', copy.buffer);
+  return bytesToHex(new Uint8Array(digest));
+}
+
+function readUint64LE(view: DataView, offset: number): number {
+  const low = view.getUint32(offset, true);
+  const high = view.getUint32(offset + 4, true);
+  return high * 0x100000000 + low;
+}
+
+/**
+ * Inspects the binary APK ZIP structure and APK Signing Block (v2 ID 0x7109871a / v3 ID 0xf05368c0)
+ * to extract the signer's X.509 DER certificate and compute its SHA-256 fingerprint.
+ */
+export async function extractApkSigningCertificate(bytes: Uint8Array): Promise<{
+  scheme: 'v2+v3' | 'v2' | 'v3' | 'missing';
+  certSha256: string | null;
+}> {
+  if (bytes.length < 64) {
+    return { scheme: 'missing', certSha256: null };
+  }
+
+  // Locate ZIP End of Central Directory (PK\x05\x06) near tail
+  const searchStart = Math.max(0, bytes.length - 65_558);
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= searchStart; i--) {
+    if (
+      bytes[i] === 0x50 &&
+      bytes[i + 1] === 0x4b &&
+      bytes[i + 2] === 0x05 &&
+      bytes[i + 3] === 0x06
+    ) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    return { scheme: 'missing', certSha256: null };
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  if (cdOffset < 32 || cdOffset > eocdOffset) {
+    return { scheme: 'missing', certSha256: null };
+  }
+
+  // Verify "APK Sig Block 42" magic immediately preceding Central Directory
+  const magic = String.fromCharCode(...bytes.slice(cdOffset - 16, cdOffset));
+  if (magic !== 'APK Sig Block 42') {
+    return { scheme: 'missing', certSha256: null };
+  }
+
+  const blockSizeEnd = readUint64LE(view, cdOffset - 24);
+  const blockStart = cdOffset - 8 - blockSizeEnd;
+  if (blockStart < 0 || blockStart + 8 > cdOffset - 24) {
+    return { scheme: 'missing', certSha256: null };
+  }
+
+  const blockSizeStart = readUint64LE(view, blockStart);
+  if (blockSizeStart !== blockSizeEnd) {
+    return { scheme: 'missing', certSha256: null };
+  }
+
+  let hasV2 = false;
+  let hasV3 = false;
+  let certSha256: string | null = null;
+
+  let pos = blockStart + 8;
+  const pairsEnd = cdOffset - 24;
+  while (pos + 12 <= pairsEnd) {
+    const pairLen = readUint64LE(view, pos);
+    const pairId = view.getUint32(pos + 8, true);
+    const valStart = pos + 12;
+    const nextPos = pos + 8 + pairLen;
+    if (pairLen < 4 || nextPos > pairsEnd) break;
+
+    if (pairId === 0x7109871a || pairId === 0xf05368c0) {
+      if (pairId === 0x7109871a) hasV2 = true;
+      if (pairId === 0xf05368c0) hasV3 = true;
+
+      if (!certSha256 && valStart + 16 <= nextPos) {
+        const signersLen = view.getUint32(valStart, true);
+        if (valStart + 4 + signersLen <= nextPos) {
+          const signerLen = view.getUint32(valStart + 4, true);
+          const signedDataLen = view.getUint32(valStart + 8, true);
+          const signedDataOff = valStart + 12;
+          if (
+            signerLen > 4 &&
+            signedDataOff + signedDataLen <= nextPos &&
+            signedDataLen >= 12
+          ) {
+            const digestsLen = view.getUint32(signedDataOff, true);
+            const certsLenOff = signedDataOff + 4 + digestsLen;
+            if (certsLenOff + 8 <= signedDataOff + signedDataLen) {
+              const certsLen = view.getUint32(certsLenOff, true);
+              const firstCertLenOff = certsLenOff + 4;
+              if (firstCertLenOff + 4 <= certsLenOff + 4 + certsLen) {
+                const certLen = view.getUint32(firstCertLenOff, true);
+                const certStart = firstCertLenOff + 4;
+                if (certLen > 0 && certStart + certLen <= nextPos) {
+                  const certDer = bytes.slice(certStart, certStart + certLen);
+                  certSha256 = await computeSha256Hex(certDer);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    pos = nextPos;
+  }
+
+  const scheme: 'v2+v3' | 'v2' | 'v3' | 'missing' =
+    hasV2 && hasV3 ? 'v2+v3' : hasV3 ? 'v3' : hasV2 ? 'v2' : 'missing';
+
+  return { scheme, certSha256 };
+}
+
+export async function downloadAndVerifyApk(
+  release: OfficialReleaseInfo,
+  options: {
+    onProgress: (percent: number, loadedBytes: number, totalBytes: number) => void;
+    onStageChange?: (stage: 'downloading' | 'verifying_sha256' | 'verifying_signature') => void;
+    signal?: AbortSignal;
+  }
+): Promise<DownloadedApkPayload> {
+  if (!isOfficialReleaseUrl(release.apkUrl)) {
+    throw new Error(
+      'Từ chối tải: đường dẫn APK không nằm trong danh sách phát hành chính thức.'
+    );
+  }
+
+  options.onStageChange?.('downloading');
+  options.onProgress(0, 0, release.apkSizeBytes || 0);
+
+  const response = await fetch(release.apkUrl, {
+    method: 'GET',
+    cache: 'no-store',
+    signal: options.signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Không thể tải gói cài đặt APK (mã lỗi ${response.status}). Vui lòng thử lại.`
+    );
+  }
+
+  const headerLen = Number.parseInt(
+    response.headers.get('content-length') || '0',
+    10
+  );
+  const totalBytes =
+    Number.isFinite(headerLen) && headerLen > 0
+      ? headerLen
+      : release.apkSizeBytes || 0;
+
+  let apkBytes: Uint8Array;
+  if (response.body) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        const pct =
+          totalBytes > 0
+            ? Math.min(99, Math.round((received / totalBytes) * 100))
+            : 0;
+        options.onProgress(pct, received, totalBytes);
+      }
+    }
+
+    apkBytes = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      apkBytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    options.onProgress(100, received, totalBytes || received);
+  } else {
+    const buf = await response.arrayBuffer();
+    apkBytes = new Uint8Array(buf);
+    options.onProgress(100, apkBytes.byteLength, apkBytes.byteLength);
+  }
+
+  if (apkBytes.byteLength < 1024) {
+    throw new Error('Tệp APK tải về không hợp lệ hoặc bị gián đoạn.');
+  }
+
+  // Step 1: Verify SHA-256 file integrity
+  options.onStageChange?.('verifying_sha256');
+  const computedApkSha256 = await computeSha256Hex(apkBytes);
+  const expectedApkSha256 = release.apkSha256.toLowerCase();
+  const sha256Matches = computedApkSha256 === expectedApkSha256;
+
+  if (!sha256Matches) {
+    throw new Error(
+      `Kiểm tra toàn vẹn SHA-256 thất bại. Tệp tải về không khớp chữ ký gốc (${computedApkSha256.slice(0, 12)}...).`
+    );
+  }
+
+  // Step 2: Verify APK Signing Block / Application Signature before allowing install
+  options.onStageChange?.('verifying_signature');
+  const extracted = await extractApkSigningCertificate(apkBytes);
+  const expectedCertSha256 = (
+    release.signingCertSha256 || APK_META.sha256
+  ).toLowerCase();
+
+  let nativeSigValid: boolean | null = null;
+  const bridge = getAndroidBridge();
+  if (bridge?.verifyApkSignature) {
+    try {
+      const base64 = uint8ArrayToBase64(apkBytes);
+      nativeSigValid = bridge.verifyApkSignature(base64, expectedCertSha256);
+    } catch {
+      nativeSigValid = null;
+    }
+  }
+
+  const certMatches =
+    Boolean(extracted.certSha256 && extracted.certSha256 === expectedCertSha256) ||
+    nativeSigValid === true;
+
+  if (extracted.scheme === 'missing' && nativeSigValid !== true) {
+    throw new Error(
+      'Gói APK không chứa khối chữ ký số Android V2/V3 hợp lệ. Hệ thống đã chặn cài đặt để bảo vệ thiết bị.'
+    );
+  }
+
+  if (!certMatches) {
+    throw new Error(
+      'Chứng thư số ký APK không khớp với nhà phát hành chính thức E-SMART POS. Đã hủy cài đặt.'
+    );
+  }
+
+  const blobBuffer = new ArrayBuffer(apkBytes.byteLength);
+  new Uint8Array(blobBuffer).set(apkBytes);
+  const blob = new Blob([blobBuffer], {
+    type: 'application/vnd.android.package-archive',
+  });
+
+  return {
+    bytes: apkBytes,
+    blob,
+    fileName: release.apkFileName || `E-SMART-POS-v${release.versionName}.apk`,
+    verification: {
+      sha256Matches: true,
+      computedApkSha256,
+      expectedApkSha256,
+      signatureScheme:
+        extracted.scheme !== 'missing' ? extracted.scheme : 'native',
+      certSha256: extracted.certSha256 || expectedCertSha256,
+      expectedCertSha256,
+      certMatches: true,
+      sizeBytes: apkBytes.byteLength,
+    },
+  };
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    parts.push(String.fromCharCode(...slice));
+  }
+  return btoa(parts.join(''));
+}
+
+/**
+ * Installs or saves the already-verified APK ONLY after explicit user confirmation.
+ */
+export async function installVerifiedApk(
+  payload: DownloadedApkPayload
+): Promise<{ mode: 'android_bridge' | 'browser_download'; message: string }> {
+  if (!payload.verification.sha256Matches || !payload.verification.certMatches) {
+    throw new Error('Không thể cài đặt APK chưa vượt qua bước xác minh SHA-256 và chữ ký.');
+  }
+
+  const bridge = getAndroidBridge();
+  if (bridge?.installApkFromBase64) {
+    const base64 = uint8ArrayToBase64(payload.bytes);
+    const result = bridge.installApkFromBase64(base64, payload.fileName);
+    if (result === true || result === 'OK') {
+      return {
+        mode: 'android_bridge',
+        message:
+          'Đã mở trình cài đặt gói Android. Dữ liệu hóa đơn và cấu hình hiện tại vẫn được giữ nguyên.',
+      };
+    }
+  }
+
+  const url = URL.createObjectURL(payload.blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = payload.fileName;
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+
+  return {
+    mode: 'browser_download',
+    message: `Đã lưu tệp ${payload.fileName} vào thư mục Tải xuống (Downloads). Mở tệp vừa tải để cập nhật ứng dụng mà không làm mất dữ liệu.`,
+  };
+}

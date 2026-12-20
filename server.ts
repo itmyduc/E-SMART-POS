@@ -151,6 +151,166 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+interface CachedGithubRelease {
+  repo: string;
+  fetchedAt: number;
+  payload: Record<string, unknown>;
+}
+
+let cachedGithubRelease: CachedGithubRelease | null = null;
+
+function findReleaseManifestPath(): string | null {
+  const candidates = [
+    path.resolve(__dirname, 'public/downloads/release-manifest.json'),
+    path.resolve(__dirname, 'dist/downloads/release-manifest.json'),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
+function readLocalOfficialManifest(): Record<string, unknown> | null {
+  const manifestPath = findReleaseManifestPath();
+  if (!manifestPath) return null;
+  const raw = fs.readFileSync(manifestPath, 'utf-8');
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  const apkPath = findReleaseApkPath();
+  if (apkPath && fs.existsSync(apkPath)) {
+    const stat = fs.statSync(apkPath);
+    parsed.apkSizeBytes = stat.size;
+    if (!parsed.apkSha256 || typeof parsed.apkSha256 !== 'string') {
+      const hash = crypto.createHash('sha256');
+      hash.update(fs.readFileSync(apkPath));
+      parsed.apkSha256 = hash.digest('hex');
+    }
+  }
+  return parsed;
+}
+
+function parseGithubReleaseNotes(body: string): string[] {
+  if (!body) return [];
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[-*•]\s*/, '').trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#'))
+    .slice(0, 12);
+}
+
+app.get('/api/app-update/latest', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const localManifest = readLocalOfficialManifest();
+  const githubRepo = (process.env.GITHUB_RELEASE_REPO || '').trim();
+
+  if (githubRepo && /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(githubRepo)) {
+    const now = Date.now();
+    if (
+      cachedGithubRelease &&
+      cachedGithubRelease.repo === githubRepo &&
+      now - cachedGithubRelease.fetchedAt < 5 * 60 * 1000
+    ) {
+      return res.json(cachedGithubRelease.payload);
+    }
+
+    try {
+      const ghRes = await fetch(
+        `https://api.github.com/repos/${githubRepo}/releases/latest`,
+        {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'E-SMART-POS-Updater',
+          },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+
+      if (ghRes.ok) {
+        const ghJson = (await ghRes.json()) as {
+          tag_name?: string;
+          published_at?: string;
+          body?: string;
+          assets?: Array<{
+            name?: string;
+            size?: number;
+            browser_download_url?: string;
+          }>;
+        };
+
+        const assets = Array.isArray(ghJson.assets) ? ghJson.assets : [];
+        const manifestAsset = assets.find(
+          (a) => a.name === 'release-manifest.json' && a.browser_download_url
+        );
+
+        let payload: Record<string, unknown> | null = null;
+        if (manifestAsset?.browser_download_url) {
+          const mRes = await fetch(manifestAsset.browser_download_url, {
+            signal: AbortSignal.timeout(8000),
+          });
+          if (mRes.ok) {
+            payload = (await mRes.json()) as Record<string, unknown>;
+          }
+        }
+
+        if (!payload) {
+          const apkAsset = assets.find(
+            (a) =>
+              typeof a.name === 'string' &&
+              a.name.toLowerCase().endsWith('.apk') &&
+              a.browser_download_url
+          );
+          const shaAsset = assets.find(
+            (a) =>
+              typeof a.name === 'string' &&
+              a.name.toLowerCase().endsWith('.sha256') &&
+              a.browser_download_url
+          );
+
+          if (apkAsset?.browser_download_url && shaAsset?.browser_download_url) {
+            const shaRes = await fetch(shaAsset.browser_download_url, {
+              signal: AbortSignal.timeout(8000),
+            });
+            const shaText = shaRes.ok ? await shaRes.text() : '';
+            const shaMatch = shaText.match(/\b([a-fA-F0-9]{64})\b/);
+            const tag = (ghJson.tag_name || '').replace(/^v/i, '').trim();
+            const buildMatch = (apkAsset.name || '').match(/-b(\d+)/i);
+
+            if (shaMatch && tag) {
+              payload = {
+                ...(localManifest || {}),
+                versionName: tag,
+                versionCode: buildMatch ? Number.parseInt(buildMatch[1], 10) : 7,
+                releaseDate: (ghJson.published_at || '').slice(0, 10),
+                apkFileName: apkAsset.name,
+                apkUrl: apkAsset.browser_download_url,
+                apkSizeBytes: apkAsset.size || 0,
+                apkSha256: shaMatch[1].toLowerCase(),
+                sourceLabel: `GitHub Releases (${githubRepo})`,
+                whatsNew: parseGithubReleaseNotes(ghJson.body || ''),
+              };
+            }
+          }
+        }
+
+        if (payload) {
+          cachedGithubRelease = {
+            repo: githubRepo,
+            fetchedAt: now,
+            payload,
+          };
+          return res.json(payload);
+        }
+      }
+    } catch {
+      // Fall back cleanly to verified official local manifest if GitHub API is unreachable
+    }
+  }
+
+  if (!localManifest) {
+    return res.status(404).json({
+      error: 'Không tìm thấy thông tin bản phát hành chính thức trên máy chủ.',
+    });
+  }
+
+  return res.json(localManifest);
+});
+
 app.post('/api/extract-receipt', async (req, res) => {
   try {
     if (!ai) {

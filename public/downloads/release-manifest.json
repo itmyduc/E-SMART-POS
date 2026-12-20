@@ -1,0 +1,89 @@
+{
+  "appName": "E-SMART POS",
+  "packageId": "com.esmartpos.app",
+  "versionName": "2.4.0",
+  "versionCode": 8,
+  "releaseDate": "2026-12-19",
+  "updateType": "normal",
+  "minSupportedVersionCode": 1,
+  "apkFileName": "e-smart-pos-release.apk",
+  "apkUrl": "/downloads/e-smart-pos-release.apk",
+  "apkSizeBytes": 4960004,
+  "apkSha256": "449073ff969069e8f4e47e8ca596eeba429f9b70615df5ca1d810a6e602e1e2e",
+  "signingCertSha256": "656824ef447cd779c278441410ceadc68e3e51314d61d31ef98fdbcebe5221b4",
+  "signerDn": "CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
+  "sourceLabel": "Máy chủ phát hành chính thức E-SMART POS",
+  "whatsNew": [
+    "Tích hợp tính năng tự động kiểm tra và thông báo cập nhật phiên bản mới theo phong cách Apple Design (Light & Dark Mode).",
+    "Hỗ trợ phân loại cập nhật (Thông thường, Quan trọng, Bắt buộc), hiển thị tiến trình tải %, xác minh SHA-256 và chữ ký số APK trước khi cài.",
+    "Bổ sung mục Cài đặt cập nhật (bật/tắt tự động kiểm tra, thông báo, kiểm tra thủ công, lịch sử cập nhật) và chuẩn hóa khóa ký APK cố định."
+  ],
+  "history": [
+    {
+      "versionName": "2.4.0",
+      "versionCode": 8,
+      "releaseDate": "2026-12-19",
+      "updateType": "normal",
+      "whatsNew": [
+        "Tích hợp tính năng tự động kiểm tra và thông báo cập nhật phiên bản mới theo phong cách Apple Design (Light & Dark Mode).",
+        "Hỗ trợ phân loại cập nhật (Thông thường, Quan trọng, Bắt buộc), hiển thị tiến trình tải %, xác minh SHA-256 và chữ ký số APK trước khi cài.",
+        "Bổ sung mục Cài đặt cập nhật (bật/tắt tự động kiểm tra, thông báo, kiểm tra thủ công, lịch sử cập nhật) và chuẩn hóa khóa ký APK cố định."
+      ]
+    },
+    {
+      "versionName": "2.3.0",
+      "versionCode": 7,
+      "releaseDate": "2026-12-19",
+      "updateType": "normal",
+      "whatsNew": [
+        "Ra mắt trang Điều khoản dịch vụ (FREE – NON-PROFIT) theo phong cách Apple Design / iOS Settings hỗ trợ Light & Dark Mode.",
+        "Bổ sung thông tin phiên bản điều khoản, ngày hiệu lực và nút Xác nhận và Đồng ý tối ưu thao tác trên Android.",
+        "Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 bản cập nhật mới."
+      ]
+    },
+    {
+      "versionName": "2.2.0",
+      "versionCode": 6,
+      "releaseDate": "2026-12-18",
+      "updateType": "normal",
+      "whatsNew": [
+        "Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS 28 / Liquid Glass hỗ trợ Light & Dark Mode.",
+        "Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.",
+        "Đồng bộ thư mục lưu trữ mới E-SMART_POS nhưng vẫn đọc và bảo toàn dữ liệu cũ trong XanhSM_POS.",
+        "Giữ nguyên màu gốc logo V XANH SM khi xem trước, tối ưu đơn sắc 1-bit khi in nhiệt K57/K80 và đồng bộ nhận diện khi chia sẻ hóa đơn."
+      ]
+    },
+    {
+      "versionName": "2.1.0",
+      "versionCode": 5,
+      "releaseDate": "2026-12-15",
+      "updateType": "normal",
+      "whatsNew": [
+        "Tối ưu ngôn ngữ tiếng Việt ngắn gọn, dễ đọc theo phong cách Apple iOS.",
+        "Đồng bộ icon Lucide, chấm trạng thái kết nối trực tiếp kèm chú thích khi chạm.",
+        "Cải thiện hiển thị responsive, tránh tràn chữ trên điện thoại màn hình nhỏ.",
+        "Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 hợp lệ."
+      ]
+    },
+    {
+      "versionName": "2.0.0",
+      "versionCode": 4,
+      "releaseDate": "2026-12-10",
+      "updateType": "important",
+      "whatsNew": [
+        "Chuẩn hóa nhận diện thương hiệu E-SMART POS và mã gói com.esmartpos.app.",
+        "Thiết kế lại trang Thông tin nhà phát triển theo phong cách Apple iOS hỗ trợ Dark Mode tự động."
+      ]
+    },
+    {
+      "versionName": "1.2",
+      "versionCode": 3,
+      "releaseDate": "2026-12-01",
+      "updateType": "normal",
+      "whatsNew": [
+        "Tối ưu dashboard phân tích doanh thu và sao lưu/khôi phục JSON.",
+        "Hỗ trợ in nhiệt K57/K80 qua RawBT, Bluetooth và xuất ảnh PNG."
+      ]
+    }
+  ]
+}

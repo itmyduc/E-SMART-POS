@@ -2,8 +2,10 @@ import React from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowUpCircle,
   Banknote,
   BarChart3,
+  Bell,
   Bluetooth,
   Bug,
   Building2,
@@ -235,6 +237,12 @@ export const IconFileCode = createAppIcon(
 );
 export const IconCode = createAppIcon(Code2, ICON_STROKE.default, 'IconCode');
 export const IconDevice = createAppIcon(Smartphone, ICON_STROKE.default, 'IconDevice');
+export const IconUpdate = createAppIcon(
+  ArrowUpCircle,
+  ICON_STROKE.default,
+  'IconUpdate'
+);
+export const IconBell = createAppIcon(Bell, ICON_STROKE.default, 'IconBell');
 
 // ---------------------------------------------------------------------------
 // Connectivity & Status

@@ -29,7 +29,16 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { PaymentQrPanel } from './components/PaymentQrPanel';
 import { QrInputPanel } from './components/QrInputPanel';
 import { ReceiptPreview } from './components/ReceiptPreview';
+import { UpdateNotificationModal } from './components/UpdateNotificationModal';
 import { useOnlineStatus } from './hooks/usePWAInstall';
+import {
+  UpdateCheckResult,
+  UpdateSettings,
+  checkForAppUpdate,
+  loadUpdateSettings,
+  saveUpdateSettings,
+  shouldRunAutoUpdateCheck,
+} from './utils/appUpdateManager';
 import {
   BackupRecord,
   BackupSettings,
@@ -137,6 +146,21 @@ export default function App() {
     message: string;
   } | null>(null);
 
+  const [updateSettings, setUpdateSettings] = useState<UpdateSettings>(() =>
+    loadUpdateSettings()
+  );
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [updateCheckResult, setUpdateCheckResult] =
+    useState<UpdateCheckResult | null>(null);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [updateCheckFeedback, setUpdateCheckFeedback] = useState<{
+    type: 'up_to_date' | 'error' | 'update';
+    message: string;
+  } | null>(null);
+  const isCheckingUpdateRef = useRef(false);
+  const updateSettingsRef = useRef(updateSettings);
+  updateSettingsRef.current = updateSettings;
+
   const isBackingUpRef = useRef(false);
   const hasMountedDataRef = useRef(false);
   const skipNextAutoChangeRef = useRef(false);
@@ -189,10 +213,105 @@ export default function App() {
   }, [backupSettings]);
 
   useEffect(() => {
+    saveUpdateSettings(updateSettings);
+  }, [updateSettings]);
+
+  useEffect(() => {
     if (!backupToast) return;
     const timer = window.setTimeout(() => setBackupToast(null), 5000);
     return () => window.clearTimeout(timer);
   }, [backupToast]);
+
+  const runUpdateCheck = useCallback(async (trigger: 'auto' | 'manual') => {
+    if (isCheckingUpdateRef.current) return;
+    const currentSettings = updateSettingsRef.current;
+    if (trigger === 'auto' && !shouldRunAutoUpdateCheck(currentSettings)) {
+      return;
+    }
+
+    isCheckingUpdateRef.current = true;
+    setIsCheckingUpdate(true);
+    if (trigger === 'manual') {
+      setUpdateCheckFeedback(null);
+    }
+
+    try {
+      const result = await checkForAppUpdate();
+      setUpdateCheckResult(result);
+      setUpdateSettings((prev) => ({
+        ...prev,
+        lastCheckedAt: result.checkedAt,
+        lastCheckedStatus: result.hasUpdate ? 'update_available' : 'up_to_date',
+        lastError: null,
+      }));
+
+      if (result.hasUpdate) {
+        setUpdateCheckFeedback({
+          type: 'update',
+          message: `Đã có phiên bản mới ${result.latest.versionName} (Build ${result.latest.versionCode}).`,
+        });
+
+        const shouldPrompt =
+          trigger === 'manual' ||
+          result.effectiveType === 'mandatory' ||
+          (currentSettings.notificationsEnabled &&
+            currentSettings.dismissedVersionCode !== result.latest.versionCode);
+
+        if (shouldPrompt) {
+          setShowUpdateModal(true);
+        }
+      } else if (trigger === 'manual') {
+        setUpdateCheckFeedback({
+          type: 'up_to_date',
+          message: `Bạn đang dùng phiên bản mới nhất (${result.installed.versionName} · Build ${result.installed.versionCode}).`,
+        });
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể kiểm tra cập nhật lúc này.';
+      setUpdateSettings((prev) => ({
+        ...prev,
+        lastCheckedAt: new Date().toISOString(),
+        lastCheckedStatus: 'error',
+        lastError: msg,
+      }));
+      if (trigger === 'manual') {
+        setUpdateCheckFeedback({
+          type: 'error',
+          message: msg,
+        });
+      }
+    } finally {
+      isCheckingUpdateRef.current = false;
+      setIsCheckingUpdate(false);
+    }
+  }, []);
+
+  // Automatic update check on launch, periodic interval, and app resume (throttled by 4h cooldown)
+  useEffect(() => {
+    const startupTimer = window.setTimeout(() => {
+      void runUpdateCheck('auto');
+    }, 1800);
+
+    const periodicTimer = window.setInterval(() => {
+      void runUpdateCheck('auto');
+    }, 15 * 60 * 1000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runUpdateCheck('auto');
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearTimeout(startupTimer);
+      window.clearInterval(periodicTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [runUpdateCheck]);
 
   const runBackup = useCallback(
     async (
@@ -965,6 +1084,13 @@ export default function App() {
                 onRunManualBackup={() => runBackup('manual', true)}
                 onUpdateProfile={handleUpdateProfile}
                 onRestoreBackup={handleRestoreBackup}
+                updateSettings={updateSettings}
+                isCheckingUpdate={isCheckingUpdate}
+                updateCheckResult={updateCheckResult}
+                updateCheckFeedback={updateCheckFeedback}
+                onUpdateUpdateSettings={setUpdateSettings}
+                onCheckUpdateManual={() => void runUpdateCheck('manual')}
+                onOpenUpdateModal={() => setShowUpdateModal(true)}
               />
             ) : (
               <div className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -1038,6 +1164,13 @@ export default function App() {
               onRunManualBackup={() => runBackup('manual', true)}
               onUpdateProfile={handleUpdateProfile}
               onRestoreBackup={handleRestoreBackup}
+              updateSettings={updateSettings}
+              isCheckingUpdate={isCheckingUpdate}
+              updateCheckResult={updateCheckResult}
+              updateCheckFeedback={updateCheckFeedback}
+              onUpdateUpdateSettings={setUpdateSettings}
+              onCheckUpdateManual={() => void runUpdateCheck('manual')}
+              onOpenUpdateModal={() => setShowUpdateModal(true)}
             />
           )}
         </div>
@@ -1123,6 +1256,22 @@ export default function App() {
           </span>
         </button>
       </nav>
+
+      {updateCheckResult?.hasUpdate && (
+        <UpdateNotificationModal
+          isOpen={showUpdateModal}
+          installed={updateCheckResult.installed}
+          latest={updateCheckResult.latest}
+          effectiveType={updateCheckResult.effectiveType}
+          onDefer={() => {
+            setShowUpdateModal(false);
+            setUpdateSettings((prev) => ({
+              ...prev,
+              dismissedVersionCode: updateCheckResult.latest.versionCode,
+            }));
+          }}
+        />
+      )}
     </div>
   );
 }

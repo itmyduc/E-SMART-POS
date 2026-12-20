@@ -452,6 +452,11 @@ export interface AndroidPosBridgeInterface {
     title: string,
     text: string
   ) => boolean;
+  getInstalledVersionName?: () => string;
+  getInstalledVersionCode?: () => number;
+  getPackageName?: () => string;
+  verifyApkSignature?: (apkBase64: string, expectedCertSha256: string) => boolean;
+  installApkFromBase64?: (apkBase64: string, fileName: string) => boolean | string;
 }
 
 export function getAndroidBridge(): AndroidPosBridgeInterface | undefined {
