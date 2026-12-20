@@ -384,10 +384,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
         );
 
       case 'changelog': {
-        const remoteHistory = updateCheckResult?.latest.history || [];
+        const remoteHistory = updateCheckResult?.latest?.history || [];
         return (
           <div className="space-y-4">
-            {updateCheckResult?.hasUpdate && (
+            {updateCheckResult?.hasUpdate && updateCheckResult.latest && (
               <div className="rounded-[18px] bg-[#008080]/10 dark:bg-[#14B8A6]/15 border border-[#008080]/20 dark:border-[#5EEAD4]/25 p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[13px] font-semibold text-[#007070] dark:text-[#5EEAD4] tabular-nums">
@@ -440,7 +440,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       </span>
                     </div>
                     <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
-                      {entry.whatsNew.map((note, nIdx) => (
+                      {(entry.releaseNotes || entry.whatsNew || []).map((note, nIdx) => (
                         <li key={nIdx}>{note}</li>
                       ))}
                     </ul>
@@ -458,6 +458,16 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       Hiện tại · 19/12/2026
                     </span>
                   </div>
+                  <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
+                    <li>Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức, tách biệt hoàn toàn địa chỉ kiểm tra với liên kết tải APK.</li>
+                    <li>Nâng cấp giao diện thông báo cập nhật Apple Design: tiêu đề &quot;PHIÊN BẢN MỚI ĐÃ SẴN SÀNG&quot;, bổ sung nút KIỂM TRA LẠI và TẢI CẬP NHẬT trực quan.</li>
+                    <li>Hiển thị trực quan trạng thái kết nối máy chủ và tiến trình tải xuống; đóng gói APK bản 2.4.2 (Build 10) ký cố định không xung đột.</li>
+                  </ul>
+                </div>
+                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                    Phiên bản 2.4.1 (Build 9)
+                  </h4>
                   <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
                     <li>Sửa triệt để lỗi JSON Parsing (&quot;Unexpected token &apos;&lt;&apos;&quot;) trên cả Web và Android APK thông qua bộ đọc fetch an toàn kiểm tra HTTP status, Content-Type và phát hiện HTML trước khi giải mã JSON.</li>
                     <li>Chuẩn hóa toàn bộ API máy chủ (/api/*) trả về cấu trúc JSON thống nhất kèm bộ xử lý 404/400/500 dạng JSON, ngăn trả về trang HTML mặc định.</li>
@@ -980,7 +990,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     </IconTile>
                     <div className="min-w-0">
                       <div className="text-[15px] font-medium text-[#1C1C1E] dark:text-white leading-snug truncate">
-                        {updateCheckResult?.hasUpdate
+                        {updateCheckResult?.hasUpdate && updateCheckResult.latest
                           ? `Có bản mới ${updateCheckResult.latest.versionName}`
                           : 'Kiểm tra cập nhật'}
                       </div>
@@ -991,7 +1001,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {updateCheckResult?.hasUpdate && (
+                    {updateCheckResult?.hasUpdate && updateCheckResult.latest && (
                       <button
                         type="button"
                         onClick={onOpenUpdateModal}

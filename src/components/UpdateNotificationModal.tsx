@@ -16,7 +16,7 @@ import { BrandMark } from './BrandLogo';
 import {
   DownloadedApkPayload,
   InstalledAppVersion,
-  OfficialReleaseInfo,
+  SystemReleaseInfo,
   UpdateClassification,
   downloadAndVerifyApk,
   formatBytesReadable,
@@ -27,9 +27,11 @@ import {
 interface UpdateNotificationModalProps {
   isOpen: boolean;
   installed: InstalledAppVersion;
-  latest: OfficialReleaseInfo;
-  effectiveType: UpdateClassification;
+  latest: SystemReleaseInfo;
+  effectiveType?: UpdateClassification;
   onDefer: () => void;
+  onRecheck?: () => Promise<void> | void;
+  isRechecking?: boolean;
 }
 
 type ModalPhase =
@@ -63,10 +65,15 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
   latest,
   effectiveType,
   onDefer,
+  onRecheck,
+  isRechecking = false,
 }) => {
   const isSystemDark = useSystemDarkMode();
-  const isMandatory = effectiveType === 'mandatory';
-  const isImportant = effectiveType === 'important';
+  const isMandatory =
+    latest.mandatory === true || effectiveType === 'mandatory';
+  const isImportant =
+    !isMandatory &&
+    (effectiveType === 'important' || latest.updateType === 'important');
 
   const [phase, setPhase] = useState<ModalPhase>('prompt');
   const [downloadPercent, setDownloadPercent] = useState<number>(0);
@@ -79,6 +86,7 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
     useState<DownloadedApkPayload | null>(null);
   const [installNotice, setInstallNotice] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [localRechecking, setLocalRechecking] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -171,14 +179,28 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
     }
   };
 
-  const tileTone = isMandatory ? 'red' : isImportant ? 'amber' : 'blue';
+  const handleInternalRecheck = async () => {
+    if (isRechecking || localRechecking) return;
+    if (onRecheck) {
+      try {
+        setLocalRechecking(true);
+        await onRecheck();
+      } finally {
+        setLocalRechecking(false);
+      }
+    }
+  };
+
+  const tileTone = isMandatory ? 'red' : isImportant ? 'amber' : 'brand';
+  const notesList = latest.releaseNotes?.length ? latest.releaseNotes : latest.whatsNew || [];
+  const checkingActive = isRechecking || localRechecking;
 
   return (
     <div
       className={isSystemDark ? 'dark' : ''}
       style={{
         fontFamily:
-          '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Be Vietnam Pro", system-ui, sans-serif',
+          '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
       }}
     >
       <div
@@ -190,11 +212,11 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
             onDefer();
           }
         }}
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[4px] p-0 sm:p-4"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[6px] p-0 sm:p-4"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full sm:max-w-[460px] max-h-[90dvh] flex flex-col rounded-t-[26px] sm:rounded-[26px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl border border-black/[0.06] dark:border-white/[0.1] shadow-2xl overflow-hidden animate-chart-reveal text-[#1C1C1E] dark:text-white"
+          className="w-full sm:max-w-[480px] max-h-[92dvh] flex flex-col rounded-t-[28px] sm:rounded-[28px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.12] shadow-2xl overflow-hidden animate-chart-reveal text-[#1C1C1E] dark:text-white"
         >
           {/* Mobile sheet grab handle */}
           {!isMandatory && (
@@ -204,14 +226,14 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
             />
           )}
 
-          {/* Header */}
+          {/* Header - Apple Design */}
           <div className="px-5 pt-4 pb-3.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-start justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-3.5 min-w-0">
               <div className="relative shrink-0">
                 <BrandMark
-                  size={44}
+                  size={46}
                   label="Logo E-SMART POS"
-                  className="w-11 h-11 rounded-[12px] shadow-[0_6px_16px_rgba(10,77,158,0.2)]"
+                  className="w-[46px] h-[46px] rounded-[13px] shadow-[0_6px_16px_rgba(0,128,128,0.22)]"
                 />
                 <IconTile
                   tone={tileTone}
@@ -224,12 +246,12 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
               <div className="min-w-0">
                 <h2
                   id="app-update-modal-title"
-                  className="text-[15px] sm:text-base font-bold tracking-tight text-[#1C1C1E] dark:text-white leading-snug text-balance"
+                  className="text-[15px] sm:text-base font-bold tracking-tight text-[#1C1C1E] dark:text-white leading-snug uppercase"
                 >
-                  ĐÃ CÓ PHIÊN BẢN MỚI
+                  PHIÊN BẢN MỚI ĐÃ SẴN SÀNG
                 </h2>
-                <p className="text-[12px] text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5 leading-snug">
-                  E-SMART POS đã có bản cập nhật mới với những cải tiến và tính năng hữu ích.
+                <p className="text-[12px] text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5 leading-snug truncate">
+                  Giao thức System Release · E-SMART POS
                 </p>
               </div>
             </div>
@@ -238,8 +260,8 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
               <button
                 type="button"
                 onClick={onDefer}
-                aria-label="Đóng thông báo cập nhật"
-                className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center hover:bg-black/[0.1] dark:hover:bg-white/[0.16] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A4D9E]"
+                aria-label="Đóng cửa sổ cập nhật"
+                className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center hover:bg-black/[0.1] dark:hover:bg-white/[0.16] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
               >
                 <IconClose className="w-4 h-4" />
               </button>
@@ -248,51 +270,70 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
 
           {/* Scrollable Body */}
           <div className="px-5 py-4 overflow-y-auto space-y-4">
-            {/* Classification Alert Banner (Important / Mandatory) */}
+            {/* Status Indicator Bar: Connection & Download Status */}
+            <div className="rounded-[16px] bg-[#F2F2F7] dark:bg-[#2C2C2E] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px] border border-black/[0.04] dark:border-white/[0.06]">
+              {/* Connection Status */}
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    checkingActive
+                      ? 'bg-amber-500 animate-pulse'
+                      : phase === 'error'
+                      ? 'bg-red-500'
+                      : 'bg-emerald-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="text-[#3A3A3C] dark:text-[#D1D1D6] font-medium truncate">
+                  {checkingActive
+                    ? 'Đang kiểm tra kết nối...'
+                    : phase === 'error'
+                    ? 'Lỗi tải tệp'
+                    : 'Đã kết nối System Release'}
+                </span>
+              </div>
+
+              {/* Download Status */}
+              <div className="text-[#6E6E73] dark:text-[#AEAEB2] font-medium shrink-0 tabular-nums">
+                {phase === 'prompt' && 'Sẵn sàng tải xuống'}
+                {phase === 'downloading' && `Đang tải: ${downloadPercent}%`}
+                {phase === 'ready_to_install' && 'Đã tải & xác minh'}
+                {phase === 'installed_notice' && 'Hoàn tất'}
+                {phase === 'error' && 'Tải thất bại'}
+              </div>
+            </div>
+
+            {/* Mandatory Alert Banner */}
             {isMandatory && (
               <div className="rounded-[16px] bg-[#FF3B30]/10 dark:bg-[#FF453A]/15 border border-[#FF3B30]/25 dark:border-[#FF453A]/30 px-3.5 py-3 flex items-start gap-2.5">
-                <IconError className="w-[18px] h-[18px] text-[#D70015] dark:text-[#FF6961] mt-0.5" />
+                <IconError className="w-[18px] h-[18px] text-[#D70015] dark:text-[#FF6961] mt-0.5 shrink-0" />
                 <div className="min-w-0 text-[12px] leading-relaxed">
                   <div className="font-semibold text-[#D70015] dark:text-[#FF6961]">
                     Cập nhật bắt buộc
                   </div>
                   <p className="text-[#3A3A3C] dark:text-[#E5E5EA] mt-0.5">
-                    Phiên bản hiện tại không còn được hỗ trợ. Vui lòng cập nhật lên phiên bản mới để tiếp tục sử dụng ứng dụng an toàn.
+                    Phiên bản hiện tại không còn được hỗ trợ. Vui lòng cập nhật ngay để tiếp tục sử dụng hệ thống an toàn.
                   </p>
                 </div>
               </div>
             )}
 
-            {isImportant && (
-              <div className="rounded-[16px] bg-[#FF9500]/12 dark:bg-[#FF9F0A]/15 border border-[#FF9500]/25 dark:border-[#FF9F0A]/30 px-3.5 py-3 flex items-start gap-2.5">
-                <IconWarning className="w-[18px] h-[18px] text-[#C26A00] dark:text-[#FFC062] mt-0.5" />
-                <div className="min-w-0 text-[12px] leading-relaxed">
-                  <div className="font-semibold text-[#C26A00] dark:text-[#FFC062]">
-                    Cập nhật quan trọng
-                  </div>
-                  <p className="text-[#3A3A3C] dark:text-[#E5E5EA] mt-0.5">
-                    Chứa các bản vá quan trọng về độ ổn định, in hóa đơn và bảo mật. Khuyến nghị cập nhật ngay.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Version Comparison Metadata (Apple Settings Row Divider Style) */}
-            <div className="rounded-[18px] bg-[#F2F2F7] dark:bg-[#2C2C2E] divide-y divide-black/[0.06] dark:divide-white/[0.08] border border-black/[0.04] dark:border-white/[0.06]">
+            {/* Version Metadata Card (Apple Settings List Style) */}
+            <div className="rounded-[18px] bg-[#F2F2F7] dark:bg-[#2C2C2E] divide-y divide-black/[0.06] dark:divide-white/[0.08] border border-black/[0.04] dark:border-white/[0.06] overflow-hidden">
               <div className="px-4 py-2.5 flex items-center justify-between gap-3 text-[13px]">
                 <span className="text-[#6E6E73] dark:text-[#AEAEB2]">
-                  Phiên bản hiện tại
+                  Phiên bản mới
                 </span>
-                <span className="font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                  {installed.versionName} (Build {installed.versionCode})
+                <span className="font-bold text-[#007070] dark:text-[#5EEAD4] tabular-nums">
+                  v{latest.versionName} (Build {latest.versionCode})
                 </span>
               </div>
               <div className="px-4 py-2.5 flex items-center justify-between gap-3 text-[13px]">
                 <span className="text-[#6E6E73] dark:text-[#AEAEB2]">
-                  Phiên bản mới nhất
+                  Phiên bản đang cài
                 </span>
-                <span className="font-semibold text-[#007070] dark:text-[#5EEAD4] tabular-nums">
-                  {latest.versionName} (Build {latest.versionCode})
+                <span className="font-medium text-[#1C1C1E] dark:text-white tabular-nums">
+                  v{installed.versionName} (Build {installed.versionCode})
                 </span>
               </div>
               <div className="px-4 py-2.5 flex items-center justify-between gap-3 text-[13px]">
@@ -305,49 +346,51 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
               </div>
               <div className="px-4 py-2.5 flex items-center justify-between gap-3 text-[13px]">
                 <span className="text-[#6E6E73] dark:text-[#AEAEB2]">
-                  Dung lượng · Nguồn
+                  Dung lượng gói APK
                 </span>
-                <span className="font-medium text-[#1C1C1E] dark:text-white tabular-nums truncate text-right">
-                  {formatBytesReadable(latest.apkSizeBytes)} · Chính thức
+                <span className="font-medium text-[#1C1C1E] dark:text-white tabular-nums">
+                  {formatBytesReadable(latest.apkSizeBytes)}
                 </span>
               </div>
             </div>
 
-            {/* What's New */}
-            {latest.whatsNew.length > 0 && phase === 'prompt' && (
+            {/* Update Contents (What's New) */}
+            {notesList.length > 0 && phase === 'prompt' && (
               <div className="space-y-2">
-                <h3 className="text-[12px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2]">
-                  Nội dung thay đổi (What&apos;s New)
+                <h3 className="text-[12px] font-semibold text-[#6E6E73] dark:text-[#AEAEB2] uppercase tracking-wider">
+                  Nội dung cập nhật
                 </h3>
-                <ul className="space-y-1.5 text-[13px] text-[#3A3A3C] dark:text-[#E5E5EA] leading-relaxed">
-                  {latest.whatsNew.map((note, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="mt-2 w-1.5 h-1.5 rounded-full bg-[#008080] dark:bg-[#5EEAD4] shrink-0"
-                      />
-                      <span>{note}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="rounded-[18px] bg-[#F2F2F7] dark:bg-[#2C2C2E] p-3.5 border border-black/[0.04] dark:border-white/[0.06]">
+                  <ul className="space-y-2 text-[13px] text-[#3A3A3C] dark:text-[#E5E5EA] leading-relaxed">
+                    {notesList.map((note, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className="mt-2 w-1.5 h-1.5 rounded-full bg-[#008080] dark:bg-[#5EEAD4] shrink-0"
+                        />
+                        <span className="min-w-0">{note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             )}
 
-            {/* Downloading & Verification Progress */}
+            {/* Downloading & Verification Progress Bar */}
             {phase === 'downloading' && (
               <div className="rounded-[18px] bg-[#F2F2F7] dark:bg-[#2C2C2E] p-4 space-y-3 border border-black/[0.04] dark:border-white/[0.06]">
                 <div className="flex items-center justify-between gap-2 text-[13px]">
                   <div className="flex items-center gap-2 min-w-0">
-                    <IconLoading className="w-4 h-4 text-[#008080] dark:text-[#5EEAD4] animate-spin" />
+                    <IconLoading className="w-4 h-4 text-[#008080] dark:text-[#5EEAD4] animate-spin shrink-0" />
                     <span className="font-medium text-[#1C1C1E] dark:text-white truncate">
                       {verifyStage === 'downloading'
-                        ? 'Đang tải tệp APK chính thức...'
+                        ? 'Đang tải gói cập nhật APK...'
                         : verifyStage === 'verifying_sha256'
                         ? 'Đang kiểm tra toàn vẹn SHA-256...'
                         : 'Đang xác minh chữ ký ứng dụng...'}
                     </span>
                   </div>
-                  <span className="font-semibold text-[#007070] dark:text-[#5EEAD4] tabular-nums shrink-0">
+                  <span className="font-bold text-[#008080] dark:text-[#5EEAD4] tabular-nums shrink-0">
                     {downloadPercent}%
                   </span>
                 </div>
@@ -366,25 +409,25 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
                     {formatBytesReadable(loadedBytes)}
                     {totalBytes > 0 ? ` / ${formatBytesReadable(totalBytes)}` : ''}
                   </span>
-                  <span>{latest.apkFileName}</span>
+                  <span>{latest.apkFileName || 'e-smart-pos-release.apk'}</span>
                 </div>
               </div>
             )}
 
-            {/* Verified Ready to Install (Requires Explicit User Consent) */}
+            {/* Ready to Install Stage */}
             {phase === 'ready_to_install' && verifiedPayload && (
               <div className="rounded-[18px] bg-[#34C759]/10 dark:bg-[#30D158]/14 border border-[#34C759]/25 dark:border-[#30D158]/30 p-4 space-y-2.5">
                 <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1E8E3E] dark:text-[#6EE792]">
-                  <IconShield className="w-[18px] h-[18px]" />
-                  <span>Đã tải và xác minh an toàn 100%</span>
+                  <IconShield className="w-[18px] h-[18px] shrink-0" />
+                  <span>Đã tải &amp; xác minh toàn vẹn thành công</span>
                 </div>
                 <div className="space-y-1 text-[12px] text-[#3A3A3C] dark:text-[#E5E5EA]">
                   <div className="flex items-center gap-1.5">
-                    <IconCheck className="w-3.5 h-3.5 text-[#1E8E3E] dark:text-[#6EE792]" />
-                    <span>Toàn vẹn SHA-256 trùng khớp nguồn phát hành</span>
+                    <IconCheck className="w-3.5 h-3.5 text-[#1E8E3E] dark:text-[#6EE792] shrink-0" />
+                    <span>Mã SHA-256 khớp chuẩn nguồn System Release</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <IconCheck className="w-3.5 h-3.5 text-[#1E8E3E] dark:text-[#6EE792]" />
+                    <IconCheck className="w-3.5 h-3.5 text-[#1E8E3E] dark:text-[#6EE792] shrink-0" />
                     <span>
                       Chữ ký số hợp lệ ({verifiedPayload.verification.signatureScheme.toUpperCase()}) ·{' '}
                       {latest.packageId}
@@ -395,25 +438,25 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
                   </div>
                 </div>
                 <p className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed pt-1 border-t border-black/[0.06] dark:border-white/[0.08]">
-                  Toàn bộ hóa đơn, lịch sử chuyến đi và cấu hình hiện tại được giữ nguyên. Nhấn <strong>Xác nhận cài đặt APK</strong> để tiếp tục.
+                  Dữ liệu hóa đơn, cấu hình và hồ sơ tài xế hiện tại được giữ nguyên vẹn 100%.
                 </p>
               </div>
             )}
 
-            {/* Post-install guidance */}
+            {/* Post-install notice */}
             {phase === 'installed_notice' && (
               <div className="rounded-[18px] bg-[#008080]/10 dark:bg-[#14B8A6]/15 border border-[#008080]/20 dark:border-[#5EEAD4]/25 p-4 flex items-start gap-2.5">
-                <IconSuccess className="w-[18px] h-[18px] text-[#007070] dark:text-[#5EEAD4] mt-0.5" />
+                <IconSuccess className="w-[18px] h-[18px] text-[#007070] dark:text-[#5EEAD4] mt-0.5 shrink-0" />
                 <p className="text-[13px] text-[#1C1C1E] dark:text-[#E5E5EA] leading-relaxed">
                   {installNotice}
                 </p>
               </div>
             )}
 
-            {/* Error State */}
+            {/* Error notice */}
             {phase === 'error' && (
               <div className="rounded-[18px] bg-[#FF3B30]/10 dark:bg-[#FF453A]/15 border border-[#FF3B30]/25 dark:border-[#FF453A]/30 p-4 flex items-start gap-2.5">
-                <IconError className="w-[18px] h-[18px] text-[#D70015] dark:text-[#FF6961] mt-0.5" />
+                <IconError className="w-[18px] h-[18px] text-[#D70015] dark:text-[#FF6961] mt-0.5 shrink-0" />
                 <div className="min-w-0 text-[12px] leading-relaxed">
                   <div className="font-semibold text-[#D70015] dark:text-[#FF6961]">
                     Không thể hoàn tất cập nhật
@@ -426,23 +469,43 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
             )}
           </div>
 
-          {/* Footer Actions */}
+          {/* Footer Actions - Apple Design */}
           <div className="px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-black/[0.06] dark:border-white/[0.08] bg-white/80 dark:bg-[#1C1C1E]/80 flex flex-col sm:flex-row-reverse gap-2.5 shrink-0">
             {phase === 'prompt' && (
               <>
+                {/* Nút TẢI CẬP NHẬT */}
                 <button
                   type="button"
                   onClick={handleStartDownload}
-                  className="w-full min-h-[46px] px-4 rounded-[14px] bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
+                  className="w-full min-h-[46px] px-4 rounded-[14px] bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080] uppercase tracking-wide"
                 >
                   <IconDownload className="w-4 h-4" />
-                  <span className="whitespace-nowrap">Cập nhật ngay</span>
+                  <span className="whitespace-nowrap">TẢI CẬP NHẬT</span>
                 </button>
+
+                {/* Nút KIỂM TRA LẠI */}
+                {onRecheck && (
+                  <button
+                    type="button"
+                    onClick={handleInternalRecheck}
+                    disabled={checkingActive}
+                    className="w-full sm:w-auto sm:min-w-[130px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.08] dark:hover:bg-white/[0.15] disabled:opacity-50 text-[#1C1C1E] dark:text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wide"
+                  >
+                    <IconRefresh
+                      className={`w-3.5 h-3.5 ${checkingActive ? 'animate-spin' : ''}`}
+                    />
+                    <span className="whitespace-nowrap">
+                      {checkingActive ? 'ĐANG KIỂM...' : 'KIỂM TRA LẠI'}
+                    </span>
+                  </button>
+                )}
+
+                {/* Nút Để sau (chỉ khi không bắt buộc) */}
                 {!isMandatory && (
                   <button
                     type="button"
                     onClick={onDefer}
-                    className="w-full sm:w-auto sm:min-w-[120px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.08] dark:hover:bg-white/[0.15] text-[#1C1C1E] dark:text-white text-[14px] font-medium flex items-center justify-center transition-colors"
+                    className="w-full sm:w-auto sm:min-w-[100px] min-h-[46px] px-3.5 rounded-[14px] bg-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#6E6E73] dark:text-[#AEAEB2] text-[13px] font-medium flex items-center justify-center transition-colors"
                   >
                     <span className="whitespace-nowrap">Để sau</span>
                   </button>
@@ -474,7 +537,7 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
                   <button
                     type="button"
                     onClick={onDefer}
-                    className="w-full sm:w-auto sm:min-w-[120px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.08] dark:hover:bg-white/[0.15] text-[#1C1C1E] dark:text-white text-[14px] font-medium flex items-center justify-center transition-colors"
+                    className="w-full sm:w-auto sm:min-w-[110px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] text-[#1C1C1E] dark:text-white text-[14px] font-medium flex items-center justify-center transition-colors"
                   >
                     <span className="whitespace-nowrap">Để sau</span>
                   </button>
@@ -496,7 +559,7 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
                   <button
                     type="button"
                     onClick={onDefer}
-                    className="w-full sm:w-auto sm:min-w-[120px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] text-[#1C1C1E] dark:text-white text-[14px] font-medium flex items-center justify-center transition-colors"
+                    className="w-full sm:w-auto sm:min-w-[110px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] text-[#1C1C1E] dark:text-white text-[14px] font-medium flex items-center justify-center transition-colors"
                   >
                     <span className="whitespace-nowrap">Đóng</span>
                   </button>
@@ -509,18 +572,29 @@ export const UpdateNotificationModal: React.FC<UpdateNotificationModalProps> = (
                 <button
                   type="button"
                   onClick={handleStartDownload}
-                  className="w-full min-h-[46px] px-4 rounded-[14px] bg-[#008080] hover:bg-[#006a6a] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[46px] px-4 rounded-[14px] bg-[#008080] hover:bg-[#006a6a] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors uppercase tracking-wide"
                 >
                   <IconRefresh className="w-4 h-4" />
-                  <span className="whitespace-nowrap">Thử lại</span>
+                  <span className="whitespace-nowrap">TẢI LẠI CẬP NHẬT</span>
                 </button>
+                {onRecheck && (
+                  <button
+                    type="button"
+                    onClick={handleInternalRecheck}
+                    disabled={checkingActive}
+                    className="w-full sm:w-auto sm:min-w-[120px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] text-[#1C1C1E] dark:text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wide"
+                  >
+                    <IconRefresh className={`w-3.5 h-3.5 ${checkingActive ? 'animate-spin' : ''}`} />
+                    <span>KIỂM TRA LẠI</span>
+                  </button>
+                )}
                 {!isMandatory && (
                   <button
                     type="button"
                     onClick={onDefer}
-                    className="w-full sm:w-auto sm:min-w-[120px] min-h-[46px] px-4 rounded-[14px] bg-black/[0.05] dark:bg-white/[0.1] text-[#1C1C1E] dark:text-white text-[14px] font-medium flex items-center justify-center transition-colors"
+                    className="w-full sm:w-auto sm:min-w-[100px] min-h-[46px] px-3.5 rounded-[14px] bg-transparent text-[#6E6E73] dark:text-[#AEAEB2] text-[13px] font-medium flex items-center justify-center transition-colors"
                   >
-                    <span className="whitespace-nowrap">Để sau</span>
+                    <span>Để sau</span>
                   </button>
                 )}
               </>

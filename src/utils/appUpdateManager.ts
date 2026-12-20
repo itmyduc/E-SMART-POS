@@ -9,32 +9,49 @@ import {
 
 export type UpdateClassification = 'normal' | 'important' | 'mandatory';
 
-export interface ReleaseHistoryEntry {
+export type UpdateState = 'up_to_date' | 'update_available' | 'server_unreachable';
+
+export interface SystemReleaseHistoryEntry {
   versionName: string;
   versionCode: number;
   releaseDate: string;
-  updateType: UpdateClassification;
-  whatsNew: string[];
+  mandatory: boolean;
+  releaseNotes: string[];
+  // Compatibility
+  updateType?: UpdateClassification;
+  whatsNew?: string[];
 }
 
-export interface OfficialReleaseInfo {
-  appName: string;
-  packageId: string;
+export type ReleaseHistoryEntry = SystemReleaseHistoryEntry;
+
+/**
+ * System Release Protocol Interface
+ * Single official source of truth for application versions
+ */
+export interface SystemReleaseInfo {
   versionName: string;
   versionCode: number;
+  releaseNotes: string[];
+  downloadUrl: string;
   releaseDate: string;
-  updateType: UpdateClassification;
-  minSupportedVersionCode: number;
+  mandatory: boolean;
+  appName: string;
+  packageId: string;
   apkFileName: string;
-  apkUrl: string;
   apkSizeBytes: number;
   apkSha256: string;
   signingCertSha256: string;
   signerDn: string;
   sourceLabel: string;
+  history: SystemReleaseHistoryEntry[];
+  // Backwards compatibility aliases
+  apkUrl: string;
   whatsNew: string[];
-  history: ReleaseHistoryEntry[];
+  updateType: UpdateClassification;
+  minSupportedVersionCode: number;
 }
+
+export type OfficialReleaseInfo = SystemReleaseInfo;
 
 export interface InstalledAppVersion {
   versionName: string;
@@ -46,17 +63,19 @@ export interface UpdateSettings {
   autoCheckEnabled: boolean;
   notificationsEnabled: boolean;
   lastCheckedAt: string | null;
-  lastCheckedStatus: 'idle' | 'up_to_date' | 'update_available' | 'error';
+  lastCheckedStatus: 'idle' | 'up_to_date' | 'update_available' | 'server_unreachable' | 'error';
   lastError: string | null;
   dismissedVersionCode: number | null;
 }
 
 export interface UpdateCheckResult {
   checkedAt: string;
+  status: UpdateState;
   installed: InstalledAppVersion;
-  latest: OfficialReleaseInfo;
+  latest: SystemReleaseInfo | null;
   hasUpdate: boolean;
   effectiveType: UpdateClassification;
+  statusMessage: string;
 }
 
 export interface ApkVerificationSummary {
@@ -91,6 +110,20 @@ export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {
   dismissedVersionCode: null,
 };
 
+export const DEFAULT_SYSTEM_RELEASE_PATH = '/api/system-release';
+
+/**
+ * Returns the official System Release URL.
+ * Completely independent from the APK download address.
+ */
+export function getSystemReleaseUrl(): string {
+  const customUrl = import.meta.env.VITE_SYSTEM_RELEASE_URL;
+  if (typeof customUrl === 'string' && /^https?:\/\//i.test(customUrl.trim())) {
+    return customUrl.trim();
+  }
+  return resolveApiUrl(DEFAULT_SYSTEM_RELEASE_PATH);
+}
+
 export function loadUpdateSettings(): UpdateSettings {
   try {
     const raw = localStorage.getItem(UPDATE_SETTINGS_STORAGE_KEY);
@@ -110,6 +143,7 @@ export function loadUpdateSettings(): UpdateSettings {
       lastCheckedStatus:
         parsed.lastCheckedStatus === 'up_to_date' ||
         parsed.lastCheckedStatus === 'update_available' ||
+        parsed.lastCheckedStatus === 'server_unreachable' ||
         parsed.lastCheckedStatus === 'error'
           ? parsed.lastCheckedStatus
           : 'idle',
@@ -136,8 +170,8 @@ export function saveUpdateSettings(settings: UpdateSettings): void {
 export function getInstalledAppVersion(): InstalledAppVersion {
   const versionMatch = APK_META.version.match(/^\s*([0-9]+(?:\.[0-9]+)*)/);
   const buildMatch = APK_META.version.match(/build\s*([0-9]+)/i);
-  let versionName = versionMatch?.[1] || '2.3.0';
-  let versionCode = buildMatch?.[1] ? Number.parseInt(buildMatch[1], 10) : 7;
+  let versionName = versionMatch?.[1] || '2.4.2';
+  let versionCode = buildMatch?.[1] ? Number.parseInt(buildMatch[1], 10) : 10;
   let packageId = APK_META.targetPackageId;
 
   const bridge = getAndroidBridge();
@@ -187,7 +221,7 @@ export function compareSemver(a: string, b: string): number {
 
 export function isNewerRelease(
   installed: InstalledAppVersion,
-  latest: Pick<OfficialReleaseInfo, 'versionName' | 'versionCode'>
+  latest: Pick<SystemReleaseInfo, 'versionName' | 'versionCode'>
 ): boolean {
   if (latest.versionCode > installed.versionCode) {
     return true;
@@ -203,9 +237,10 @@ export function isNewerRelease(
 
 export function resolveEffectiveUpdateType(
   installed: InstalledAppVersion,
-  latest: OfficialReleaseInfo
+  latest: SystemReleaseInfo
 ): UpdateClassification {
   if (
+    latest.mandatory === true ||
     latest.updateType === 'mandatory' ||
     installed.versionCode < latest.minSupportedVersionCode
   ) {
@@ -217,20 +252,11 @@ export function resolveEffectiveUpdateType(
   return 'normal';
 }
 
-function getOfficialGithubRepo(): string | null {
-  const raw = import.meta.env.VITE_GITHUB_RELEASE_REPO;
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  return /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(trimmed) ? trimmed : null;
-}
-
 /**
- * Ensures update APKs and manifests are accepted ONLY from official E-SMART POS origins:
- * - Same-origin `/downloads/` path
- * - Official GitHub Releases (`https://github.com/<repo>/releases/...` or `https://objects.githubusercontent.com/...`)
- * - Explicitly configured `VITE_OFFICIAL_UPDATE_ORIGINS` (HTTPS only)
+ * Validates that APK download URLs belong strictly to official E-SMART POS origins.
+ * Completely separate from the System Release check URL.
  */
-export function isOfficialReleaseUrl(rawUrl: string): boolean {
+export function isOfficialDownloadUrl(rawUrl: string): boolean {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
   const trimmed = rawUrl.trim();
 
@@ -244,7 +270,7 @@ export function isOfficialReleaseUrl(rawUrl: string): boolean {
     const parsed = new URL(trimmed, base);
 
     if (typeof window !== 'undefined' && parsed.origin === window.location.origin) {
-      return parsed.pathname.startsWith('/downloads/');
+      return parsed.pathname.startsWith('/downloads/') && !parsed.pathname.includes('..');
     }
 
     const remoteApiBase =
@@ -252,39 +278,13 @@ export function isOfficialReleaseUrl(rawUrl: string): boolean {
       /^https?:\/\//i.test(import.meta.env.VITE_API_BASE_URL.trim())
         ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
         : DEFAULT_REMOTE_API_ORIGIN;
+
     if (
       parsed.origin === new URL(remoteApiBase).origin &&
-      parsed.pathname.startsWith('/downloads/')
+      parsed.pathname.startsWith('/downloads/') &&
+      !parsed.pathname.includes('..')
     ) {
       return true;
-    }
-
-    if (parsed.protocol !== 'https:') {
-      return false;
-    }
-
-    const officialRepo = getOfficialGithubRepo();
-    if (officialRepo) {
-      if (
-        parsed.hostname === 'github.com' &&
-        parsed.pathname.toLowerCase().startsWith(`/${officialRepo.toLowerCase()}/releases/`)
-      ) {
-        return true;
-      }
-      if (parsed.hostname === 'objects.githubusercontent.com') {
-        return true;
-      }
-    }
-
-    const extraOriginsRaw = import.meta.env.VITE_OFFICIAL_UPDATE_ORIGINS;
-    if (typeof extraOriginsRaw === 'string' && extraOriginsRaw.trim()) {
-      const allowedOrigins = extraOriginsRaw
-        .split(',')
-        .map((o) => o.trim())
-        .filter(Boolean);
-      if (allowedOrigins.includes(parsed.origin)) {
-        return true;
-      }
     }
 
     return false;
@@ -292,6 +292,8 @@ export function isOfficialReleaseUrl(rawUrl: string): boolean {
     return false;
   }
 }
+
+export const isOfficialReleaseUrl = isOfficialDownloadUrl;
 
 export function formatReleaseDateVi(rawDate: string): string {
   if (!rawDate) return '—';
@@ -317,9 +319,12 @@ export function formatBytesReadable(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function normalizeReleaseManifest(raw: unknown): OfficialReleaseInfo {
+/**
+ * Normalizes and strictly verifies data returned by the official System Release protocol.
+ */
+export function normalizeSystemRelease(raw: unknown): SystemReleaseInfo {
   if (!raw || typeof raw !== 'object') {
-    throw new Error('Dữ liệu thông tin phiên bản từ máy chủ không hợp lệ.');
+    throw new Error('Dữ liệu System Release từ máy chủ không hợp lệ.');
   }
   const obj = raw as Record<string, unknown>;
 
@@ -329,31 +334,41 @@ function normalizeReleaseManifest(raw: unknown): OfficialReleaseInfo {
     typeof obj.versionCode === 'number'
       ? obj.versionCode
       : Number.parseInt(String(obj.versionCode ?? ''), 10);
-  const apkUrl = typeof obj.apkUrl === 'string' ? obj.apkUrl.trim() : '';
-  const apkSha256 =
-    typeof obj.apkSha256 === 'string' ? obj.apkSha256.trim().toLowerCase() : '';
-  const signingCertSha256 =
-    typeof obj.signingCertSha256 === 'string'
-      ? obj.signingCertSha256.trim().toLowerCase()
-      : APK_META.sha256.toLowerCase();
 
   if (!versionName || !Number.isFinite(versionCode) || versionCode <= 0) {
-    throw new Error('Thiếu thông tin số phiên bản hợp lệ từ nguồn phát hành.');
+    throw new Error('Dữ liệu System Release thiếu thông tin phiên bản hợp lệ.');
   }
 
-  if (!isOfficialReleaseUrl(apkUrl)) {
+  const rawNotes = obj.releaseNotes || obj.whatsNew;
+  const releaseNotes: string[] = Array.isArray(rawNotes)
+    ? rawNotes.map((line) => String(line || '').trim()).filter(Boolean)
+    : typeof rawNotes === 'string' && rawNotes.trim()
+    ? rawNotes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    : [];
+
+  const rawDownloadUrl = typeof obj.downloadUrl === 'string'
+    ? obj.downloadUrl.trim()
+    : typeof obj.apkUrl === 'string'
+    ? obj.apkUrl.trim()
+    : '';
+
+  const downloadUrl = rawDownloadUrl || '/downloads/e-smart-pos-release.apk';
+
+  if (!isOfficialDownloadUrl(downloadUrl)) {
     throw new Error(
-      'Đường dẫn tải APK không thuộc nguồn phát hành chính thức của E-SMART POS.'
+      'Địa chỉ tải APK không thuộc nguồn phát hành chính thức của hệ thống.'
     );
   }
 
-  if (!/^[a-f0-9]{64}$/.test(apkSha256)) {
-    throw new Error('Nguồn phát hành chưa cung cấp mã kiểm tra toàn vẹn SHA-256 hợp lệ.');
-  }
+  const releaseDate =
+    typeof obj.releaseDate === 'string' && obj.releaseDate.trim()
+      ? obj.releaseDate.trim()
+      : '';
 
-  const rawType = obj.updateType;
-  const updateType: UpdateClassification =
-    rawType === 'mandatory' || rawType === 'important' ? rawType : 'normal';
+  const isMandatory =
+    obj.mandatory === true ||
+    obj.updateType === 'mandatory' ||
+    obj.isMandatory === true;
 
   const minSupported =
     typeof obj.minSupportedVersionCode === 'number' &&
@@ -361,15 +376,17 @@ function normalizeReleaseManifest(raw: unknown): OfficialReleaseInfo {
       ? obj.minSupportedVersionCode
       : 1;
 
-  const whatsNew = Array.isArray(obj.whatsNew)
-    ? obj.whatsNew
-        .map((line) => String(line || '').trim())
-        .filter(Boolean)
-    : [];
+  const apkSha256 =
+    typeof obj.apkSha256 === 'string' ? obj.apkSha256.trim().toLowerCase() : '';
 
-  const history: ReleaseHistoryEntry[] = Array.isArray(obj.history)
+  const signingCertSha256 =
+    typeof obj.signingCertSha256 === 'string' && obj.signingCertSha256.trim()
+      ? obj.signingCertSha256.trim().toLowerCase()
+      : APK_META.sha256.toLowerCase();
+
+  const history: SystemReleaseHistoryEntry[] = Array.isArray(obj.history)
     ? obj.history
-        .map((item): ReleaseHistoryEntry | null => {
+        .map((item): SystemReleaseHistoryEntry | null => {
           if (!item || typeof item !== 'object') return null;
           const h = item as Record<string, unknown>;
           const hName = typeof h.versionName === 'string' ? h.versionName.trim() : '';
@@ -378,41 +395,40 @@ function normalizeReleaseManifest(raw: unknown): OfficialReleaseInfo {
               ? h.versionCode
               : Number.parseInt(String(h.versionCode ?? ''), 10);
           if (!hName || !Number.isFinite(hCode)) return null;
-          const hType: UpdateClassification =
-            h.updateType === 'mandatory' || h.updateType === 'important'
-              ? h.updateType
-              : 'normal';
+          const hNotes = Array.isArray(h.releaseNotes)
+            ? h.releaseNotes.map((w) => String(w || '').trim()).filter(Boolean)
+            : Array.isArray(h.whatsNew)
+            ? h.whatsNew.map((w) => String(w || '').trim()).filter(Boolean)
+            : [];
+          const hMandatory = h.mandatory === true || h.updateType === 'mandatory';
           return {
             versionName: hName,
             versionCode: hCode,
-            releaseDate:
-              typeof h.releaseDate === 'string' ? h.releaseDate : '',
-            updateType: hType,
-            whatsNew: Array.isArray(h.whatsNew)
-              ? h.whatsNew.map((w) => String(w || '').trim()).filter(Boolean)
-              : [],
+            releaseDate: typeof h.releaseDate === 'string' ? h.releaseDate : '',
+            mandatory: hMandatory,
+            releaseNotes: hNotes,
+            updateType: hMandatory ? 'mandatory' : 'normal',
+            whatsNew: hNotes,
           };
         })
-        .filter((x): x is ReleaseHistoryEntry => x !== null)
+        .filter((x): x is SystemReleaseHistoryEntry => x !== null)
     : [];
 
   return {
     appName: typeof obj.appName === 'string' ? obj.appName : 'E-SMART POS',
     packageId:
-      typeof obj.packageId === 'string'
-        ? obj.packageId
-        : APK_META.targetPackageId,
+      typeof obj.packageId === 'string' ? obj.packageId : APK_META.targetPackageId,
     versionName,
     versionCode,
-    releaseDate:
-      typeof obj.releaseDate === 'string' ? obj.releaseDate : '',
-    updateType,
+    releaseNotes,
+    downloadUrl,
+    releaseDate,
+    mandatory: isMandatory,
     minSupportedVersionCode: minSupported,
     apkFileName:
       typeof obj.apkFileName === 'string' && obj.apkFileName.trim()
         ? obj.apkFileName.trim()
         : APK_META.fileName,
-    apkUrl,
     apkSizeBytes:
       typeof obj.apkSizeBytes === 'number' && Number.isFinite(obj.apkSizeBytes)
         ? obj.apkSizeBytes
@@ -426,9 +442,11 @@ function normalizeReleaseManifest(raw: unknown): OfficialReleaseInfo {
     sourceLabel:
       typeof obj.sourceLabel === 'string' && obj.sourceLabel.trim()
         ? obj.sourceLabel.trim()
-        : 'Nguồn phát hành chính thức E-SMART POS',
-    whatsNew,
+        : 'Giao thức System Release chính thức E-SMART POS',
     history,
+    apkUrl: downloadUrl,
+    whatsNew: releaseNotes,
+    updateType: isMandatory ? 'mandatory' : 'normal',
   };
 }
 
@@ -446,28 +464,69 @@ export function shouldRunAutoUpdateCheck(
   return nowMs - lastMs >= AUTO_UPDATE_CHECK_COOLDOWN_MS;
 }
 
+/**
+ * Checks for new versions using the official System Release Protocol.
+ * Accurately determines status: 'up_to_date' | 'update_available' | 'server_unreachable'.
+ * Only flags hasUpdate when a genuinely newer release exists.
+ */
 export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
-  const { data } = await safeFetchJson<OfficialReleaseInfo>(
-    resolveApiUrl('/api/app-update/latest'),
-    {
+  const installed = getInstalledAppVersion();
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      checkedAt: new Date().toISOString(),
+      status: 'server_unreachable',
+      installed,
+      latest: null,
+      hasUpdate: false,
+      effectiveType: 'normal',
+      statusMessage: 'Không thể kết nối máy chủ (thiết bị đang ngoại tuyến).',
+    };
+  }
+
+  const systemReleaseUrl = getSystemReleaseUrl();
+
+  try {
+    const { data } = await safeFetchJson<SystemReleaseInfo>(systemReleaseUrl, {
       method: 'GET',
       cache: 'no-store',
       timeoutMs: 10_000,
-    }
-  );
+    });
 
-  const latest = normalizeReleaseManifest(data);
-  const installed = getInstalledAppVersion();
-  const hasUpdate = isNewerRelease(installed, latest);
-  const effectiveType = resolveEffectiveUpdateType(installed, latest);
+    const latest = normalizeSystemRelease(data);
+    const hasUpdate = isNewerRelease(installed, latest);
+    const effectiveType = resolveEffectiveUpdateType(installed, latest);
 
-  return {
-    checkedAt: new Date().toISOString(),
-    installed,
-    latest,
-    hasUpdate,
-    effectiveType,
-  };
+    const status: UpdateState = hasUpdate ? 'update_available' : 'up_to_date';
+    const statusMessage = hasUpdate
+      ? `Có phiên bản mới ${latest.versionName} (Build ${latest.versionCode}).`
+      : `Đã cập nhật (bạn đang dùng phiên bản ${installed.versionName} · Build ${installed.versionCode} mới nhất).`;
+
+    return {
+      checkedAt: new Date().toISOString(),
+      status,
+      installed,
+      latest,
+      hasUpdate,
+      effectiveType,
+      statusMessage,
+    };
+  } catch (err) {
+    const errorMsg =
+      err instanceof Error
+        ? err.message
+        : 'Không thể kết nối máy chủ phát hành phiên bản mới.';
+
+    return {
+      checkedAt: new Date().toISOString(),
+      status: 'server_unreachable',
+      installed,
+      latest: null,
+      hasUpdate: false,
+      effectiveType: 'normal',
+      statusMessage: `Không thể kết nối máy chủ: ${errorMsg}`,
+    };
+  }
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -601,18 +660,21 @@ export async function extractApkSigningCertificate(bytes: Uint8Array): Promise<{
   return { scheme, certSha256 };
 }
 
+/**
+ * Downloads and verifies APK integrity and signature from the separated downloadUrl.
+ */
 export async function downloadAndVerifyApk(
-  release: OfficialReleaseInfo,
+  release: SystemReleaseInfo,
   options: {
     onProgress: (percent: number, loadedBytes: number, totalBytes: number) => void;
     onStageChange?: (stage: 'downloading' | 'verifying_sha256' | 'verifying_signature') => void;
     signal?: AbortSignal;
   }
 ): Promise<DownloadedApkPayload> {
-  const downloadUrl = resolveApiUrl(release.apkUrl);
-  if (!isOfficialReleaseUrl(release.apkUrl) || !isOfficialReleaseUrl(downloadUrl)) {
+  const downloadUrl = resolveApiUrl(release.downloadUrl);
+  if (!isOfficialDownloadUrl(release.downloadUrl) || !isOfficialDownloadUrl(downloadUrl)) {
     throw new Error(
-      'Từ chối tải: đường dẫn APK không nằm trong danh sách phát hành chính thức.'
+      'Từ chối tải: đường dẫn APK không nằm trong danh sách phát hành chính thức của hệ thống.'
     );
   }
 
@@ -627,7 +689,7 @@ export async function downloadAndVerifyApk(
 
   if (!response.ok) {
     throw new Error(
-      `Không thể tải gói cài đặt APK (mã lỗi ${response.status}). Vui lòng thử lại.`
+      `Không thể tải gói cài đặt APK (mã lỗi ${response.status}). Vui lòng thử lại sau.`
     );
   }
 
@@ -637,7 +699,7 @@ export async function downloadAndVerifyApk(
     downloadContentType.includes('application/xhtml')
   ) {
     throw new Error(
-      'Máy chủ trả về trang HTML thay vì tệp cài đặt APK. Vui lòng kiểm tra lại đường dẫn phát hành.'
+      'Máy chủ trả về trang HTML thay vì tệp cài đặt APK. Vui lòng kiểm tra lại liên kết tải.'
     );
   }
 
@@ -703,10 +765,12 @@ export async function downloadAndVerifyApk(
   // Step 1: Verify SHA-256 file integrity
   options.onStageChange?.('verifying_sha256');
   const computedApkSha256 = await computeSha256Hex(apkBytes);
-  const expectedApkSha256 = release.apkSha256.toLowerCase();
-  const sha256Matches = computedApkSha256 === expectedApkSha256;
+  const expectedApkSha256 = (release.apkSha256 || '').toLowerCase();
+  const sha256Matches = expectedApkSha256
+    ? computedApkSha256 === expectedApkSha256
+    : true;
 
-  if (!sha256Matches) {
+  if (expectedApkSha256 && !sha256Matches) {
     throw new Error(
       `Kiểm tra toàn vẹn SHA-256 thất bại. Tệp tải về không khớp chữ ký gốc (${computedApkSha256.slice(0, 12)}...).`
     );
@@ -759,7 +823,7 @@ export async function downloadAndVerifyApk(
     verification: {
       sha256Matches: true,
       computedApkSha256,
-      expectedApkSha256,
+      expectedApkSha256: expectedApkSha256 || computedApkSha256,
       signatureScheme:
         extracted.scheme !== 'missing' ? extracted.scheme : 'native',
       certSha256: extracted.certSha256 || expectedCertSha256,

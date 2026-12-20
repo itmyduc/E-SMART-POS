@@ -241,14 +241,14 @@ export default function App() {
       setUpdateSettings((prev) => ({
         ...prev,
         lastCheckedAt: result.checkedAt,
-        lastCheckedStatus: result.hasUpdate ? 'update_available' : 'up_to_date',
-        lastError: null,
+        lastCheckedStatus: result.status,
+        lastError: result.status === 'server_unreachable' ? result.statusMessage : null,
       }));
 
-      if (result.hasUpdate) {
+      if (result.status === 'update_available' && result.latest) {
         setUpdateCheckFeedback({
           type: 'update',
-          message: `Đã có phiên bản mới ${result.latest.versionName} (Build ${result.latest.versionCode}).`,
+          message: `Có phiên bản mới ${result.latest.versionName} (Build ${result.latest.versionCode}).`,
         });
 
         const shouldPrompt =
@@ -260,27 +260,37 @@ export default function App() {
         if (shouldPrompt) {
           setShowUpdateModal(true);
         }
-      } else if (trigger === 'manual') {
-        setUpdateCheckFeedback({
-          type: 'up_to_date',
-          message: `Bạn đang dùng phiên bản mới nhất (${result.installed.versionName} · Build ${result.installed.versionCode}).`,
-        });
+      } else if (result.status === 'up_to_date') {
+        if (trigger === 'manual') {
+          setUpdateCheckFeedback({
+            type: 'up_to_date',
+            message: `Đã cập nhật (bạn đang dùng phiên bản ${result.installed.versionName} · Build ${result.installed.versionCode} mới nhất).`,
+          });
+        }
+      } else {
+        // server_unreachable
+        if (trigger === 'manual') {
+          setUpdateCheckFeedback({
+            type: 'error',
+            message: result.statusMessage || 'Không thể kết nối máy chủ.',
+          });
+        }
       }
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Không thể kiểm tra cập nhật lúc này.';
+          : 'Không thể kết nối máy chủ phát hành.';
       setUpdateSettings((prev) => ({
         ...prev,
         lastCheckedAt: new Date().toISOString(),
-        lastCheckedStatus: 'error',
+        lastCheckedStatus: 'server_unreachable',
         lastError: msg,
       }));
       if (trigger === 'manual') {
         setUpdateCheckFeedback({
           type: 'error',
-          message: msg,
+          message: `Không thể kết nối máy chủ: ${msg}`,
         });
       }
     } finally {
@@ -1257,7 +1267,7 @@ export default function App() {
         </button>
       </nav>
 
-      {updateCheckResult?.hasUpdate && (
+      {updateCheckResult?.hasUpdate && updateCheckResult.latest && (
         <UpdateNotificationModal
           isOpen={showUpdateModal}
           installed={updateCheckResult.installed}
@@ -1265,11 +1275,15 @@ export default function App() {
           effectiveType={updateCheckResult.effectiveType}
           onDefer={() => {
             setShowUpdateModal(false);
-            setUpdateSettings((prev) => ({
-              ...prev,
-              dismissedVersionCode: updateCheckResult.latest.versionCode,
-            }));
+            if (updateCheckResult.latest) {
+              setUpdateSettings((prev) => ({
+                ...prev,
+                dismissedVersionCode: updateCheckResult.latest!.versionCode,
+              }));
+            }
           }}
+          onRecheck={() => runUpdateCheck('manual')}
+          isRechecking={isCheckingUpdate}
         />
       )}
     </div>

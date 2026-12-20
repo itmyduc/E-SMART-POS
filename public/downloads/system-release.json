@@ -1,0 +1,124 @@
+{
+  "appName": "E-SMART POS",
+  "packageId": "com.esmartpos.app",
+  "versionName": "2.4.2",
+  "versionCode": 10,
+  "releaseDate": "2026-12-19",
+  "mandatory": false,
+  "downloadUrl": "/downloads/e-smart-pos-release.apk",
+  "releaseNotes": [
+    "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức, tách biệt hoàn toàn địa chỉ kiểm tra với liên kết tải APK.",
+    "Nâng cấp giao diện thông báo cập nhật Apple Design: tiêu đề \"PHIÊN BẢN MỚI ĐÃ SẴN SÀNG\", bổ sung nút KIỂM TRA LẠI và TẢI CẬP NHẬT trực quan.",
+    "Hiển thị trực quan trạng thái kết nối máy chủ và tiến trình tải xuống; đóng gói APK bản 2.4.2 (Build 10) ký cố định không xung đột."
+  ],
+  "updateType": "normal",
+  "minSupportedVersionCode": 1,
+  "apkFileName": "e-smart-pos-release.apk",
+  "apkUrl": "/downloads/e-smart-pos-release.apk",
+  "apkSizeBytes": 4792068,
+  "apkSha256": "8ed18013098b5372ee5213b7c673404b5ab6fc05fdf4d99d227602656a7ab167",
+  "signingCertSha256": "656824ef447cd779c278441410ceadc68e3e51314d61d31ef98fdbcebe5221b4",
+  "signerDn": "CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
+  "sourceLabel": "Giao thức System Release chính thức E-SMART POS",
+  "whatsNew": [
+    "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức, tách biệt hoàn toàn địa chỉ kiểm tra với liên kết tải APK.",
+    "Nâng cấp giao diện thông báo cập nhật Apple Design: tiêu đề \"PHIÊN BẢN MỚI ĐÃ SẴN SÀNG\", bổ sung nút KIỂM TRA LẠI và TẢI CẬP NHẬT trực quan.",
+    "Hiển thị trực quan trạng thái kết nối máy chủ và tiến trình tải xuống; đóng gói APK bản 2.4.2 (Build 10) ký cố định không xung đột."
+  ],
+  "history": [
+    {
+      "versionName": "2.4.2",
+      "versionCode": 10,
+      "releaseDate": "2026-12-19",
+      "mandatory": false,
+      "updateType": "normal",
+      "releaseNotes": [
+        "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức, tách biệt hoàn toàn địa chỉ kiểm tra với liên kết tải APK.",
+        "Nâng cấp giao diện thông báo cập nhật Apple Design: tiêu đề \"PHIÊN BẢN MỚI ĐÃ SẴN SÀNG\", bổ sung nút KIỂM TRA LẠI và TẢI CẬP NHẬT trực quan.",
+        "Hiển thị trực quan trạng thái kết nối máy chủ và tiến trình tải xuống; đóng gói APK bản 2.4.2 (Build 10) ký cố định không xung đột."
+      ],
+      "whatsNew": [
+        "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức, tách biệt hoàn toàn địa chỉ kiểm tra với liên kết tải APK.",
+        "Nâng cấp giao diện thông báo cập nhật Apple Design: tiêu đề \"PHIÊN BẢN MỚI ĐÃ SẴN SÀNG\", bổ sung nút KIỂM TRA LẠI và TẢI CẬP NHẬT trực quan.",
+        "Hiển thị trực quan trạng thái kết nối máy chủ và tiến trình tải xuống; đóng gói APK bản 2.4.2 (Build 10) ký cố định không xung đột."
+      ]
+    },
+    {
+      "versionName": "2.4.1",
+      "versionCode": 9,
+      "releaseDate": "2026-12-19",
+      "updateType": "normal",
+      "whatsNew": [
+        "Sửa triệt để lỗi JSON Parsing (\"Unexpected token '<'\") trên cả Web và Android APK thông qua bộ đọc fetch an toàn kiểm tra HTTP status, Content-Type và phát hiện HTML trước khi giải mã JSON.",
+        "Chuẩn hóa toàn bộ API máy chủ (/api/*) trả về cấu trúc JSON thống nhất kèm bộ xử lý 404/400/500 dạng JSON, ngăn trả về trang HTML mặc định.",
+        "Đóng gói lại APK bản 2.4.1 (Build 9) ký cố định không xung đột với các phiên bản cũ."
+      ]
+    },
+    {
+      "versionName": "2.4.0",
+      "versionCode": 8,
+      "releaseDate": "2026-12-19",
+      "updateType": "normal",
+      "whatsNew": [
+        "Tích hợp tính năng tự động kiểm tra và thông báo cập nhật phiên bản mới theo phong cách Apple Design (Light & Dark Mode).",
+        "Hỗ trợ phân loại cập nhật (Thông thường, Quan trọng, Bắt buộc), hiển thị tiến trình tải %, xác minh SHA-256 và chữ ký số APK trước khi cài.",
+        "Bổ sung mục Cài đặt cập nhật (bật/tắt tự động kiểm tra, thông báo, kiểm tra thủ công, lịch sử cập nhật) và chuẩn hóa khóa ký APK cố định."
+      ]
+    },
+    {
+      "versionName": "2.3.0",
+      "versionCode": 7,
+      "releaseDate": "2026-12-19",
+      "updateType": "normal",
+      "whatsNew": [
+        "Ra mắt trang Điều khoản dịch vụ (FREE – NON-PROFIT) theo phong cách Apple Design / iOS Settings hỗ trợ Light & Dark Mode.",
+        "Bổ sung thông tin phiên bản điều khoản, ngày hiệu lực và nút Xác nhận và Đồng ý tối ưu thao tác trên Android.",
+        "Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 bản cập nhật mới."
+      ]
+    },
+    {
+      "versionName": "2.2.0",
+      "versionCode": 6,
+      "releaseDate": "2026-12-18",
+      "updateType": "normal",
+      "whatsNew": [
+        "Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS 28 / Liquid Glass hỗ trợ Light & Dark Mode.",
+        "Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.",
+        "Đồng bộ thư mục lưu trữ mới E-SMART_POS nhưng vẫn đọc và bảo toàn dữ liệu cũ trong XanhSM_POS.",
+        "Giữ nguyên màu gốc logo V XANH SM khi xem trước, tối ưu đơn sắc 1-bit khi in nhiệt K57/K80 và đồng bộ nhận diện khi chia sẻ hóa đơn."
+      ]
+    },
+    {
+      "versionName": "2.1.0",
+      "versionCode": 5,
+      "releaseDate": "2026-12-15",
+      "updateType": "normal",
+      "whatsNew": [
+        "Tối ưu ngôn ngữ tiếng Việt ngắn gọn, dễ đọc theo phong cách Apple iOS.",
+        "Đồng bộ icon Lucide, chấm trạng thái kết nối trực tiếp kèm chú thích khi chạm.",
+        "Cải thiện hiển thị responsive, tránh tràn chữ trên điện thoại màn hình nhỏ.",
+        "Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 hợp lệ."
+      ]
+    },
+    {
+      "versionName": "2.0.0",
+      "versionCode": 4,
+      "releaseDate": "2026-12-10",
+      "updateType": "important",
+      "whatsNew": [
+        "Chuẩn hóa nhận diện thương hiệu E-SMART POS và mã gói com.esmartpos.app.",
+        "Thiết kế lại trang Thông tin nhà phát triển theo phong cách Apple iOS hỗ trợ Dark Mode tự động."
+      ]
+    },
+    {
+      "versionName": "1.2",
+      "versionCode": 3,
+      "releaseDate": "2026-12-01",
+      "updateType": "normal",
+      "whatsNew": [
+        "Tối ưu dashboard phân tích doanh thu và sao lưu/khôi phục JSON.",
+        "Hỗ trợ in nhiệt K57/K80 qua RawBT, Bluetooth và xuất ảnh PNG."
+      ]
+    }
+  ]
+}

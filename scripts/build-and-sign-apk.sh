@@ -6,8 +6,8 @@ set -euo pipefail
 
 APP_NAME="${APP_NAME:-E-SMART POS}"
 APP_ID="${APP_ID:-com.esmartpos.app}"
-VERSION_NAME="${VERSION_NAME:-2.4.1}"
-VERSION_CODE="${VERSION_CODE:-9}"
+VERSION_NAME="${VERSION_NAME:-2.4.2}"
+VERSION_CODE="${VERSION_CODE:-10}"
 KEYSTORE_PATH="${KEYSTORE_PATH:-./esmart-pos-release.jks}"
 KEY_ALIAS="${KEY_ALIAS:-esmartpos}"
 ENABLE_V2="${ENABLE_V2:-true}"
@@ -148,6 +148,13 @@ manifest = {
     "versionName": os.environ["VERSION_NAME"],
     "versionCode": int(os.environ["VERSION_CODE"]),
     "releaseDate": os.environ["RELEASE_DATE"],
+    "mandatory": False,
+    "downloadUrl": f"/downloads/{os.environ['OUT_APK_BASENAME']}",
+    "releaseNotes": [
+        "Sửa triệt để lỗi JSON Parsing (\"Unexpected token '<'\") trên cả Web và Android APK.",
+        "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức.",
+        "Tách biệt hoàn toàn địa chỉ kiểm tra phiên bản với địa chỉ tải xuống APK."
+    ],
     "updateType": "normal",
     "minSupportedVersionCode": 1,
     "apkFileName": os.environ["OUT_APK_BASENAME"],
@@ -156,10 +163,16 @@ manifest = {
     "apkSha256": os.environ["APK_SHA256"].lower(),
     "signingCertSha256": os.environ["CERT_SHA256"].lower(),
     "signerDn": os.environ["SIGNER_DN"],
-    "sourceLabel": "Official Release Build",
+    "sourceLabel": "Giao thức System Release chính thức E-SMART POS",
+    "whatsNew": [
+        "Sửa triệt để lỗi JSON Parsing (\"Unexpected token '<'\") trên cả Web và Android APK.",
+        "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức.",
+        "Tách biệt hoàn toàn địa chỉ kiểm tra phiên bản với địa chỉ tải xuống APK."
+    ],
 }
-with open("release-output/release-manifest.json", "w", encoding="utf-8") as f:
-    json.dump(manifest, f, indent=2, ensure_ascii=False)
-    f.write("\n")
+for fname in ["release-output/release-manifest.json", "release-output/system-release.json"]:
+    with open(fname, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2, ensure_ascii=False)
+        f.write("\n")
 PY
 echo "Hoan tat! File APK Release da ky nam tai: $OUT_APK"
