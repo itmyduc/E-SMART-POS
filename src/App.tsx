@@ -14,12 +14,21 @@ import {
   IconQrCode,
   IconQuickPrint,
   IconReceipt,
+  IconShield,
   IconShare,
   IconSuccess,
   IconWallet,
   StatusDot,
 } from './components/AppIcons';
 import { BrandMark } from './components/BrandLogo';
+import { ServiceNotificationModal } from './components/ServiceNotificationModal';
+import {
+  TermsOfServiceView,
+  loadTosAcceptance,
+  saveTosAcceptance,
+  TOS_VERSION,
+  TosAcceptanceRecord,
+} from './components/TermsOfServiceView';
 import {
   AboutSection,
   DeveloperAboutPanel,
@@ -126,6 +135,25 @@ export default function App() {
   const [sharingChannel, setSharingChannel] =
     useState<ShareTargetChannel | null>(null);
   const [showConnTip, setShowConnTip] = useState(false);
+
+  const [tosAcceptance, setTosAcceptance] = useState<TosAcceptanceRecord | null>(() => loadTosAcceptance());
+  const [showServiceModal, setShowServiceModal] = useState<boolean>(() => {
+    const rec = loadTosAcceptance();
+    return !rec || rec.version !== TOS_VERSION;
+  });
+  const [showFullTermsModal, setShowFullTermsModal] = useState<boolean>(false);
+
+  const handleAgreeTerms = () => {
+    const record = saveTosAcceptance();
+    setTosAcceptance(record);
+    setShowServiceModal(false);
+    setShowFullTermsModal(false);
+  };
+
+  const handleOpenTermsFromModal = () => {
+    setShowServiceModal(false);
+    setShowFullTermsModal(true);
+  };
 
   const [backupSettings, setBackupSettings] = useState<BackupSettings>(() =>
     loadBackupSettings()
@@ -840,6 +868,17 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
             <button
               type="button"
+              onClick={() => setShowServiceModal(true)}
+              title="Thông báo dịch vụ & Điều khoản"
+              aria-label="Thông báo dịch vụ & Điều khoản"
+              className="px-2.5 h-9 rounded-xl border border-[#0A4D9E]/30 bg-[#0A4D9E]/10 hover:bg-[#0A4D9E]/20 text-[#0A4D9E] dark:text-[#38BDF8] text-[12px] font-semibold flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <IconShield className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Điều khoản</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowConnTip((prev) => !prev)}
               onBlur={() => window.setTimeout(() => setShowConnTip(false), 180)}
               title={isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}
@@ -1123,6 +1162,47 @@ export default function App() {
           </span>
         </button>
       </nav>
+
+      {/* Service Notification Modal (Startup / First Launch) */}
+      <ServiceNotificationModal
+        isOpen={showServiceModal}
+        isMandatory={!tosAcceptance || tosAcceptance.version !== TOS_VERSION}
+        onClose={() => setShowServiceModal(false)}
+        onOpenTerms={handleOpenTermsFromModal}
+        onAgree={handleAgreeTerms}
+      />
+
+      {/* Full Terms of Service Modal */}
+      {showFullTermsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/50 backdrop-blur-md animate-fade-in">
+          <div className="relative w-full max-w-2xl rounded-[24px] bg-white dark:bg-[#1C1C1E] shadow-[0_24px_64px_rgba(0,0,0,0.28)] border border-black/[0.08] dark:border-white/[0.12] overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="px-5 py-4 bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between shrink-0">
+              <h3 className="text-[17px] font-bold text-[#1C1C1E] dark:text-white tracking-tight">
+                Điều khoản dịch vụ E-SMART POS
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFullTermsModal(false);
+                  if (!tosAcceptance || tosAcceptance.version !== TOS_VERSION) {
+                    setShowServiceModal(true);
+                  }
+                }}
+                className="w-8 h-8 rounded-full bg-black/5 dark:bg-white/10 flex items-center justify-center text-[#3A3A3C] dark:text-[#D1D1D6]"
+              >
+                <IconClose className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              <TermsOfServiceView
+                developerName="Phạm Văn Thông"
+                acceptance={tosAcceptance}
+                onConfirmAccept={handleAgreeTerms}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
