@@ -368,6 +368,16 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">Hiện tại</span>
               </div>
               <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
+                <li>Bổ sung hệ thống Điều khoản dịch vụ chính thức và Thông báo dịch vụ miễn phí – phi lợi nhuận ngay khi khởi chạy ứng dụng.</li>
+                <li>Lưu trạng thái xác nhận điều khoản theo phiên bản, bảo toàn toàn bộ lịch sử hóa đơn, cấu hình và dữ liệu sao lưu hiện có.</li>
+                <li>Chuẩn hóa quy trình đóng gói &amp; ký số cố định cho gói <span className="font-mono">{APK_META.targetPackageId}</span> để nâng cấp đè an toàn không mất dữ liệu.</li>
+              </ul>
+            </div>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 2.2.0 (Build 6)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
                 <li>Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS 28 / Liquid Glass hỗ trợ Light &amp; Dark Mode.</li>
                 <li>Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.</li>
                 <li>Đồng bộ thư mục lưu trữ mới <span className="font-mono">E-SMART_POS</span> nhưng vẫn đọc và bảo toàn dữ liệu cũ trong <span className="font-mono">XanhSM_POS</span>.</li>
