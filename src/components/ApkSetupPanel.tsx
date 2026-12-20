@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   IconCheck,
+  IconChevronDown,
   IconCopy,
   IconDevice,
   IconDownload,
@@ -27,14 +28,14 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.3.0 (build 7)',
+  version: '2.3.1 (build 8)',
   sizeLabel: '4.56 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
     'edc7843eee7b26644537f3a94f5eea67bea60981635797c266e1dac7ec214f4a',
   fileSha256:
-    'ab2744d3895115888c7139a7302f2bbe7a0a61d4dd3de12b61d639173ff9c600',
+    '905eac60b7505c46e5f629830b996d9b723c04da4289204014972adb49a1be3d',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -43,11 +44,11 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [copiedLink, setCopiedLink] = useState(false);
-  const [showBuildScript, setShowBuildScript] = useState(true);
+  const [showBuildScript, setShowBuildScript] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.3.0');
-  const [pkgVersionCode, setPkgVersionCode] = useState('7');
+  const [pkgVersionName, setPkgVersionName] = useState('2.3.1');
+  const [pkgVersionCode, setPkgVersionCode] = useState('8');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const bridge = getAndroidBridge();
@@ -100,10 +101,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.3.0';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.3.1';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '7';
+    : '8';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
   const outputFilePrefix =
@@ -133,8 +134,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.3.0).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 6) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 6).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 7) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 7).');
       return false;
     }
     setPkgError(null);
@@ -476,133 +477,153 @@ keytool -genkeypair -v \\
         </div>
       </div>
 
-      {/* Section 4: Reproducible Build & Sign Script for Developers */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <IconFileCode className="w-5 h-5 text-slate-600" />
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Mã nguồn đóng gói & ký số lại APK
-              </h2>
-              <p className="text-xs text-slate-500">
-                Dùng khi muốn tự build bản cập nhật mới bằng Capacitor & apksigner
-              </p>
-            </div>
+      {/* Section 4: Reproducible Build & Sign Script for Developers (Collapsed by default) */}
+      <div className="rounded-[20px] border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#1C1C1E] overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.03)] transition-colors">
+        <button
+          type="button"
+          onClick={() => setShowBuildScript((prev) => !prev)}
+          aria-expanded={showBuildScript}
+          aria-controls="apk-build-sign-source-panel"
+          className="w-full px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.03] active:bg-black/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080] focus-visible:ring-inset"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <IconTile tone="neutral" size="md">
+              <IconFileCode className="w-4 h-4" />
+            </IconTile>
+            <h2 className="text-[14px] sm:text-[15px] font-semibold tracking-tight text-[#1C1C1E] dark:text-white truncate">
+              Mã nguồn đóng gói &amp; Ký số lại APK
+            </h2>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowBuildScript((prev) => !prev)}
-            className="min-h-[36px] px-3 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+          <span
+            aria-hidden="true"
+            className={`w-7 h-7 rounded-full bg-black/[0.04] dark:bg-white/[0.08] flex items-center justify-center text-[#6E6E73] dark:text-[#AEAEB2] shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              showBuildScript ? 'rotate-180 bg-[#008080]/10 text-[#008080]' : 'rotate-0'
+            }`}
           >
-            {showBuildScript ? 'Ẩn cấu hình' : 'Xem cấu hình'}
-          </button>
-        </div>
+            <IconChevronDown className="w-4 h-4" />
+          </span>
+        </button>
 
-        {showBuildScript && (
-          <div className="space-y-3 pt-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Tên ứng dụng Android
-                </label>
-                <input
-                  type="text"
-                  value={pkgAppName}
-                  onChange={(e) => setPkgAppName(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Tên gói mới (Package ID)
-                </label>
-                <input
-                  type="text"
-                  value={pkgAppId}
-                  onChange={(e) => setPkgAppId(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Version Name · Version Code
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={pkgVersionName}
-                    onChange={(e) => setPkgVersionName(e.target.value)}
-                    placeholder="2.0.0"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                  />
-                  <input
-                    type="text"
-                    value={pkgVersionCode}
-                    onChange={(e) => setPkgVersionCode(e.target.value)}
-                    placeholder="4"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                  />
+        <div
+          id="apk-build-sign-source-panel"
+          aria-hidden={!showBuildScript}
+          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            showBuildScript
+              ? 'grid-rows-[1fr] opacity-100 visible'
+              : 'grid-rows-[0fr] opacity-0 invisible pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden">
+            {showBuildScript && (
+              <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-3 border-t border-black/[0.06] dark:border-white/[0.08] space-y-3">
+                <p className="text-xs text-slate-500">
+                  Dùng khi muốn tự build bản cập nhật mới bằng Capacitor &amp; apksigner
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Tên ứng dụng Android
+                    </label>
+                    <input
+                      type="text"
+                      value={pkgAppName}
+                      onChange={(e) => setPkgAppName(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Tên gói mới (Package ID)
+                    </label>
+                    <input
+                      type="text"
+                      value={pkgAppId}
+                      onChange={(e) => setPkgAppId(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Version Name · Version Code
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={pkgVersionName}
+                        onChange={(e) => setPkgVersionName(e.target.value)}
+                        placeholder="2.3.0"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                      />
+                      <input
+                        type="text"
+                        value={pkgVersionCode}
+                        onChange={(e) => setPkgVersionCode(e.target.value)}
+                        placeholder="7"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Keystore Alias (RSA 2048-bit)
+                    </label>
+                    <input
+                      type="text"
+                      value={pkgAlias}
+                      onChange={(e) => setPkgAlias(e.target.value)}
+                      placeholder="esmartpos"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                    />
+                  </div>
+                </div>
+
+                {pkgError && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800">
+                    {pkgError}
+                  </div>
+                )}
+
+                <div className="rounded-xl bg-teal-50/70 border border-teal-200/80 px-3 py-2 text-xs text-teal-950 flex flex-wrap items-center justify-between gap-2">
+                  <span>File xuất bản dự kiến:</span>
+                  <span className="font-mono font-semibold">{releaseFileName}</span>
+                </div>
+
+                <pre className="rounded-xl bg-slate-900 text-slate-100 p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                  {capacitorConfigSnippet}
+                </pre>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadKeystoreScript}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-3"
+                  >
+                    <IconDownload className="w-4 h-4" />
+                    <span>Tải script tạo Keystore mới</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadCapacitorFiles}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold transition-colors px-3"
+                  >
+                    <IconDownload className="w-4 h-4" />
+                    <span>Tải script đóng gói &amp; ký APK</span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1 leading-relaxed">
+                  <div className="font-semibold text-slate-900">
+                    Đóng gói &amp; ký tự động qua GitHub Actions (.github/workflows/build-release-apk.yml):
+                  </div>
+                  <p>
+                    Thêm 4 GitHub Secrets: <code className="font-mono">ANDROID_KEYSTORE_BASE64</code>, <code className="font-mono">ANDROID_KEYSTORE_PASSWORD</code>, <code className="font-mono">ANDROID_KEY_ALIAS</code>, <code className="font-mono">ANDROID_KEY_PASSWORD</code> — sau đó chạy workflow <strong>Build &amp; Sign E-SMART POS Release APK</strong> với <code className="font-mono">app_id={sanitizedAppId}</code>.
+                  </p>
                 </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Keystore Alias (RSA 2048-bit)
-                </label>
-                <input
-                  type="text"
-                  value={pkgAlias}
-                  onChange={(e) => setPkgAlias(e.target.value)}
-                  placeholder="esmartpos"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                />
-              </div>
-            </div>
-
-            {pkgError && (
-              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800">
-                {pkgError}
-              </div>
             )}
-
-            <div className="rounded-xl bg-teal-50/70 border border-teal-200/80 px-3 py-2 text-xs text-teal-950 flex flex-wrap items-center justify-between gap-2">
-              <span>File xuất bản dự kiến:</span>
-              <span className="font-mono font-semibold">{releaseFileName}</span>
-            </div>
-
-            <pre className="rounded-xl bg-slate-900 text-slate-100 p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
-              {capacitorConfigSnippet}
-            </pre>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={downloadKeystoreScript}
-                className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-3"
-              >
-                <IconDownload className="w-4 h-4" />
-                <span>Tải script tạo Keystore mới</span>
-              </button>
-              <button
-                type="button"
-                onClick={downloadCapacitorFiles}
-                className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold transition-colors px-3"
-              >
-                <IconDownload className="w-4 h-4" />
-                <span>Tải script đóng gói &amp; ký APK</span>
-              </button>
-            </div>
-
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1 leading-relaxed">
-              <div className="font-semibold text-slate-900">
-                Đóng gói &amp; ký tự động qua GitHub Actions (.github/workflows/build-release-apk.yml):
-              </div>
-              <p>
-                Thêm 4 GitHub Secrets: <code className="font-mono">ANDROID_KEYSTORE_BASE64</code>, <code className="font-mono">ANDROID_KEYSTORE_PASSWORD</code>, <code className="font-mono">ANDROID_KEY_ALIAS</code>, <code className="font-mono">ANDROID_KEY_PASSWORD</code> — sau đó chạy workflow <strong>Build &amp; Sign E-SMART POS Release APK</strong> với <code className="font-mono">app_id={sanitizedAppId}</code>.
-              </p>
-            </div>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
