@@ -12,13 +12,13 @@ on:
         required: true
         default: 'com.esmartpos.app'
       version_name:
-        description: 'Version Name (VD: 2.4.2)'
+        description: 'Version Name (VD: 2.2.0)'
         required: true
-        default: '2.4.2'
+        default: '2.2.0'
       version_code:
-        description: 'Version Code (số nguyên tăng dần, VD: 10)'
+        description: 'Version Code (số nguyên tăng dần, VD: 6)'
         required: true
-        default: '10'
+        default: '6'
       enable_v2:
         description: 'Ký chuẩn APK Signature Scheme v2'
         required: false
@@ -72,8 +72,8 @@ jobs:
         env:
           INPUT_APP_NAME: ${{ github.event.inputs.app_name || 'E-SMART POS' }}
           INPUT_APP_ID: ${{ github.event.inputs.app_id || 'com.esmartpos.app' }}
-          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '2.4.2' }}
-          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '10' }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '2.2.0' }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '6' }}
           INPUT_ENABLE_V2: ${{ github.event.inputs.enable_v2 || 'true' }}
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
         run: |
@@ -198,59 +198,11 @@ jobs:
             "$ALIGNED_APK"
 
           echo "=== KIỂM TRA CHỮ KÝ APK ==="
-          CERT_INFO=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK")
-          echo "$CERT_INFO"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK"
           echo "=== KIỂM TRA THÔNG TIN GÓI APK ==="
           "$BUILD_TOOLS/aapt2" dump badging "$OUT_APK" | head -n 10
           sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
           cat "${OUT_APK}.sha256"
-
-          CERT_SHA256=$(echo "$CERT_INFO" | grep -m1 "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}')
-          SIGNER_DN=$(echo "$CERT_INFO" | grep -m1 "Signer #1 certificate DN:" | sed 's/.*Signer #1 certificate DN: //')
-          APK_SHA256=$(awk '{print $1}' "${OUT_APK}.sha256")
-          APK_SIZE=$(stat -c '%s' "$OUT_APK")
-          RELEASE_DATE=$(date -u +%Y-%m-%d)
-
-          export APK_NAME APK_SHA256 APK_SIZE CERT_SHA256 SIGNER_DN RELEASE_DATE
-          export META_APP_NAME="${{ steps.meta.outputs.app_name }}"
-          export META_APP_ID="${{ steps.meta.outputs.app_id }}"
-          export META_VERSION_NAME="${{ steps.meta.outputs.version_name }}"
-          export META_VERSION_CODE="${{ steps.meta.outputs.version_code }}"
-          python3 - <<'PY'
-          import json, os
-          manifest = {
-              "appName": os.environ["META_APP_NAME"],
-              "packageId": os.environ["META_APP_ID"],
-              "versionName": os.environ["META_VERSION_NAME"],
-              "versionCode": int(os.environ["META_VERSION_CODE"]),
-              "releaseDate": os.environ["RELEASE_DATE"],
-              "mandatory": False,
-              "downloadUrl": f"/downloads/{os.environ['APK_NAME']}",
-              "releaseNotes": [
-                  "Sửa triệt để lỗi JSON Parsing (\"Unexpected token '<'\") trên cả Web và Android APK.",
-                  "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức.",
-                  "Tách biệt hoàn toàn địa chỉ kiểm tra phiên bản với địa chỉ tải xuống APK."
-              ],
-              "updateType": "normal",
-              "minSupportedVersionCode": 1,
-              "apkFileName": os.environ["APK_NAME"],
-              "apkUrl": f"/downloads/{os.environ['APK_NAME']}",
-              "apkSizeBytes": int(os.environ["APK_SIZE"]),
-              "apkSha256": os.environ["APK_SHA256"].lower(),
-              "signingCertSha256": os.environ["CERT_SHA256"].lower(),
-              "signerDn": os.environ["SIGNER_DN"],
-              "sourceLabel": "Giao thức System Release chính thức E-SMART POS",
-              "whatsNew": [
-                  "Sửa triệt để lỗi JSON Parsing (\"Unexpected token '<'\") trên cả Web và Android APK.",
-                  "Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức.",
-                  "Tách biệt hoàn toàn địa chỉ kiểm tra phiên bản với địa chỉ tải xuống APK."
-              ],
-          }
-          for fname in ["release-output/release-manifest.json", "release-output/system-release.json"]:
-              with open(fname, "w", encoding="utf-8") as f:
-                  json.dump(manifest, f, indent=2, ensure_ascii=False)
-                  f.write("\n")
-          PY
 
           rm -f "$KS_FILE" "$ALIGNED_APK"
 
@@ -261,5 +213,4 @@ jobs:
           path: |
             release-output/*.apk
             release-output/*.sha256
-            release-output/release-manifest.json
           retention-days: 30

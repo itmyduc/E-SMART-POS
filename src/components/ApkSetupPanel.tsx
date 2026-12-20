@@ -27,14 +27,14 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.4.2 (build 10)',
-  sizeLabel: '4.57 MB',
+  version: '2.2.0 (build 6)',
+  sizeLabel: '4.7 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    '656824ef447cd779c278441410ceadc68e3e51314d61d31ef98fdbcebe5221b4',
+    '771d262a3cf5dd4fc10e2f31b022fb6551ec1c7cc360a794458bdd923c435a25',
   fileSha256:
-    '8ed18013098b5372ee5213b7c673404b5ab6fc05fdf4d99d227602656a7ab167',
+    '41a687a0df05f5acff6e3d2355f9d3cbd37fa548100c7a3b0153837774178329',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -46,8 +46,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(true);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.4.2');
-  const [pkgVersionCode, setPkgVersionCode] = useState('10');
+  const [pkgVersionName, setPkgVersionName] = useState('2.2.0');
+  const [pkgVersionCode, setPkgVersionCode] = useState('6');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const bridge = getAndroidBridge();
@@ -100,10 +100,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.4.0';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.2.0';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '8';
+    : '6';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
   const outputFilePrefix =
@@ -255,7 +255,7 @@ keytool -genkeypair -v \\
           </div>
 
           <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-            Bản APK mới <strong>E-SMART POS v{APK_META.version}</strong> với mã gói <code className="font-mono font-semibold">{APK_META.targetPackageId}</code> được ký bằng <strong>khóa cố định V1/V2/V3</strong> (<code className="font-mono">zipalign</code> 4-byte) — không xung đột với app Xanh SM cũ và hỗ trợ nâng cấp trực tiếp cho các bản phát hành kế tiếp. (Nếu máy đang cài bản <code className="font-mono">2.1.0–2.3.0</code> ký khóa tạm trước đây, hãy sao lưu JSON và gỡ bản cũ một lần trước khi cài bản ký cố định này.)
+            Bản APK mới <strong>E-SMART POS v{APK_META.version}</strong> với mã gói <code className="font-mono font-semibold">{APK_META.targetPackageId}</code> đã được đóng gói, căn chỉnh 4-byte (<code className="font-mono">zipalign</code>) và xác minh chữ ký V1/V2/V3 hợp lệ — có thể cài đặt song song hoặc độc lập trên nhiều máy Android.
           </div>
 
           <a

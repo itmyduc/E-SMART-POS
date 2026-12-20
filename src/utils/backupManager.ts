@@ -12,7 +12,6 @@ import {
 } from './storagePaths';
 import { getAndroidBridge, renderReceiptToCanvas } from './thermalPrinter';
 import { PaymentQrProfile } from './vietqr';
-import { isHtmlText, resolveApiUrl, safeFetchJson } from './safeApiClient';
 
 export type BackupIntervalDays = 1 | 3 | 7 | 30;
 export type BackupRetentionCount = 7 | 15 | 30;
@@ -1125,12 +1124,6 @@ export async function parseAndValidateBackupJson(
   rawText: string,
   password?: string
 ): Promise<ValidatedRestoreResult> {
-  if (isHtmlText(rawText)) {
-    throw new Error(
-      'Nội dung tệp là trang HTML (<!doctype html>) chứ không phải tệp sao lưu JSON của E-SMART POS.'
-    );
-  }
-
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -1650,33 +1643,34 @@ export async function downloadBackupJsonToDevice(
 
   if (!bridge && !isCapacitorLocalhost && navigator.onLine && isMobileWebKit) {
     try {
-      const { data } = await safeFetchJson<{
-        downloadUrl?: string;
-        fileName?: string;
-      }>(resolveApiUrl('/api/backup-download'), {
+      const resp = await fetch('/api/backup-download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fileName, content: jsonText }),
-        timeoutMs: 12_000,
       });
-
-      if (data?.downloadUrl) {
-        const a = document.createElement('a');
-        a.href = resolveApiUrl(data.downloadUrl);
-        a.download = data.fileName || fileName;
-        a.rel = 'noopener';
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        window.setTimeout(() => {
-          if (a.parentNode) a.parentNode.removeChild(a);
-        }, 1500);
-        return {
-          message: `Đang tải tệp "${fileName}" về thư mục Tải xuống (Downloads) của máy.`,
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          downloadUrl?: string;
+          fileName?: string;
         };
+        if (data.downloadUrl) {
+          const a = document.createElement('a');
+          a.href = data.downloadUrl;
+          a.download = data.fileName || fileName;
+          a.rel = 'noopener';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          window.setTimeout(() => {
+            if (a.parentNode) a.parentNode.removeChild(a);
+          }, 1500);
+          return {
+            message: `Đang tải tệp "${fileName}" về thư mục Tải xuống (Downloads) của máy.`,
+          };
+        }
       }
     } catch {
-      // Fall back safely to standard Blob download if API returns error or HTML
+      // Fall back to standard Blob download
     }
   }
 

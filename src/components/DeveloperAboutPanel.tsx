@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  IconBell,
   IconBrand,
   IconBug,
   IconCheck,
@@ -13,27 +12,19 @@ import {
   IconGlobe,
   IconHistory,
   IconInfo,
-  IconLoading,
   IconLocation,
   IconMail,
   IconMessage,
   IconPhone,
-  IconRefresh,
   IconShield,
   IconStar,
   IconStorage,
   IconTile,
   IconTileTone,
-  IconUpdate,
   IconUser,
   StatusDot,
   type AppIconComponent,
 } from './AppIcons';
-import {
-  UpdateCheckResult,
-  UpdateSettings,
-  formatReleaseDateVi,
-} from '../utils/appUpdateManager';
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
 import { BackupRecord, BackupSettings } from '../utils/backupManager';
 import { PaymentQrProfile } from '../utils/vietqr';
@@ -81,16 +72,6 @@ interface DeveloperAboutPanelProps {
     paymentProfile?: PaymentQrProfile;
     paperWidth?: PaperWidth;
   }) => void;
-  updateSettings: UpdateSettings;
-  isCheckingUpdate: boolean;
-  updateCheckResult: UpdateCheckResult | null;
-  updateCheckFeedback: {
-    type: 'up_to_date' | 'error' | 'update';
-    message: string;
-  } | null;
-  onUpdateUpdateSettings: (next: UpdateSettings) => void;
-  onCheckUpdateManual: () => void;
-  onOpenUpdateModal: () => void;
 }
 
 const DEVELOPER_INFO = {
@@ -207,13 +188,6 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
   onRunManualBackup,
   onUpdateProfile,
   onRestoreBackup,
-  updateSettings,
-  isCheckingUpdate,
-  updateCheckResult,
-  updateCheckFeedback,
-  onUpdateUpdateSettings,
-  onCheckUpdateManual,
-  onOpenUpdateModal,
 }) => {
   const isSystemDark = useSystemDarkMode();
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
@@ -383,162 +357,54 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
           </div>
         );
 
-      case 'changelog': {
-        const remoteHistory = updateCheckResult?.latest?.history || [];
+      case 'changelog':
         return (
           <div className="space-y-4">
-            {updateCheckResult?.hasUpdate && updateCheckResult.latest && (
-              <div className="rounded-[18px] bg-[#008080]/10 dark:bg-[#14B8A6]/15 border border-[#008080]/20 dark:border-[#5EEAD4]/25 p-3.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[13px] font-semibold text-[#007070] dark:text-[#5EEAD4] tabular-nums">
-                    Bản mới {updateCheckResult.latest.versionName} (Build {updateCheckResult.latest.versionCode})
-                  </div>
-                  <div className="text-[12px] text-[#3A3A3C] dark:text-[#D1D1D6]">
-                    Phát hành {formatReleaseDateVi(updateCheckResult.latest.releaseDate)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSheet(null);
-                    onOpenUpdateModal();
-                  }}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold shrink-0 transition-colors"
-                >
-                  Xem cập nhật
-                </button>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <div className="flex items-baseline justify-between gap-2">
+                <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                  Phiên bản {versionName} (Build {buildNumber})
+                </h4>
+                <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">Hiện tại</span>
               </div>
-            )}
-
-            {remoteHistory.length > 0 ? (
-              remoteHistory.map((entry, idx) => {
-                const isCurrent =
-                  entry.versionName === versionName &&
-                  String(entry.versionCode) === buildNumber;
-                const typeLabel =
-                  entry.updateType === 'mandatory'
-                    ? 'Bắt buộc'
-                    : entry.updateType === 'important'
-                    ? 'Quan trọng'
-                    : 'Thông thường';
-                return (
-                  <div
-                    key={`${entry.versionName}-${entry.versionCode}`}
-                    className={
-                      idx < remoteHistory.length - 1
-                        ? 'pb-4 border-b border-black/[0.06] dark:border-white/[0.08]'
-                        : ''
-                    }
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                        Phiên bản {entry.versionName} (Build {entry.versionCode})
-                      </h4>
-                      <span className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] tabular-nums shrink-0">
-                        {isCurrent ? 'Hiện tại · ' : ''}
-                        {formatReleaseDateVi(entry.releaseDate)} · {typeLabel}
-                      </span>
-                    </div>
-                    <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
-                      {(entry.releaseNotes || entry.whatsNew || []).map((note, nIdx) => (
-                        <li key={nIdx}>{note}</li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })
-            ) : (
-              <>
-                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                      Phiên bản {versionName} (Build {buildNumber})
-                    </h4>
-                    <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">
-                      Hiện tại · 19/12/2026
-                    </span>
-                  </div>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
-                    <li>Chuyển toàn bộ cơ chế kiểm tra phiên bản mới sang giao thức System Release chính thức, tách biệt hoàn toàn địa chỉ kiểm tra với liên kết tải APK.</li>
-                    <li>Nâng cấp giao diện thông báo cập nhật Apple Design: tiêu đề &quot;PHIÊN BẢN MỚI ĐÃ SẴN SÀNG&quot;, bổ sung nút KIỂM TRA LẠI và TẢI CẬP NHẬT trực quan.</li>
-                    <li>Hiển thị trực quan trạng thái kết nối máy chủ và tiến trình tải xuống; đóng gói APK bản 2.4.2 (Build 10) ký cố định không xung đột.</li>
-                  </ul>
-                </div>
-                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                    Phiên bản 2.4.1 (Build 9)
-                  </h4>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
-                    <li>Sửa triệt để lỗi JSON Parsing (&quot;Unexpected token &apos;&lt;&apos;&quot;) trên cả Web và Android APK thông qua bộ đọc fetch an toàn kiểm tra HTTP status, Content-Type và phát hiện HTML trước khi giải mã JSON.</li>
-                    <li>Chuẩn hóa toàn bộ API máy chủ (/api/*) trả về cấu trúc JSON thống nhất kèm bộ xử lý 404/400/500 dạng JSON, ngăn trả về trang HTML mặc định.</li>
-                    <li>Đóng gói lại APK bản 2.4.1 (Build 9) ký cố định không xung đột với các phiên bản cũ.</li>
-                  </ul>
-                </div>
-                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                    Phiên bản 2.4.0 (Build 8)
-                  </h4>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
-                    <li>Tích hợp tính năng tự động kiểm tra và thông báo cập nhật phiên bản mới theo phong cách Apple Design (Light &amp; Dark Mode).</li>
-                    <li>Hỗ trợ phân loại cập nhật (Thông thường, Quan trọng, Bắt buộc), hiển thị tiến trình tải %, xác minh SHA-256 và chữ ký số APK trước khi cài.</li>
-                    <li>Bổ sung mục Cài đặt cập nhật (bật/tắt tự động kiểm tra, thông báo, kiểm tra thủ công, lịch sử cập nhật) và chuẩn hóa khóa ký APK cố định.</li>
-                  </ul>
-                </div>
-                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                    Phiên bản 2.3.0 (Build 7)
-                  </h4>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                    <li>Ra mắt trang Điều khoản dịch vụ (FREE – NON-PROFIT) theo phong cách Apple Design / iOS Settings hỗ trợ Light &amp; Dark Mode.</li>
-                    <li>Bổ sung thông tin phiên bản điều khoản, ngày hiệu lực và nút Xác nhận và Đồng ý tối ưu thao tác trên Android.</li>
-                    <li>Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 bản cập nhật mới.</li>
-                  </ul>
-                </div>
-                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                    Phiên bản 2.2.0 (Build 6)
-                  </h4>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                    <li>Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS 28 / Liquid Glass hỗ trợ Light &amp; Dark Mode.</li>
-                    <li>Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.</li>
-                    <li>Đồng bộ thư mục lưu trữ mới <span className="font-mono">E-SMART_POS</span> nhưng vẫn đọc và bảo toàn dữ liệu cũ trong <span className="font-mono">XanhSM_POS</span>.</li>
-                    <li>Giữ nguyên màu gốc logo V XANH SM khi xem trước, tối ưu đơn sắc 1-bit khi in nhiệt K57/K80 và đồng bộ nhận diện khi chia sẻ hóa đơn.</li>
-                  </ul>
-                </div>
-                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                    Phiên bản 2.1.0 (Build 5)
-                  </h4>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                    <li>Tối ưu ngôn ngữ tiếng Việt ngắn gọn, dễ đọc theo phong cách Apple iOS.</li>
-                    <li>Đồng bộ icon Lucide, chấm trạng thái kết nối trực tiếp kèm chú thích khi chạm.</li>
-                    <li>Cải thiện hiển thị responsive, tránh tràn chữ trên điện thoại màn hình nhỏ.</li>
-                    <li>Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 hợp lệ.</li>
-                  </ul>
-                </div>
-                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                    Phiên bản 2.0.0 (Build 4)
-                  </h4>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                    <li>Chuẩn hóa nhận diện thương hiệu E-SMART POS và mã gói <span className="font-mono">{APK_META.targetPackageId}</span>.</li>
-                    <li>Thiết kế lại trang Thông tin nhà phát triển theo phong cách Apple iOS hỗ trợ Dark Mode tự động.</li>
-                  </ul>
-                </div>
-                <div>
-                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                    Phiên bản 1.2 (Build 3)
-                  </h4>
-                  <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                    <li>Tối ưu dashboard phân tích doanh thu và sao lưu/khôi phục JSON.</li>
-                    <li>Hỗ trợ in nhiệt K57/K80 qua RawBT, Bluetooth và xuất ảnh PNG.</li>
-                  </ul>
-                </div>
-              </>
-            )}
+              <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
+                <li>Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS 28 / Liquid Glass hỗ trợ Light &amp; Dark Mode.</li>
+                <li>Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.</li>
+                <li>Đồng bộ thư mục lưu trữ mới <span className="font-mono">E-SMART_POS</span> nhưng vẫn đọc và bảo toàn dữ liệu cũ trong <span className="font-mono">XanhSM_POS</span>.</li>
+                <li>Giữ nguyên màu gốc logo V XANH SM khi xem trước, tối ưu đơn sắc 1-bit khi in nhiệt K57/K80 và đồng bộ nhận diện khi chia sẻ hóa đơn.</li>
+              </ul>
+            </div>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 2.1.0 (Build 5)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
+                <li>Tối ưu ngôn ngữ tiếng Việt ngắn gọn, dễ đọc theo phong cách Apple iOS.</li>
+                <li>Đồng bộ icon Lucide, chấm trạng thái kết nối trực tiếp kèm chú thích khi chạm.</li>
+                <li>Cải thiện hiển thị responsive, tránh tràn chữ trên điện thoại màn hình nhỏ.</li>
+                <li>Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 hợp lệ.</li>
+              </ul>
+            </div>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 2.0.0 (Build 4)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
+                <li>Chuẩn hóa nhận diện thương hiệu E-SMART POS và mã gói <span className="font-mono">{APK_META.targetPackageId}</span>.</li>
+                <li>Thiết kế lại trang Thông tin nhà phát triển theo phong cách Apple iOS hỗ trợ Dark Mode tự động.</li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 1.2 (Build 3)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
+                <li>Tối ưu dashboard phân tích doanh thu và sao lưu/khôi phục JSON.</li>
+                <li>Hỗ trợ in nhiệt K57/K80 qua RawBT, Bluetooth và xuất ảnh PNG.</li>
+              </ul>
+            </div>
           </div>
         );
-      }
 
       case 'terms':
         return (
@@ -954,195 +820,6 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 </div>
                 <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
               </button>
-            </section>
-
-            {/* 1.5 Apple Settings-Style Software Update Settings */}
-            <section className="space-y-2.5" aria-label="Cập nhật ứng dụng">
-              <div className="px-2 flex items-center justify-between gap-2">
-                <h3 className="text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
-                  Cập nhật phiên bản
-                </h3>
-                {updateSettings.lastCheckedAt && (
-                  <span className="text-[11px] text-[#8E8E93] dark:text-[#8E8E93] tabular-nums truncate">
-                    Kiểm tra:{' '}
-                    {new Date(updateSettings.lastCheckedAt).toLocaleTimeString('vi-VN', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}{' '}
-                    · {formatReleaseDateVi(updateSettings.lastCheckedAt)}
-                  </span>
-                )}
-              </div>
-
-              <div className="rounded-[22px] bg-white dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/[0.08] overflow-hidden divide-y divide-black/[0.06] dark:divide-white/[0.08]">
-                {/* Manual Update Check Row */}
-                <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <IconTile
-                      tone={updateCheckResult?.hasUpdate ? 'amber' : 'blue'}
-                      size="md"
-                    >
-                      {isCheckingUpdate ? (
-                        <IconLoading className="w-[17px] h-[17px] animate-spin" />
-                      ) : (
-                        <IconUpdate className="w-[17px] h-[17px]" />
-                      )}
-                    </IconTile>
-                    <div className="min-w-0">
-                      <div className="text-[15px] font-medium text-[#1C1C1E] dark:text-white leading-snug truncate">
-                        {updateCheckResult?.hasUpdate && updateCheckResult.latest
-                          ? `Có bản mới ${updateCheckResult.latest.versionName}`
-                          : 'Kiểm tra cập nhật'}
-                      </div>
-                      <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93] leading-snug tabular-nums truncate">
-                        Hiện tại: {versionName} (Build {buildNumber})
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {updateCheckResult?.hasUpdate && updateCheckResult.latest && (
-                      <button
-                        type="button"
-                        onClick={onOpenUpdateModal}
-                        className="min-h-[38px] px-3 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                      >
-                        Cập nhật
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={onCheckUpdateManual}
-                      disabled={isCheckingUpdate}
-                      className="min-h-[38px] px-3 rounded-xl bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.08] dark:hover:bg-white/[0.16] disabled:opacity-60 text-[#1C1C1E] dark:text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                    >
-                      <IconRefresh
-                        className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`}
-                      />
-                      <span>{isCheckingUpdate ? 'Đang kiểm...' : 'Kiểm tra'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Inline check feedback (when available) */}
-                {updateCheckFeedback && (
-                  <div
-                    className={`px-4 py-2.5 text-[12px] leading-relaxed ${
-                      updateCheckFeedback.type === 'error'
-                        ? 'bg-[#FF3B30]/8 dark:bg-[#FF453A]/12 text-[#D70015] dark:text-[#FF857D]'
-                        : updateCheckFeedback.type === 'update'
-                        ? 'bg-[#008080]/8 dark:bg-[#14B8A6]/12 text-[#007070] dark:text-[#5EEAD4]'
-                        : 'bg-[#34C759]/8 dark:bg-[#30D158]/10 text-[#1E8E3E] dark:text-[#6EE792]'
-                    }`}
-                  >
-                    {updateCheckFeedback.message}
-                  </div>
-                )}
-
-                {/* Toggle: Auto check for updates */}
-                <div className="px-4 py-3 flex items-center justify-between gap-3 min-h-[58px]">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <IconTile tone="emerald" size="md">
-                      <IconRefresh className="w-[17px] h-[17px]" />
-                    </IconTile>
-                    <div className="min-w-0">
-                      <div className="text-[15px] font-medium text-[#1C1C1E] dark:text-white leading-snug">
-                        Tự động kiểm tra phiên bản
-                      </div>
-                      <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93] leading-snug">
-                        Kiểm tra định kỳ khi mở app · Tiết kiệm pin &amp; mạng
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={updateSettings.autoCheckEnabled}
-                    aria-label="Bật hoặc tắt tự động kiểm tra phiên bản"
-                    onClick={() =>
-                      onUpdateUpdateSettings({
-                        ...updateSettings,
-                        autoCheckEnabled: !updateSettings.autoCheckEnabled,
-                      })
-                    }
-                    className={`relative inline-flex h-[30px] w-[50px] shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080] ${
-                      updateSettings.autoCheckEnabled
-                        ? 'bg-[#34C759] dark:bg-[#30D158]'
-                        : 'bg-[#E5E5EA] dark:bg-[#3A3A3C]'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-[26px] w-[26px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                        updateSettings.autoCheckEnabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* Toggle: Update notifications */}
-                <div className="px-4 py-3 flex items-center justify-between gap-3 min-h-[58px]">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <IconTile tone="indigo" size="md">
-                      <IconBell className="w-[17px] h-[17px]" />
-                    </IconTile>
-                    <div className="min-w-0">
-                      <div className="text-[15px] font-medium text-[#1C1C1E] dark:text-white leading-snug">
-                        Thông báo cập nhật
-                      </div>
-                      <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93] leading-snug">
-                        Hiển thị hộp thoại khi có bản phát hành mới
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={updateSettings.notificationsEnabled}
-                    aria-label="Bật hoặc tắt thông báo cập nhật"
-                    onClick={() =>
-                      onUpdateUpdateSettings({
-                        ...updateSettings,
-                        notificationsEnabled: !updateSettings.notificationsEnabled,
-                      })
-                    }
-                    className={`relative inline-flex h-[30px] w-[50px] shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080] ${
-                      updateSettings.notificationsEnabled
-                        ? 'bg-[#34C759] dark:bg-[#30D158]'
-                        : 'bg-[#E5E5EA] dark:bg-[#3A3A3C]'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-[26px] w-[26px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                        updateSettings.notificationsEnabled
-                          ? 'translate-x-5'
-                          : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* Shortcut to Changelog / Update History */}
-                <button
-                  type="button"
-                  onClick={() => setActiveSheet('changelog')}
-                  className="w-full min-h-[58px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-black/[0.025] dark:hover:bg-white/[0.04] active:bg-black/[0.05] dark:active:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#008080]"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <IconTile tone="brand" size="md">
-                      <IconHistory className="w-[17px] h-[17px]" />
-                    </IconTile>
-                    <div className="min-w-0">
-                      <div className="text-[15px] font-medium text-[#1C1C1E] dark:text-white leading-snug truncate">
-                        Lịch sử cập nhật
-                      </div>
-                      <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93] leading-snug truncate">
-                        Xem chi tiết thay đổi của từng phiên bản phát hành
-                      </div>
-                    </div>
-                  </div>
-                  <IconChevronRight className="w-4 h-4 text-[#C7C7CC] dark:text-[#48484A]" />
-                </button>
-              </div>
             </section>
 
             {/* 2. Thông tin nhà phát triển (Individual iOS Info Cards) */}

@@ -14,13 +14,11 @@ import {
 } from './AppIcons';
 import {
   DriverProfile,
-  RawXanhSMPayload,
   ReceiptData,
   SAMPLE_XANH_SM_JSON,
   formatVietnamDateTime,
   parseXanhSMJson,
 } from '../types/receipt';
-import { resolveApiUrl, safeFetchJson } from '../utils/safeApiClient';
 
 export type InputMode = 'qr' | 'json' | 'manual';
 
@@ -180,23 +178,26 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
     setStatusNotice(null);
 
     try {
-      const { data } = await safeFetchJson<{ receipt?: RawXanhSMPayload }>(
-        resolveApiUrl('/api/extract-receipt'),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: lastUploadedImage.base64,
-            mimeType: lastUploadedImage.mimeType,
-          }),
-          timeoutMs: 30_000,
-        }
-      );
-
-      const r = data?.receipt;
-      if (!r || typeof r !== 'object') {
-        throw new Error('Máy chủ không trả về dữ liệu biên lai hợp lệ.');
+      const isCapacitorLocal =
+        window.location.protocol === 'capacitor:' ||
+        (window.location.hostname === 'localhost' && !window.location.port);
+      const apiEndpoint = isCapacitorLocal
+        ? 'https://ais-pre-jq4rscus4vrhex4cviqrec-201556448274.asia-southeast1.run.app/api/extract-receipt'
+        : '/api/extract-receipt';
+      const res = await fetch(apiEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: lastUploadedImage.base64,
+          mimeType: lastUploadedImage.mimeType,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || 'Không thể trích xuất dữ liệu ảnh.');
       }
+
+      const r = payload.receipt;
       const nextReceipt: ReceiptData = {
         id: `rcp_${Date.now()}`,
         driver_name: r.driver_name || profile.driverName || '---',

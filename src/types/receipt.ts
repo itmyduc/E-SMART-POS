@@ -1,5 +1,3 @@
-import { isHtmlText } from '../utils/safeApiClient';
-
 export type PaperWidth = '58mm' | '80mm';
 
 export type ReceiptSource = 'qr-image' | 'qr-camera' | 'json' | 'ai-scan' | 'manual' | 'sample';
@@ -74,7 +72,7 @@ interface RawPathItem {
   address?: string;
 }
 
-export interface RawXanhSMPayload {
+interface RawXanhSMPayload {
   driver_name?: string;
   vehicle_license_plate?: string;
   order_id?: string;
@@ -105,12 +103,6 @@ export function parseXanhSMJson(
   const trimmed = rawText.trim();
   if (!trimmed) {
     throw new Error('Nội dung JSON đang trống.');
-  }
-
-  if (isHtmlText(trimmed)) {
-    throw new Error(
-      'Nội dung là trang HTML (<!doctype html>) thay vì dữ liệu JSON cuốc xe.'
-    );
   }
 
   let data: RawXanhSMPayload;

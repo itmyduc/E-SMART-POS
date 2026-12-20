@@ -18,67 +18,13 @@ app.use(express.json({ limit: '16mb' }));
 
 app.use('/api', (req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.header(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Accept, Authorization, X-Requested-With'
-  );
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
   }
   next();
 });
-
-function sendApiSuccess<T>(
-  res: express.Response,
-  data: T,
-  message = 'Thao tác thành công',
-  status = 200
-) {
-  return res.status(status).json({
-    success: true,
-    message,
-    data,
-  });
-}
-
-function sendApiError(
-  res: express.Response,
-  status: number,
-  message: string,
-  errorDetail?: string
-) {
-  return res.status(status).json({
-    success: false,
-    message,
-    error: errorDetail || message,
-    data: null,
-  });
-}
-
-async function fetchExternalJsonSafe<T>(
-  url: string,
-  init: RequestInit = {}
-): Promise<T | null> {
-  const resp = await fetch(url, init);
-  if (!resp.ok) return null;
-  const ct = (resp.headers.get('content-type') || '').toLowerCase();
-  const text = await resp.text();
-  const trimmed = text.trimStart().toLowerCase();
-  if (
-    ct.includes('text/html') ||
-    trimmed.startsWith('<!doctype') ||
-    trimmed.startsWith('<html')
-  ) {
-    return null;
-  }
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return null;
-  }
-}
 
 interface PendingBackupDownload {
   fileName: string;
@@ -105,7 +51,7 @@ app.post('/api/backup-download', (req, res) => {
   };
 
   if (typeof content !== 'string' || content.length === 0) {
-    return sendApiError(res, 400, 'Thiếu nội dung tệp sao lưu JSON.');
+    return res.status(400).json({ error: 'Thiếu nội dung tệp sao lưu JSON.' });
   }
 
   const rawName =
@@ -126,14 +72,10 @@ app.post('/api/backup-download', (req, res) => {
     expiresAt: Date.now() + 2 * 60 * 1000,
   });
 
-  return sendApiSuccess(
-    res,
-    {
-      downloadUrl: `/api/backup-download/${token}`,
-      fileName: safeName,
-    },
-    'Tạo liên kết tải bản sao lưu thành công.'
-  );
+  return res.json({
+    downloadUrl: `/api/backup-download/${token}`,
+    fileName: safeName,
+  });
 });
 
 app.get('/api/backup-download/:token', (req, res) => {
@@ -141,11 +83,9 @@ app.get('/api/backup-download/:token', (req, res) => {
   const token = String(req.params.token || '');
   const entry = pendingBackupDownloads.get(token);
   if (!entry) {
-    return sendApiError(
-      res,
-      404,
-      'Liên kết tải tệp sao lưu đã hết hạn hoặc không tồn tại.'
-    );
+    return res
+      .status(404)
+      .send('Liên kết tải tệp sao lưu đã hết hạn hoặc không tồn tại.');
   }
   pendingBackupDownloads.delete(token);
 
@@ -166,10 +106,10 @@ function findBundledApkPath(): string | null {
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
-app.get('/downloads/xanh-sm-pos-k57.apk', (_req, res) => {
+app.get('/downloads/xanh-sm-pos-k57.apk', (_req, res, next) => {
   const apkPath = findBundledApkPath();
   if (!apkPath) {
-    return sendApiError(res, 404, 'Không tìm thấy tệp APK cài đặt.');
+    return next();
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   res.setHeader(
@@ -187,10 +127,10 @@ function findReleaseApkPath(): string | null {
   return candidates.find((p) => fs.existsSync(p)) || findBundledApkPath();
 }
 
-app.get('/downloads/e-smart-pos-release.apk', (_req, res) => {
+app.get('/downloads/e-smart-pos-release.apk', (_req, res, next) => {
   const apkPath = findReleaseApkPath();
   if (!apkPath) {
-    return sendApiError(res, 404, 'Không tìm thấy tệp APK phát hành chính thức.');
+    return next();
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   res.setHeader(
@@ -208,137 +148,15 @@ const ai = process.env.GEMINI_API_KEY
   : null;
 
 app.get('/api/health', (_req, res) => {
-  return sendApiSuccess(res, { ok: true }, 'Máy chủ hoạt động bình thường.');
-});
-
-function findReleaseManifestPath(): string | null {
-  const candidates = [
-    path.resolve(__dirname, 'public/downloads/system-release.json'),
-    path.resolve(__dirname, 'public/downloads/release-manifest.json'),
-    path.resolve(__dirname, 'dist/downloads/system-release.json'),
-    path.resolve(__dirname, 'dist/downloads/release-manifest.json'),
-  ];
-  return candidates.find((p) => fs.existsSync(p)) || null;
-}
-
-interface SystemReleaseResponse {
-  appName: string;
-  packageId: string;
-  versionName: string;
-  versionCode: number;
-  releaseNotes: string[];
-  downloadUrl: string;
-  releaseDate: string;
-  mandatory: boolean;
-  apkFileName: string;
-  apkSizeBytes: number;
-  apkSha256: string;
-  signingCertSha256: string;
-  signerDn: string;
-  sourceLabel: string;
-  history?: Array<Record<string, unknown>>;
-  apkUrl: string;
-  whatsNew: string[];
-  updateType: 'normal' | 'important' | 'mandatory';
-}
-
-function readSystemReleaseManifest(): SystemReleaseResponse | null {
-  const manifestPath = findReleaseManifestPath();
-  if (!manifestPath) return null;
-  try {
-    const raw = fs.readFileSync(manifestPath, 'utf-8');
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const apkPath = findReleaseApkPath();
-
-    let apkSize = typeof parsed.apkSizeBytes === 'number' ? parsed.apkSizeBytes : 0;
-    let apkSha256 = typeof parsed.apkSha256 === 'string' ? parsed.apkSha256 : '';
-
-    if (apkPath && fs.existsSync(apkPath)) {
-      const stat = fs.statSync(apkPath);
-      apkSize = stat.size;
-      if (!apkSha256) {
-        const hash = crypto.createHash('sha256');
-        hash.update(fs.readFileSync(apkPath));
-        apkSha256 = hash.digest('hex');
-      }
-    }
-
-    const rawNotes = parsed.releaseNotes || parsed.whatsNew;
-    const releaseNotes: string[] = Array.isArray(rawNotes)
-      ? rawNotes.map((n) => String(n || '').trim()).filter(Boolean)
-      : typeof rawNotes === 'string' && rawNotes.trim()
-      ? rawNotes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-      : [];
-
-    const isMandatory =
-      parsed.mandatory === true ||
-      parsed.updateType === 'mandatory' ||
-      parsed.isMandatory === true;
-
-    const downloadUrl = String(
-      parsed.downloadUrl || parsed.apkUrl || '/downloads/e-smart-pos-release.apk'
-    ).trim();
-
-    return {
-      appName: String(parsed.appName || 'E-SMART POS'),
-      packageId: String(parsed.packageId || 'com.esmartpos.app'),
-      versionName: String(parsed.versionName || '2.4.1').trim(),
-      versionCode: Number(parsed.versionCode) || 9,
-      releaseNotes,
-      downloadUrl,
-      releaseDate: String(parsed.releaseDate || new Date().toISOString().slice(0, 10)),
-      mandatory: isMandatory,
-      apkFileName: String(parsed.apkFileName || 'e-smart-pos-release.apk'),
-      apkSizeBytes: apkSize,
-      apkSha256: apkSha256.toLowerCase(),
-      signingCertSha256: String(
-        parsed.signingCertSha256 ||
-          '656824ef447cd779c278441410ceadc68e3e51314d61d31ef98fdbcebe5221b4'
-      ).toLowerCase(),
-      signerDn: String(
-        parsed.signerDn ||
-          'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN'
-      ),
-      sourceLabel: 'Giao thức System Release chính thức E-SMART POS',
-      history: Array.isArray(parsed.history)
-        ? (parsed.history as Array<Record<string, unknown>>)
-        : [],
-      apkUrl: downloadUrl,
-      whatsNew: releaseNotes,
-      updateType: isMandatory ? 'mandatory' : 'normal',
-    };
-  } catch {
-    return null;
-  }
-}
-
-// System Release Protocol: Official Single Source of Truth for App Version Checks
-app.get(['/api/system-release', '/api/app-update/latest'], (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const release = readSystemReleaseManifest();
-  if (!release) {
-    return sendApiError(
-      res,
-      404,
-      'Không tìm thấy thông tin System Release chính thức trên máy chủ.'
-    );
-  }
-
-  return sendApiSuccess(
-    res,
-    release,
-    'Lấy thông tin System Release thành công.'
-  );
+  res.json({ ok: true });
 });
 
 app.post('/api/extract-receipt', async (req, res) => {
   try {
     if (!ai) {
-      return sendApiError(
-        res,
-        503,
-        'Chưa cấu hình GEMINI_API_KEY trên máy chủ để nhận diện ảnh bằng AI.'
-      );
+      return res.status(503).json({
+        error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ để nhận diện ảnh bằng AI.',
+      });
     }
 
     const { imageBase64, mimeType } = req.body as {
@@ -347,7 +165,7 @@ app.post('/api/extract-receipt', async (req, res) => {
     };
 
     if (!imageBase64 || typeof imageBase64 !== 'string') {
-      return sendApiError(res, 400, 'Thiếu dữ liệu hình ảnh.');
+      return res.status(400).json({ error: 'Thiếu dữ liệu hình ảnh.' });
     }
 
     const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
@@ -412,80 +230,16 @@ app.post('/api/extract-receipt', async (req, res) => {
 
     const rawText = interaction.output_text?.trim();
     if (!rawText) {
-      return sendApiError(res, 502, 'AI không trả về dữ liệu biên lai.');
+      return res.status(502).json({ error: 'AI không trả về dữ liệu biên lai.' });
     }
 
-    const cleanedJsonText = rawText
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/```$/i, '')
-      .trim();
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(cleanedJsonText);
-    } catch {
-      return sendApiError(
-        res,
-        502,
-        'Dữ liệu AI trả về không đúng định dạng JSON hợp lệ.'
-      );
-    }
-
-    return sendApiSuccess(
-      res,
-      { receipt: parsed },
-      'Trích xuất thông tin biên lai thành công.'
-    );
+    const parsed = JSON.parse(rawText);
+    return res.json({ receipt: parsed });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Lỗi trích xuất ảnh';
-    return sendApiError(res, 500, `Không thể phân tích ảnh: ${message}`);
+    return res.status(500).json({ error: `Không thể phân tích ảnh: ${message}` });
   }
 });
-
-// Ensure unknown /api and /api/* routes NEVER fall through to Vite / index.html HTML responses
-app.all(['/api', '/api/*'], (req, res) => {
-  return sendApiError(
-    res,
-    404,
-    `Đường dẫn API không tồn tại: ${req.path}`,
-    'API endpoint not found'
-  );
-});
-
-// Ensure JSON body-parse errors or unexpected /api errors return JSON instead of Express HTML
-app.use(
-  '/api',
-  (
-    err: Error & { status?: number; statusCode?: number; type?: string },
-    _req: express.Request,
-    res: express.Response,
-    _next: express.NextFunction
-  ) => {
-    const status = err.status || err.statusCode || 500;
-    if (err.type === 'entity.parse.failed') {
-      return sendApiError(
-        res,
-        400,
-        'Dữ liệu gửi lên không phải JSON hợp lệ.',
-        err.message
-      );
-    }
-    if (err.type === 'entity.too.large') {
-      return sendApiError(
-        res,
-        413,
-        'Dữ liệu tải lên vượt quá giới hạn cho phép (16MB).',
-        err.message
-      );
-    }
-    return sendApiError(
-      res,
-      status,
-      err.message || 'Lỗi máy chủ nội bộ.',
-      err.message
-    );
-  }
-);
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
@@ -504,13 +258,7 @@ async function startServer() {
     const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
-      app.get('*', (req, res) => {
-        if (req.path.startsWith('/api/') || req.path === '/api') {
-          return sendApiError(res, 404, 'Đường dẫn API không tồn tại.');
-        }
-        if (req.path.startsWith('/downloads/')) {
-          return sendApiError(res, 404, 'Tệp tải xuống không tồn tại.');
-        }
+      app.get('*', (_req, res) => {
         res.sendFile(path.join(distPath, 'index.html'));
       });
     }
