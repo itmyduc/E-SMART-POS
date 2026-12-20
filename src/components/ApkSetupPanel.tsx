@@ -27,14 +27,14 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.2.0 (build 6)',
+  version: '2.3.0 (build 7)',
   sizeLabel: '4.7 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    '771d262a3cf5dd4fc10e2f31b022fb6551ec1c7cc360a794458bdd923c435a25',
+    'f2d09fec4717f4fca7331afeaee0ee948c1767c1fa28a559167f77df6572fbb9',
   fileSha256:
-    '41a687a0df05f5acff6e3d2355f9d3cbd37fa548100c7a3b0153837774178329',
+    'ad792eaba13b68063fd9a42db0a05623e2d3d146d71d6499be7c9a52b939db66',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -46,8 +46,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(true);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.2.0');
-  const [pkgVersionCode, setPkgVersionCode] = useState('6');
+  const [pkgVersionName, setPkgVersionName] = useState('2.3.0');
+  const [pkgVersionCode, setPkgVersionCode] = useState('7');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const bridge = getAndroidBridge();
@@ -100,10 +100,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.2.0';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.3.0';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '6';
+    : '7';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
   const outputFilePrefix =

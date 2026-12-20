@@ -31,6 +31,15 @@ import { PaymentQrProfile } from '../utils/vietqr';
 import { APK_META, ApkSetupPanel } from './ApkSetupPanel';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { BrandMark } from './BrandLogo';
+import {
+  TOS_EFFECTIVE_DATE,
+  TOS_RELEASE_EDITION,
+  TOS_VERSION,
+  TermsOfServiceView,
+  TosAcceptanceRecord,
+  loadTosAcceptance,
+  saveTosAcceptance,
+} from './TermsOfServiceView';
 
 export type AboutSection = 'overview' | 'backup' | 'apk';
 
@@ -186,6 +195,20 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
   const [ratingStars, setRatingStars] = useState<number>(5);
   const [ratingNote, setRatingNote] = useState('');
   const [bugSummary, setBugSummary] = useState('');
+  const [tosAcceptance, setTosAcceptance] = useState<TosAcceptanceRecord | null>(
+    () => loadTosAcceptance()
+  );
+  const [tosJustConfirmed, setTosJustConfirmed] = useState(false);
+
+  const handleConfirmTos = () => {
+    const saved = saveTosAcceptance();
+    setTosAcceptance(saved);
+    setTosJustConfirmed(true);
+    window.setTimeout(() => {
+      setActiveSheet(null);
+      setTosJustConfirmed(false);
+    }, 450);
+  };
 
   const { versionName, buildNumber } = useMemo(
     () => parseDynamicVersionInfo(APK_META.version),
@@ -251,10 +274,13 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
     },
     {
       id: 'terms',
-      title: 'Điều khoản sử dụng',
-      subtitle: 'Quy định vận hành và trách nhiệm dữ liệu',
+      title: 'Điều khoản dịch vụ',
+      subtitle:
+        tosAcceptance?.accepted && tosAcceptance.version === TOS_VERSION
+          ? `Đã đồng ý · Phiên bản ${TOS_VERSION} · ${TOS_RELEASE_EDITION}`
+          : `Phiên bản ${TOS_VERSION} · Hiệu lực ${TOS_EFFECTIVE_DATE} · Miễn phí`,
       icon: IconFileText,
-      tone: 'indigo',
+      tone: 'blue',
     },
     {
       id: 'privacy',
@@ -342,6 +368,16 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">Hiện tại</span>
               </div>
               <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
+                <li>Ra mắt trang Điều khoản dịch vụ (FREE – NON-PROFIT) theo phong cách Apple Design / iOS Settings hỗ trợ Light &amp; Dark Mode.</li>
+                <li>Bổ sung thông tin phiên bản điều khoản, ngày hiệu lực và nút Xác nhận và Đồng ý tối ưu thao tác trên Android.</li>
+                <li>Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 bản cập nhật mới.</li>
+              </ul>
+            </div>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 2.2.0 (Build 6)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
                 <li>Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS 28 / Liquid Glass hỗ trợ Light &amp; Dark Mode.</li>
                 <li>Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.</li>
                 <li>Đồng bộ thư mục lưu trữ mới <span className="font-mono">E-SMART_POS</span> nhưng vẫn đọc và bảo toàn dữ liệu cũ trong <span className="font-mono">XanhSM_POS</span>.</li>
@@ -382,17 +418,12 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
       case 'terms':
         return (
-          <div className="space-y-3 text-sm text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
-            <p>
-              <strong>E-SMART POS</strong> cung cấp công cụ hỗ trợ quản lý chuyến đi, tổng hợp thống kê doanh thu, tạo và in biên lai nhiệt trên thiết bị của bạn.
-            </p>
-            <p>
-              Người dùng chịu trách nhiệm về tính chính xác của thông tin chuyến đi, hóa đơn và dữ liệu được nhập hoặc xuất từ ứng dụng.
-            </p>
-            <p>
-              Nên thực hiện sao lưu định kỳ tệp dữ liệu JSON trong mục <strong>Sao lưu</strong> trước khi đổi thiết bị hoặc gỡ cài đặt ứng dụng.
-            </p>
-          </div>
+          <TermsOfServiceView
+            developerName={DEVELOPER_INFO.developer}
+            acceptance={tosAcceptance}
+            justConfirmed={tosJustConfirmed}
+            onConfirmAccept={handleConfirmTos}
+          />
         );
 
       case 'privacy':
@@ -973,12 +1004,19 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
             </section>
 
             {/* 4. Copyright Footer */}
-            <footer className="pt-2 pb-1 text-center space-y-0.5 text-[12px] text-[#8E8E93] dark:text-[#8E8E93]">
+            <footer className="pt-2 pb-1 text-center space-y-1 text-[12px] text-[#8E8E93] dark:text-[#8E8E93]">
               <p className="font-medium text-[#6E6E73] dark:text-[#AEAEB2]">
-                © 2026 E-SMART POS
+                © 2026 E-SMART POS · {TOS_RELEASE_EDITION}
               </p>
-              <p>Designed with care.</p>
-              <p>All rights reserved.</p>
+              <p>
+                <button
+                  type="button"
+                  onClick={() => setActiveSheet('terms')}
+                  className="text-[#0A4D9E] dark:text-[#38BDF8] font-medium hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A4D9E] rounded"
+                >
+                  Điều khoản dịch vụ (Phiên bản {TOS_VERSION})
+                </button>
+              </p>
             </footer>
           </div>
 
@@ -989,13 +1027,19 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               aria-modal="true"
               aria-labelledby="developer-sheet-title"
               onClick={() => setActiveSheet(null)}
-              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-[2px] p-0 sm:p-4"
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full sm:max-w-lg max-h-[85dvh] flex flex-col rounded-t-[26px] sm:rounded-[26px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.1] shadow-2xl overflow-hidden animate-chart-reveal"
+                className={`w-full ${
+                  activeSheet === 'terms' ? 'sm:max-w-2xl max-h-[90dvh]' : 'sm:max-w-lg max-h-[85dvh]'
+                } flex flex-col rounded-t-[26px] sm:rounded-[26px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.1] shadow-2xl overflow-hidden animate-chart-reveal`}
               >
-                <div className="px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
+                <div
+                  aria-hidden="true"
+                  className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20 mx-auto mt-2.5 sm:hidden shrink-0"
+                />
+                <div className="px-5 py-3.5 sm:py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <IconTile tone={activeSheetMeta.tone} size="md">
                       <activeSheetMeta.icon className="w-[17px] h-[17px]" />
@@ -1011,14 +1055,18 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     type="button"
                     onClick={() => setActiveSheet(null)}
                     aria-label="Đóng cửa sổ"
-                    className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center hover:bg-black/[0.1] dark:hover:bg-white/[0.16] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
+                    className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center hover:bg-black/[0.1] dark:hover:bg-white/[0.16] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A4D9E]"
                   >
                     <IconClose className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="p-5 overflow-y-auto pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-                  {renderSheetContent(activeSheet)}
-                </div>
+                {activeSheet === 'terms' ? (
+                  renderSheetContent('terms')
+                ) : (
+                  <div className="p-5 overflow-y-auto pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+                    {renderSheetContent(activeSheet)}
+                  </div>
+                )}
               </div>
             </div>
           )}
