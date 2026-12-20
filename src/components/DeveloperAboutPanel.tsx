@@ -459,6 +459,16 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     </span>
                   </div>
                   <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
+                    <li>Sửa triệt để lỗi JSON Parsing (&quot;Unexpected token &apos;&lt;&apos;&quot;) trên cả Web và Android APK thông qua bộ đọc fetch an toàn kiểm tra HTTP status, Content-Type và phát hiện HTML trước khi giải mã JSON.</li>
+                    <li>Chuẩn hóa toàn bộ API máy chủ (/api/*) trả về cấu trúc JSON thống nhất kèm bộ xử lý 404/400/500 dạng JSON, ngăn trả về trang HTML mặc định.</li>
+                    <li>Đóng gói lại APK bản 2.4.1 (Build 9) ký cố định không xung đột với các phiên bản cũ.</li>
+                  </ul>
+                </div>
+                <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+                  <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                    Phiên bản 2.4.0 (Build 8)
+                  </h4>
+                  <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
                     <li>Tích hợp tính năng tự động kiểm tra và thông báo cập nhật phiên bản mới theo phong cách Apple Design (Light &amp; Dark Mode).</li>
                     <li>Hỗ trợ phân loại cập nhật (Thông thường, Quan trọng, Bắt buộc), hiển thị tiến trình tải %, xác minh SHA-256 và chữ ký số APK trước khi cài.</li>
                     <li>Bổ sung mục Cài đặt cập nhật (bật/tắt tự động kiểm tra, thông báo, kiểm tra thủ công, lịch sử cập nhật) và chuẩn hóa khóa ký APK cố định.</li>

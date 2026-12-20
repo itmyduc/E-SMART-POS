@@ -6,8 +6,8 @@ set -euo pipefail
 
 APP_NAME="${APP_NAME:-E-SMART POS}"
 APP_ID="${APP_ID:-com.esmartpos.app}"
-VERSION_NAME="${VERSION_NAME:-2.4.0}"
-VERSION_CODE="${VERSION_CODE:-8}"
+VERSION_NAME="${VERSION_NAME:-2.4.1}"
+VERSION_CODE="${VERSION_CODE:-9}"
 KEYSTORE_PATH="${KEYSTORE_PATH:-./esmart-pos-release.jks}"
 KEY_ALIAS="${KEY_ALIAS:-esmartpos}"
 ENABLE_V2="${ENABLE_V2:-true}"

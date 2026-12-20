@@ -27,14 +27,14 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.4.0 (build 8)',
-  sizeLabel: '4.73 MB',
+  version: '2.4.1 (build 9)',
+  sizeLabel: '4.57 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
     '656824ef447cd779c278441410ceadc68e3e51314d61d31ef98fdbcebe5221b4',
   fileSha256:
-    '449073ff969069e8f4e47e8ca596eeba429f9b70615df5ca1d810a6e602e1e2e',
+    '061ed2d0ae22e150b931b4dd91c128b123ee0f31560570708335d5357c7c5f34',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -46,8 +46,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(true);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.4.0');
-  const [pkgVersionCode, setPkgVersionCode] = useState('8');
+  const [pkgVersionName, setPkgVersionName] = useState('2.4.1');
+  const [pkgVersionCode, setPkgVersionCode] = useState('9');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const bridge = getAndroidBridge();

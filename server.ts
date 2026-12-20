@@ -18,13 +18,67 @@ app.use(express.json({ limit: '16mb' }));
 
 app.use('/api', (req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.header(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Accept, Authorization, X-Requested-With'
+  );
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
   }
   next();
 });
+
+function sendApiSuccess<T>(
+  res: express.Response,
+  data: T,
+  message = 'Thao tác thành công',
+  status = 200
+) {
+  return res.status(status).json({
+    success: true,
+    message,
+    data,
+  });
+}
+
+function sendApiError(
+  res: express.Response,
+  status: number,
+  message: string,
+  errorDetail?: string
+) {
+  return res.status(status).json({
+    success: false,
+    message,
+    error: errorDetail || message,
+    data: null,
+  });
+}
+
+async function fetchExternalJsonSafe<T>(
+  url: string,
+  init: RequestInit = {}
+): Promise<T | null> {
+  const resp = await fetch(url, init);
+  if (!resp.ok) return null;
+  const ct = (resp.headers.get('content-type') || '').toLowerCase();
+  const text = await resp.text();
+  const trimmed = text.trimStart().toLowerCase();
+  if (
+    ct.includes('text/html') ||
+    trimmed.startsWith('<!doctype') ||
+    trimmed.startsWith('<html')
+  ) {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
 
 interface PendingBackupDownload {
   fileName: string;
@@ -51,7 +105,7 @@ app.post('/api/backup-download', (req, res) => {
   };
 
   if (typeof content !== 'string' || content.length === 0) {
-    return res.status(400).json({ error: 'Thiếu nội dung tệp sao lưu JSON.' });
+    return sendApiError(res, 400, 'Thiếu nội dung tệp sao lưu JSON.');
   }
 
   const rawName =
@@ -72,10 +126,14 @@ app.post('/api/backup-download', (req, res) => {
     expiresAt: Date.now() + 2 * 60 * 1000,
   });
 
-  return res.json({
-    downloadUrl: `/api/backup-download/${token}`,
-    fileName: safeName,
-  });
+  return sendApiSuccess(
+    res,
+    {
+      downloadUrl: `/api/backup-download/${token}`,
+      fileName: safeName,
+    },
+    'Tạo liên kết tải bản sao lưu thành công.'
+  );
 });
 
 app.get('/api/backup-download/:token', (req, res) => {
@@ -83,9 +141,11 @@ app.get('/api/backup-download/:token', (req, res) => {
   const token = String(req.params.token || '');
   const entry = pendingBackupDownloads.get(token);
   if (!entry) {
-    return res
-      .status(404)
-      .send('Liên kết tải tệp sao lưu đã hết hạn hoặc không tồn tại.');
+    return sendApiError(
+      res,
+      404,
+      'Liên kết tải tệp sao lưu đã hết hạn hoặc không tồn tại.'
+    );
   }
   pendingBackupDownloads.delete(token);
 
@@ -106,10 +166,10 @@ function findBundledApkPath(): string | null {
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
-app.get('/downloads/xanh-sm-pos-k57.apk', (_req, res, next) => {
+app.get('/downloads/xanh-sm-pos-k57.apk', (_req, res) => {
   const apkPath = findBundledApkPath();
   if (!apkPath) {
-    return next();
+    return sendApiError(res, 404, 'Không tìm thấy tệp APK cài đặt.');
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   res.setHeader(
@@ -127,10 +187,10 @@ function findReleaseApkPath(): string | null {
   return candidates.find((p) => fs.existsSync(p)) || findBundledApkPath();
 }
 
-app.get('/downloads/e-smart-pos-release.apk', (_req, res, next) => {
+app.get('/downloads/e-smart-pos-release.apk', (_req, res) => {
   const apkPath = findReleaseApkPath();
   if (!apkPath) {
-    return next();
+    return sendApiError(res, 404, 'Không tìm thấy tệp APK phát hành chính thức.');
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   res.setHeader(
@@ -148,7 +208,7 @@ const ai = process.env.GEMINI_API_KEY
   : null;
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true });
+  return sendApiSuccess(res, { ok: true }, 'Máy chủ hoạt động bình thường.');
 });
 
 interface CachedGithubRelease {
@@ -170,19 +230,23 @@ function findReleaseManifestPath(): string | null {
 function readLocalOfficialManifest(): Record<string, unknown> | null {
   const manifestPath = findReleaseManifestPath();
   if (!manifestPath) return null;
-  const raw = fs.readFileSync(manifestPath, 'utf-8');
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  const apkPath = findReleaseApkPath();
-  if (apkPath && fs.existsSync(apkPath)) {
-    const stat = fs.statSync(apkPath);
-    parsed.apkSizeBytes = stat.size;
-    if (!parsed.apkSha256 || typeof parsed.apkSha256 !== 'string') {
-      const hash = crypto.createHash('sha256');
-      hash.update(fs.readFileSync(apkPath));
-      parsed.apkSha256 = hash.digest('hex');
+  try {
+    const raw = fs.readFileSync(manifestPath, 'utf-8');
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const apkPath = findReleaseApkPath();
+    if (apkPath && fs.existsSync(apkPath)) {
+      const stat = fs.statSync(apkPath);
+      parsed.apkSizeBytes = stat.size;
+      if (!parsed.apkSha256 || typeof parsed.apkSha256 !== 'string') {
+        const hash = crypto.createHash('sha256');
+        hash.update(fs.readFileSync(apkPath));
+        parsed.apkSha256 = hash.digest('hex');
+      }
     }
+    return parsed;
+  } catch {
+    return null;
   }
-  return parsed;
 }
 
 function parseGithubReleaseNotes(body: string): string[] {
@@ -206,33 +270,32 @@ app.get('/api/app-update/latest', async (_req, res) => {
       cachedGithubRelease.repo === githubRepo &&
       now - cachedGithubRelease.fetchedAt < 5 * 60 * 1000
     ) {
-      return res.json(cachedGithubRelease.payload);
+      return sendApiSuccess(
+        res,
+        cachedGithubRelease.payload,
+        'Lấy thông tin phiên bản mới nhất thành công.'
+      );
     }
 
     try {
-      const ghRes = await fetch(
-        `https://api.github.com/repos/${githubRepo}/releases/latest`,
-        {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'User-Agent': 'E-SMART-POS-Updater',
-          },
-          signal: AbortSignal.timeout(8000),
-        }
-      );
+      const ghJson = await fetchExternalJsonSafe<{
+        tag_name?: string;
+        published_at?: string;
+        body?: string;
+        assets?: Array<{
+          name?: string;
+          size?: number;
+          browser_download_url?: string;
+        }>;
+      }>(`https://api.github.com/repos/${githubRepo}/releases/latest`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'E-SMART-POS-Updater',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
 
-      if (ghRes.ok) {
-        const ghJson = (await ghRes.json()) as {
-          tag_name?: string;
-          published_at?: string;
-          body?: string;
-          assets?: Array<{
-            name?: string;
-            size?: number;
-            browser_download_url?: string;
-          }>;
-        };
-
+      if (ghJson) {
         const assets = Array.isArray(ghJson.assets) ? ghJson.assets : [];
         const manifestAsset = assets.find(
           (a) => a.name === 'release-manifest.json' && a.browser_download_url
@@ -240,12 +303,12 @@ app.get('/api/app-update/latest', async (_req, res) => {
 
         let payload: Record<string, unknown> | null = null;
         if (manifestAsset?.browser_download_url) {
-          const mRes = await fetch(manifestAsset.browser_download_url, {
-            signal: AbortSignal.timeout(8000),
-          });
-          if (mRes.ok) {
-            payload = (await mRes.json()) as Record<string, unknown>;
-          }
+          payload = await fetchExternalJsonSafe<Record<string, unknown>>(
+            manifestAsset.browser_download_url,
+            {
+              signal: AbortSignal.timeout(8000),
+            }
+          );
         }
 
         if (!payload) {
@@ -275,7 +338,7 @@ app.get('/api/app-update/latest', async (_req, res) => {
               payload = {
                 ...(localManifest || {}),
                 versionName: tag,
-                versionCode: buildMatch ? Number.parseInt(buildMatch[1], 10) : 7,
+                versionCode: buildMatch ? Number.parseInt(buildMatch[1], 10) : 8,
                 releaseDate: (ghJson.published_at || '').slice(0, 10),
                 apkFileName: apkAsset.name,
                 apkUrl: apkAsset.browser_download_url,
@@ -294,7 +357,11 @@ app.get('/api/app-update/latest', async (_req, res) => {
             fetchedAt: now,
             payload,
           };
-          return res.json(payload);
+          return sendApiSuccess(
+            res,
+            payload,
+            'Lấy thông tin phiên bản mới nhất thành công.'
+          );
         }
       }
     } catch {
@@ -303,20 +370,28 @@ app.get('/api/app-update/latest', async (_req, res) => {
   }
 
   if (!localManifest) {
-    return res.status(404).json({
-      error: 'Không tìm thấy thông tin bản phát hành chính thức trên máy chủ.',
-    });
+    return sendApiError(
+      res,
+      404,
+      'Không tìm thấy thông tin bản phát hành chính thức trên máy chủ.'
+    );
   }
 
-  return res.json(localManifest);
+  return sendApiSuccess(
+    res,
+    localManifest,
+    'Lấy thông tin phiên bản mới nhất thành công.'
+  );
 });
 
 app.post('/api/extract-receipt', async (req, res) => {
   try {
     if (!ai) {
-      return res.status(503).json({
-        error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ để nhận diện ảnh bằng AI.',
-      });
+      return sendApiError(
+        res,
+        503,
+        'Chưa cấu hình GEMINI_API_KEY trên máy chủ để nhận diện ảnh bằng AI.'
+      );
     }
 
     const { imageBase64, mimeType } = req.body as {
@@ -325,7 +400,7 @@ app.post('/api/extract-receipt', async (req, res) => {
     };
 
     if (!imageBase64 || typeof imageBase64 !== 'string') {
-      return res.status(400).json({ error: 'Thiếu dữ liệu hình ảnh.' });
+      return sendApiError(res, 400, 'Thiếu dữ liệu hình ảnh.');
     }
 
     const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
@@ -390,16 +465,80 @@ app.post('/api/extract-receipt', async (req, res) => {
 
     const rawText = interaction.output_text?.trim();
     if (!rawText) {
-      return res.status(502).json({ error: 'AI không trả về dữ liệu biên lai.' });
+      return sendApiError(res, 502, 'AI không trả về dữ liệu biên lai.');
     }
 
-    const parsed = JSON.parse(rawText);
-    return res.json({ receipt: parsed });
+    const cleanedJsonText = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cleanedJsonText);
+    } catch {
+      return sendApiError(
+        res,
+        502,
+        'Dữ liệu AI trả về không đúng định dạng JSON hợp lệ.'
+      );
+    }
+
+    return sendApiSuccess(
+      res,
+      { receipt: parsed },
+      'Trích xuất thông tin biên lai thành công.'
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Lỗi trích xuất ảnh';
-    return res.status(500).json({ error: `Không thể phân tích ảnh: ${message}` });
+    return sendApiError(res, 500, `Không thể phân tích ảnh: ${message}`);
   }
 });
+
+// Ensure unknown /api and /api/* routes NEVER fall through to Vite / index.html HTML responses
+app.all(['/api', '/api/*'], (req, res) => {
+  return sendApiError(
+    res,
+    404,
+    `Đường dẫn API không tồn tại: ${req.path}`,
+    'API endpoint not found'
+  );
+});
+
+// Ensure JSON body-parse errors or unexpected /api errors return JSON instead of Express HTML
+app.use(
+  '/api',
+  (
+    err: Error & { status?: number; statusCode?: number; type?: string },
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const status = err.status || err.statusCode || 500;
+    if (err.type === 'entity.parse.failed') {
+      return sendApiError(
+        res,
+        400,
+        'Dữ liệu gửi lên không phải JSON hợp lệ.',
+        err.message
+      );
+    }
+    if (err.type === 'entity.too.large') {
+      return sendApiError(
+        res,
+        413,
+        'Dữ liệu tải lên vượt quá giới hạn cho phép (16MB).',
+        err.message
+      );
+    }
+    return sendApiError(
+      res,
+      status,
+      err.message || 'Lỗi máy chủ nội bộ.',
+      err.message
+    );
+  }
+);
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
@@ -418,7 +557,13 @@ async function startServer() {
     const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
-      app.get('*', (_req, res) => {
+      app.get('*', (req, res) => {
+        if (req.path.startsWith('/api/') || req.path === '/api') {
+          return sendApiError(res, 404, 'Đường dẫn API không tồn tại.');
+        }
+        if (req.path.startsWith('/downloads/')) {
+          return sendApiError(res, 404, 'Tệp tải xuống không tồn tại.');
+        }
         res.sendFile(path.join(distPath, 'index.html'));
       });
     }

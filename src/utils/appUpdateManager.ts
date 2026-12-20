@@ -1,5 +1,11 @@
 import { APK_META } from '../components/ApkSetupPanel';
 import { getAndroidBridge } from './thermalPrinter';
+import {
+  DEFAULT_REMOTE_API_ORIGIN,
+  isHtmlText,
+  resolveApiUrl,
+  safeFetchJson,
+} from './safeApiClient';
 
 export type UpdateClassification = 'normal' | 'important' | 'mandatory';
 
@@ -241,6 +247,18 @@ export function isOfficialReleaseUrl(rawUrl: string): boolean {
       return parsed.pathname.startsWith('/downloads/');
     }
 
+    const remoteApiBase =
+      typeof import.meta.env.VITE_API_BASE_URL === 'string' &&
+      /^https?:\/\//i.test(import.meta.env.VITE_API_BASE_URL.trim())
+        ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
+        : DEFAULT_REMOTE_API_ORIGIN;
+    if (
+      parsed.origin === new URL(remoteApiBase).origin &&
+      parsed.pathname.startsWith('/downloads/')
+    ) {
+      return true;
+    }
+
     if (parsed.protocol !== 'https:') {
       return false;
     }
@@ -429,55 +447,16 @@ export function shouldRunAutoUpdateCheck(
 }
 
 export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new Error(
-      'Thiết bị đang ngoại tuyến. Vui lòng kết nối Internet để kiểm tra phiên bản mới.'
-    );
-  }
-
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 10_000);
-
-  let response: Response;
-  try {
-    response = await fetch('/api/app-update/latest', {
+  const { data } = await safeFetchJson<OfficialReleaseInfo>(
+    resolveApiUrl('/api/app-update/latest'),
+    {
       method: 'GET',
       cache: 'no-store',
-      headers: {
-        Accept: 'application/json',
-      },
-      signal: controller.signal,
-    });
-  } catch (err) {
-    window.clearTimeout(timeoutId);
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(
-        'Máy chủ kiểm tra cập nhật phản hồi quá chậm. Vui lòng thử lại sau.'
-      );
+      timeoutMs: 10_000,
     }
-    throw new Error(
-      'Không thể kết nối tới máy chủ phát hành chính thức. Kiểm tra lại kết nối mạng.'
-    );
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
+  );
 
-  if (!response.ok) {
-    let serverErr = '';
-    try {
-      const errBody = (await response.json()) as { error?: string };
-      if (errBody?.error) serverErr = errBody.error;
-    } catch {
-      // Ignore parse failure
-    }
-    throw new Error(
-      serverErr ||
-        `Máy chủ cập nhật phản hồi mã lỗi ${response.status}. Vui lòng thử lại sau.`
-    );
-  }
-
-  const json = await response.json();
-  const latest = normalizeReleaseManifest(json);
+  const latest = normalizeReleaseManifest(data);
   const installed = getInstalledAppVersion();
   const hasUpdate = isNewerRelease(installed, latest);
   const effectiveType = resolveEffectiveUpdateType(installed, latest);
@@ -630,7 +609,8 @@ export async function downloadAndVerifyApk(
     signal?: AbortSignal;
   }
 ): Promise<DownloadedApkPayload> {
-  if (!isOfficialReleaseUrl(release.apkUrl)) {
+  const downloadUrl = resolveApiUrl(release.apkUrl);
+  if (!isOfficialReleaseUrl(release.apkUrl) || !isOfficialReleaseUrl(downloadUrl)) {
     throw new Error(
       'Từ chối tải: đường dẫn APK không nằm trong danh sách phát hành chính thức.'
     );
@@ -639,7 +619,7 @@ export async function downloadAndVerifyApk(
   options.onStageChange?.('downloading');
   options.onProgress(0, 0, release.apkSizeBytes || 0);
 
-  const response = await fetch(release.apkUrl, {
+  const response = await fetch(downloadUrl, {
     method: 'GET',
     cache: 'no-store',
     signal: options.signal,
@@ -648,6 +628,16 @@ export async function downloadAndVerifyApk(
   if (!response.ok) {
     throw new Error(
       `Không thể tải gói cài đặt APK (mã lỗi ${response.status}). Vui lòng thử lại.`
+    );
+  }
+
+  const downloadContentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (
+    downloadContentType.includes('text/html') ||
+    downloadContentType.includes('application/xhtml')
+  ) {
+    throw new Error(
+      'Máy chủ trả về trang HTML thay vì tệp cài đặt APK. Vui lòng kiểm tra lại đường dẫn phát hành.'
     );
   }
 
@@ -695,6 +685,19 @@ export async function downloadAndVerifyApk(
 
   if (apkBytes.byteLength < 1024) {
     throw new Error('Tệp APK tải về không hợp lệ hoặc bị gián đoạn.');
+  }
+
+  const headPreview = new TextDecoder().decode(apkBytes.subarray(0, 128));
+  if (isHtmlText(headPreview, downloadContentType)) {
+    throw new Error(
+      'Nội dung tải về là trang HTML thay vì tệp APK Android hợp lệ.'
+    );
+  }
+
+  if (apkBytes[0] !== 0x50 || apkBytes[1] !== 0x4b) {
+    throw new Error(
+      'Tệp tải về không đúng định dạng gói APK Android (thiếu chữ ký ZIP/PK).'
+    );
   }
 
   // Step 1: Verify SHA-256 file integrity

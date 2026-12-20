@@ -1,24 +1,35 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "versionName": "2.4.0",
-  "versionCode": 8,
+  "versionName": "2.4.1",
+  "versionCode": 9,
   "releaseDate": "2026-12-19",
   "updateType": "normal",
   "minSupportedVersionCode": 1,
   "apkFileName": "e-smart-pos-release.apk",
   "apkUrl": "/downloads/e-smart-pos-release.apk",
-  "apkSizeBytes": 4960004,
-  "apkSha256": "449073ff969069e8f4e47e8ca596eeba429f9b70615df5ca1d810a6e602e1e2e",
+  "apkSizeBytes": 4792068,
+  "apkSha256": "061ed2d0ae22e150b931b4dd91c128b123ee0f31560570708335d5357c7c5f34",
   "signingCertSha256": "656824ef447cd779c278441410ceadc68e3e51314d61d31ef98fdbcebe5221b4",
   "signerDn": "CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
   "sourceLabel": "Máy chủ phát hành chính thức E-SMART POS",
   "whatsNew": [
-    "Tích hợp tính năng tự động kiểm tra và thông báo cập nhật phiên bản mới theo phong cách Apple Design (Light & Dark Mode).",
-    "Hỗ trợ phân loại cập nhật (Thông thường, Quan trọng, Bắt buộc), hiển thị tiến trình tải %, xác minh SHA-256 và chữ ký số APK trước khi cài.",
-    "Bổ sung mục Cài đặt cập nhật (bật/tắt tự động kiểm tra, thông báo, kiểm tra thủ công, lịch sử cập nhật) và chuẩn hóa khóa ký APK cố định."
+    "Sửa triệt để lỗi JSON Parsing (\"Unexpected token '<'\") trên cả Web và Android APK thông qua bộ đọc fetch an toàn kiểm tra HTTP status, Content-Type và phát hiện HTML trước khi giải mã JSON.",
+    "Chuẩn hóa toàn bộ API máy chủ (/api/*) trả về cấu trúc JSON thống nhất kèm bộ xử lý 404/400/500 dạng JSON, ngăn trả về trang HTML mặc định.",
+    "Đóng gói lại APK bản 2.4.1 (Build 9) ký cố định không xung đột với các phiên bản cũ."
   ],
   "history": [
+    {
+      "versionName": "2.4.1",
+      "versionCode": 9,
+      "releaseDate": "2026-12-19",
+      "updateType": "normal",
+      "whatsNew": [
+        "Sửa triệt để lỗi JSON Parsing (\"Unexpected token '<'\") trên cả Web và Android APK thông qua bộ đọc fetch an toàn kiểm tra HTTP status, Content-Type và phát hiện HTML trước khi giải mã JSON.",
+        "Chuẩn hóa toàn bộ API máy chủ (/api/*) trả về cấu trúc JSON thống nhất kèm bộ xử lý 404/400/500 dạng JSON, ngăn trả về trang HTML mặc định.",
+        "Đóng gói lại APK bản 2.4.1 (Build 9) ký cố định không xung đột với các phiên bản cũ."
+      ]
+    },
     {
       "versionName": "2.4.0",
       "versionCode": 8,
