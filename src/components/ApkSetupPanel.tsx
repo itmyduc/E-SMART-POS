@@ -25,17 +25,17 @@ interface ApkSetupPanelProps {
 
 export const APK_META = {
   fileName: 'e-smart-pos-release.apk',
-  downloadUrl: '/downloads/e-smart-pos-release.apk',
+  downloadUrl: 'https://esmartpos.ai.studio/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.3.1 (build 8)',
+  version: '2.3.2 (build 9)',
   sizeLabel: '4.56 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
     'edc7843eee7b26644537f3a94f5eea67bea60981635797c266e1dac7ec214f4a',
   fileSha256:
-    '905eac60b7505c46e5f629830b996d9b723c04da4289204014972adb49a1be3d',
+    '986ba5291e894d45d9cb550d10fea08f26dcc9f7f271a0aaf6737403671d5633',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -47,8 +47,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.3.1');
-  const [pkgVersionCode, setPkgVersionCode] = useState('8');
+  const [pkgVersionName, setPkgVersionName] = useState('2.3.2');
+  const [pkgVersionCode, setPkgVersionCode] = useState('9');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const bridge = getAndroidBridge();
@@ -67,10 +67,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     }, 1200);
   };
 
-  const fullApkUrl =
-    typeof window !== 'undefined' && window.location.origin.startsWith('http')
-      ? `${window.location.origin}${APK_META.downloadUrl}`
-      : `https://ais-pre-jq4rscus4vrhex4cviqrec-201556448274.asia-southeast1.run.app${APK_META.downloadUrl}`;
+  const fullApkUrl = APK_META.downloadUrl;
 
   const handleCopyApkLink = async () => {
     try {
@@ -101,10 +98,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.3.1';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.3.2';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '8';
+    : '9';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
   const outputFilePrefix =
@@ -134,8 +131,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.3.0).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 7) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 7).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 8) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 8).');
       return false;
     }
     setPkgError(null);
@@ -266,6 +263,8 @@ keytool -genkeypair -v \\
           <a
             href={APK_META.downloadUrl}
             download={APK_META.fileName}
+            target="_blank"
+            rel="noopener noreferrer"
             className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center"
           >
             <IconDownload className="w-4 h-4" />
@@ -552,14 +551,14 @@ keytool -genkeypair -v \\
                         type="text"
                         value={pkgVersionName}
                         onChange={(e) => setPkgVersionName(e.target.value)}
-                        placeholder="2.3.0"
+                        placeholder="2.3.2"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                       <input
                         type="text"
                         value={pkgVersionCode}
                         onChange={(e) => setPkgVersionCode(e.target.value)}
-                        placeholder="7"
+                        placeholder="9"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                     </div>

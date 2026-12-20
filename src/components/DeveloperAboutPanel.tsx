@@ -368,6 +368,15 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">Hiện tại</span>
               </div>
               <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
+                <li>Cập nhật liên kết tải APK chính thức sang HTTPS Production (<span className="font-mono">esmartpos.ai.studio</span>), loại bỏ hoàn toàn liên kết localhost.</li>
+                <li>Đóng gói bản cập nhật mới ký cố định cùng chứng chỉ V1/V2/V3 để cập nhật đè trực tiếp không xung đột và không mất dữ liệu.</li>
+              </ul>
+            </div>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 2.3.1 (Build 8)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
                 <li>Bổ sung chế độ Ẩn/Hiện mặc định thu gọn theo phong cách Apple Design cho mục Mã nguồn đóng gói &amp; Ký số lại APK.</li>
                 <li>Khắc phục lỗi khởi chạy PWA Service Worker trong chế độ tắt HMR, đảm bảo ứng dụng vận hành ổn định.</li>
                 <li>Đóng gói bản cập nhật mới ký cố định cùng chứng chỉ với bản 2.3.0 (Build 7) giúp cài đè trực tiếp không xung đột và không mất dữ liệu.</li>
