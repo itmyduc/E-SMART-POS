@@ -1,13 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   IconBarChart,
   IconCalendar,
+  IconDownload,
+  IconFileImage,
+  IconFileText,
+  IconLoading,
   IconRevenue,
   IconTile,
   IconTrend,
+  IconTrips,
 } from './AppIcons';
+import {
+  BarChartDayItem,
+  BarChartMode,
+  BarChartPeriod,
+  exportBarChartReport,
+} from '../utils/analyticsEngine';
 
-interface DaySummary {
+export interface DaySummary {
   dayKey: string;
   dateDisplay: string;
   dayTitle: string;
@@ -15,59 +26,184 @@ interface DaySummary {
   totalReceived: number;
   totalDiscount: number;
   totalBeforeDiscount: number;
+  totalDistanceKm: number;
 }
 
 interface RevenueChartProps {
   dailyGroups: DaySummary[];
   onSelectDay?: (dayKey: string) => void;
   activeDayKey?: string | null;
+  period: BarChartPeriod;
+  onChangePeriod: (period: BarChartPeriod) => void;
+  periodLabel: string;
+  totalSummary: {
+    totalReceived: number;
+    totalDiscount: number;
+    totalBeforeDiscount: number;
+    tripCount: number;
+    totalDistanceKm: number;
+  };
 }
+
+const PERIOD_OPTIONS: { id: BarChartPeriod; label: string }[] = [
+  { id: 'day', label: 'Ngày' },
+  { id: 'week', label: 'Tuần' },
+  { id: 'month', label: 'Tháng' },
+  { id: 'year', label: 'Năm' },
+  { id: 'all', label: 'Tất cả' },
+];
 
 function formatVndShort(amount: number): string {
   if (amount >= 1e9) return `${(amount / 1e9).toFixed(1)}B`;
   if (amount >= 1e6) return `${(amount / 1e6).toFixed(1)}tr`;
   if (amount >= 1e3) return `${Math.round(amount / 1e3)}k`;
-  return `${amount}đ`;
+  return `${Math.round(amount)}đ`;
+}
+
+function formatKmAxis(km: number): string {
+  if (km >= 100) return `${Math.round(km)}km`;
+  return `${km.toFixed(1)}km`;
 }
 
 export const RevenueChart: React.FC<RevenueChartProps> = ({
   dailyGroups,
   onSelectDay,
   activeDayKey,
+  period,
+  onChangePeriod,
+  periodLabel,
+  totalSummary,
 }) => {
-  const [chartMode, setChartMode] = useState<'revenue' | 'trips'>('revenue');
+  const [chartMode, setChartMode] = useState<BarChartMode>('revenue');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<'png' | 'pdf' | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(e.target as Node)
+      ) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [exportMenuOpen]);
 
   // Sort chronological for chart (oldest to newest left-to-right)
-  const sortedData = [...dailyGroups].sort((a, b) => a.dayKey.localeCompare(b.dayKey));
+  const sortedData = [...dailyGroups].sort((a, b) =>
+    a.dayKey.localeCompare(b.dayKey)
+  );
 
-  if (sortedData.length === 0) return null;
+  const handleExport = async (format: 'png' | 'pdf') => {
+    if (sortedData.length === 0 || exportingFormat) return;
+    setExportMenuOpen(false);
+    setExportingFormat(format);
+    setExportFeedback(null);
 
-  const maxVal = chartMode === 'revenue'
-    ? Math.max(...sortedData.map((d) => d.totalBeforeDiscount || d.totalReceived), 100000)
-    : Math.max(...sortedData.map((d) => d.receipts.length), 5);
+    try {
+      const dayItems: BarChartDayItem[] = sortedData.map((d) => ({
+        dayKey: d.dayKey,
+        dateDisplay: d.dateDisplay,
+        dayTitle: d.dayTitle,
+        receiptCount: d.receipts.length,
+        distanceKm: d.totalDistanceKm,
+        totalReceived: d.totalReceived,
+        totalDiscount: d.totalDiscount,
+        totalBeforeDiscount: d.totalBeforeDiscount,
+      }));
 
-  const chartHeight = 180;
-  const chartWidth = 560;
-  const paddingX = 40;
+      const message = await exportBarChartReport({
+        format,
+        chartMode,
+        periodLabel,
+        dayItems,
+        summary: totalSummary,
+      });
+      setExportFeedback({ type: 'success', text: message });
+    } catch (err) {
+      setExportFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Không thể xuất báo cáo. Vui lòng thử lại.',
+      });
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const maxVal =
+    sortedData.length === 0
+      ? 100
+      : chartMode === 'revenue'
+        ? Math.max(
+            ...sortedData.map((d) => d.totalBeforeDiscount || d.totalReceived),
+            100000
+          )
+        : chartMode === 'trips'
+          ? Math.max(...sortedData.map((d) => d.receipts.length), 5)
+          : Math.max(...sortedData.map((d) => d.totalDistanceKm), 10);
+
+  const chartHeight = 190;
+  const chartWidth =
+    sortedData.length > 14 ? Math.max(560, sortedData.length * 36 + 96) : 560;
+  const paddingLeft = 48;
+  const paddingRight = 24;
   const paddingY = 24;
-  const availableWidth = chartWidth - paddingX * 2;
+  const availableWidth = chartWidth - paddingLeft - paddingRight;
   const availableHeight = chartHeight - paddingY * 2;
 
-  const barWidth = Math.max(12, Math.min(36, availableWidth / sortedData.length - 8));
-  const spacing = (availableWidth - barWidth * sortedData.length) / Math.max(1, sortedData.length - 1);
+  const barWidth =
+    sortedData.length > 0
+      ? Math.max(12, Math.min(36, availableWidth / sortedData.length - 8))
+      : 24;
+  const spacing =
+    sortedData.length > 1
+      ? (availableWidth - barWidth * sortedData.length) / (sortedData.length - 1)
+      : 0;
 
-  const activeGroup = hoveredIndex !== null && sortedData[hoveredIndex]
-    ? sortedData[hoveredIndex]
-    : activeDayKey
-      ? sortedData.find((d) => d.dayKey === activeDayKey) || sortedData[sortedData.length - 1]
-      : sortedData[sortedData.length - 1];
+  const activeGroup =
+    sortedData.length === 0
+      ? null
+      : hoveredIndex !== null && sortedData[hoveredIndex]
+        ? sortedData[hoveredIndex]
+        : activeDayKey
+          ? sortedData.find((d) => d.dayKey === activeDayKey) ||
+            sortedData[sortedData.length - 1]
+          : sortedData[sortedData.length - 1];
+
+  const subtitleText =
+    chartMode === 'revenue'
+      ? 'Doanh thu theo ngày'
+      : chartMode === 'trips'
+        ? 'Số chuyến theo ngày'
+        : 'Km vận doanh theo ngày';
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-sm">
-      {/* Chart Header & Mode Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5 shadow-sm">
+      {/* Header: Title + Icon-Only Export Button */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
           <IconTile tone="brand" size="md">
             <IconBarChart className="w-4 h-4" />
           </IconTile>
@@ -75,194 +211,424 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
             <h3 className="text-sm font-semibold text-slate-900 truncate">
               Biểu đồ cột
             </h3>
-            <p className="text-xs text-slate-500 truncate">
-              {chartMode === 'revenue' ? 'Doanh thu theo ngày' : 'Số chuyến theo ngày'}
-            </p>
+            <p className="text-xs text-slate-500 truncate">{subtitleText}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0 border border-slate-200/60">
+        {/* Icon-Only Export Menu Trigger */}
+        <div className="relative shrink-0" ref={menuContainerRef}>
           <button
             type="button"
-            onClick={() => setChartMode('revenue')}
-            className={`min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 whitespace-nowrap ${
-              chartMode === 'revenue'
-                ? 'bg-white text-[#007070] shadow-sm font-semibold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            disabled={sortedData.length === 0 || exportingFormat !== null}
+            onClick={() => setExportMenuOpen((prev) => !prev)}
+            aria-label="Xuất báo cáo"
+            title="Xuất báo cáo PNG / PDF"
+            aria-expanded={exportMenuOpen}
+            aria-haspopup="menu"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#007070] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-all"
           >
-            <IconRevenue active={chartMode === 'revenue'} className="w-3.5 h-3.5" />
-            <span className="sm:hidden">Thu</span>
-            <span className="hidden sm:inline">Doanh thu</span>
+            {exportingFormat ? (
+              <IconLoading className="w-4 h-4 animate-spin text-[#008080]" />
+            ) : (
+              <IconDownload className="w-4 h-4" />
+            )}
           </button>
-          <button
-            type="button"
-            onClick={() => setChartMode('trips')}
-            className={`min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 whitespace-nowrap ${
-              chartMode === 'trips'
-                ? 'bg-white text-[#007070] shadow-sm font-semibold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <IconTrend active={chartMode === 'trips'} className="w-3.5 h-3.5" />
-            <span className="sm:hidden">Chuyến</span>
-            <span className="hidden sm:inline">Số chuyến</span>
-          </button>
+
+          {exportMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Tùy chọn xuất báo cáo"
+              className="absolute right-0 mt-1.5 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-30"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleExport('png')}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-2.5 hover:bg-slate-50 transition-colors"
+              >
+                <IconTile tone="brand" size="sm">
+                  <IconFileImage className="w-4 h-4" />
+                </IconTile>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900">
+                    Xuất ảnh PNG
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Hình ảnh sắc nét
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleExport('pdf')}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-2.5 hover:bg-slate-50 transition-colors mt-0.5"
+              >
+                <IconTile tone="sky" size="sm">
+                  <IconFileText className="w-4 h-4" />
+                </IconTile>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900">
+                    Xuất file PDF
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Tài liệu A4 chuyên nghiệp
+                  </div>
+                </div>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Active Selection Tooltip Banner */}
-      {activeGroup && (
-        <div className="rounded-xl bg-teal-50/80 border border-teal-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2">
-            <IconCalendar className="w-4 h-4 text-[#007070]" />
-            <span className="font-semibold text-slate-900">{activeGroup.dayTitle}</span>
-            <span className="text-slate-500">({activeGroup.receipts.length} chuyến)</span>
-          </div>
-          <div className="flex items-center gap-3 tabular-nums">
-            <span className="font-bold text-[#007070]">
-              Thực nhận: {Math.round(activeGroup.totalReceived).toLocaleString('vi-VN')}đ
-            </span>
-            {activeGroup.totalDiscount > 0 && (
-              <span className="text-amber-700 font-medium">
-                KM: -{Math.round(activeGroup.totalDiscount).toLocaleString('vi-VN')}đ
-              </span>
-            )}
-          </div>
+      {/* Export Confirmation / Error Feedback */}
+      {exportFeedback && (
+        <div
+          role="status"
+          className={`rounded-xl px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 ${
+            exportFeedback.type === 'success'
+              ? 'bg-emerald-50 border border-emerald-200/80 text-emerald-800'
+              : 'bg-red-50 border border-red-200/80 text-red-700'
+          }`}
+        >
+          <span className="truncate">{exportFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setExportFeedback(null)}
+            className="text-[11px] font-semibold opacity-75 hover:opacity-100 shrink-0 px-1.5 py-0.5"
+          >
+            Ẩn
+          </button>
         </div>
       )}
 
-      {/* SVG Interactive Chart Canvas */}
-      <div className="relative w-full overflow-x-auto pb-2">
-        <svg
-          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-          className="w-full h-[180px] sm:h-[210px] select-none"
-          onMouseLeave={() => setHoveredIndex(null)}
-        >
-          <defs>
-            <linearGradient id="tealGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#008080" stopOpacity="0.9" />
-              <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0.4" />
-            </linearGradient>
-            <linearGradient id="amberGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#F59E0B" stopOpacity="0.8" />
-              <stop offset="100%" stopColor="#FDE68A" stopOpacity="0.3" />
-            </linearGradient>
-          </defs>
-
-          {/* Grid lines */}
-          {[0, 0.25, 0.5, 0.75, 1.0].map((ratio, idx) => {
-            const y = paddingY + availableHeight * (1 - ratio);
-            const val = maxVal * ratio;
-            return (
-              <g key={idx}>
-                <line
-                  x1={paddingX}
-                  y1={y}
-                  x2={chartWidth - paddingX}
-                  y2={y}
-                  stroke="#E2E8F0"
-                  strokeDasharray="3 3"
-                  strokeWidth="1"
-                />
-                <text
-                  x={paddingX - 8}
-                  y={y + 4}
-                  textAnchor="end"
-                  className="text-[9px] fill-slate-400 font-mono"
-                >
-                  {chartMode === 'revenue' ? formatVndShort(val) : Math.round(val)}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Bars & Interactive Areas */}
-          {sortedData.map((group, idx) => {
-            const val = chartMode === 'revenue' ? group.totalReceived : group.receipts.length;
-            const discountVal = chartMode === 'revenue' ? group.totalDiscount : 0;
-            
-            const barH = Math.max(4, (val / maxVal) * availableHeight);
-            const discountH = chartMode === 'revenue' ? Math.max(0, (discountVal / maxVal) * availableHeight) : 0;
-
-            const x = paddingX + idx * (barWidth + spacing) + (sortedData.length === 1 ? availableWidth / 2 - barWidth / 2 : 0);
-            const y = paddingY + availableHeight - barH;
-            const yDiscount = y - discountH;
-
-            const isSelected = activeDayKey === group.dayKey || (hoveredIndex === idx);
-
-            return (
-              <g
-                key={group.dayKey}
-                className="cursor-pointer transition-opacity"
-                onMouseEnter={() => setHoveredIndex(idx)}
-                onClick={() => onSelectDay?.(group.dayKey)}
-              >
-                {/* Background hover highlight */}
-                {isSelected && (
-                  <rect
-                    x={x - 6}
-                    y={paddingY}
-                    width={barWidth + 12}
-                    height={availableHeight}
-                    rx="6"
-                    fill="#F0FDFA"
-                    opacity="0.8"
-                  />
-                )}
-
-                {/* Discount Stack Bar */}
-                {discountH > 0 && (
-                  <rect
-                    x={x}
-                    y={yDiscount}
-                    width={barWidth}
-                    height={discountH}
-                    rx="3"
-                    fill="url(#amberGradient)"
-                    className="transition-all duration-200"
-                  />
-                )}
-
-                {/* Main Value Bar */}
-                <rect
-                  x={x}
-                  y={y}
-                  width={barWidth}
-                  height={barH}
-                  rx="4"
-                  fill={isSelected ? '#007070' : 'url(#tealGradient)'}
-                  className="transition-all duration-200 hover:brightness-110"
-                />
-
-                {/* X-Axis Date Label */}
-                <text
-                  x={x + barWidth / 2}
-                  y={chartHeight - 6}
-                  textAnchor="middle"
-                  className={`text-[9px] font-medium ${isSelected ? 'fill-[#007070] font-bold' : 'fill-slate-500'}`}
-                >
-                  {group.dateDisplay.slice(0, 5)}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+      {/* Time Period Filter Bar (Ngày / Tuần / Tháng / Năm / Tất cả) */}
+      <div
+        role="group"
+        aria-label="Khoảng thời gian biểu đồ cột"
+        className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/60"
+      >
+        {PERIOD_OPTIONS.map((opt) => {
+          const isActive = period === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onChangePeriod(opt.id)}
+              aria-pressed={isActive}
+              className={`min-h-[36px] px-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap truncate ${
+                isActive
+                  ? 'bg-white text-[#007070] shadow-sm font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100">
-        <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#008080]" />
-            Thực nhận
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-            Khuyến mại
+      {/* Metric Mode Switcher (Doanh thu | Số chuyến | Kilomet) */}
+      <div
+        role="group"
+        aria-label="Chỉ số biểu đồ cột"
+        className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/60"
+      >
+        <button
+          type="button"
+          onClick={() => setChartMode('revenue')}
+          aria-pressed={chartMode === 'revenue'}
+          className={`min-h-[36px] px-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            chartMode === 'revenue'
+              ? 'bg-white text-[#007070] shadow-sm font-semibold'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <IconRevenue active={chartMode === 'revenue'} className="w-3.5 h-3.5" />
+          <span>Doanh thu</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setChartMode('trips')}
+          aria-pressed={chartMode === 'trips'}
+          className={`min-h-[36px] px-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            chartMode === 'trips'
+              ? 'bg-white text-[#007070] shadow-sm font-semibold'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <IconTrend active={chartMode === 'trips'} className="w-3.5 h-3.5" />
+          <span>Số chuyến</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setChartMode('distance')}
+          aria-pressed={chartMode === 'distance'}
+          className={`min-h-[36px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium transition-colors flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap min-w-0 ${
+            chartMode === 'distance'
+              ? 'bg-white text-sky-700 shadow-sm font-semibold'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <IconTrips active={chartMode === 'distance'} className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Km vận doanh</span>
+        </button>
+      </div>
+
+      {/* Period & Km vận doanh Highlight Bar */}
+      <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1.5 text-slate-600 min-w-0">
+          <IconCalendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="truncate font-medium text-slate-700">{periodLabel}</span>
+        </div>
+
+        <div className="flex items-center gap-1.5 tabular-nums shrink-0">
+          <IconTrips className="w-4 h-4 text-sky-600 shrink-0" />
+          <span className="text-slate-500">Km vận doanh:</span>
+          <span
+            data-testid="bar-report-total-km"
+            className="font-bold text-sky-700"
+          >
+            {totalSummary.totalDistanceKm.toFixed(1)} km
           </span>
         </div>
-        <span className="truncate">Chạm cột để lọc</span>
       </div>
+
+      {sortedData.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-10 px-4 text-center">
+          <IconBarChart className="w-7 h-7 text-slate-300 mx-auto mb-2" />
+          <p className="text-xs font-medium text-slate-600">
+            Chưa có dữ liệu chuyến trong khoảng thời gian này
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            Chọn khoảng thời gian khác ở phía trên để xem thống kê.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Active Selection Tooltip Banner */}
+          {activeGroup && (
+            <div className="rounded-xl bg-teal-50/80 border border-teal-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <IconCalendar className="w-4 h-4 text-[#007070] shrink-0" />
+                <span className="font-semibold text-slate-900 truncate">
+                  {activeGroup.dayTitle}
+                </span>
+                <span className="text-slate-500 shrink-0 tabular-nums">
+                  ({activeGroup.receipts.length} chuyến ·{' '}
+                  {activeGroup.totalDistanceKm.toFixed(1)} km)
+                </span>
+              </div>
+              <div className="flex items-center gap-3 tabular-nums">
+                <span className="font-bold text-[#007070]">
+                  Thực nhận:{' '}
+                  {Math.round(activeGroup.totalReceived).toLocaleString('vi-VN')}đ
+                </span>
+                {activeGroup.totalDiscount > 0 && (
+                  <span className="text-amber-700 font-medium">
+                    KM: -
+                    {Math.round(activeGroup.totalDiscount).toLocaleString('vi-VN')}đ
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SVG Interactive Chart Canvas */}
+          <div className="relative w-full overflow-x-auto pb-1">
+            <svg
+              viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+              style={{
+                width: sortedData.length > 14 ? `${chartWidth}px` : '100%',
+                minWidth: '100%',
+              }}
+              className="h-[190px] sm:h-[215px] select-none"
+              onMouseLeave={() => setHoveredIndex(null)}
+            >
+              <defs>
+                <linearGradient id="tealGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#008080" stopOpacity="0.92" />
+                  <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0.45" />
+                </linearGradient>
+                <linearGradient id="skyGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#0284C7" stopOpacity="0.92" />
+                  <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.45" />
+                </linearGradient>
+                <linearGradient id="amberGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#F59E0B" stopOpacity="0.85" />
+                  <stop offset="100%" stopColor="#FDE68A" stopOpacity="0.35" />
+                </linearGradient>
+              </defs>
+
+              {/* Grid lines */}
+              {[0, 0.25, 0.5, 0.75, 1.0].map((ratio, idx) => {
+                const y = paddingY + availableHeight * (1 - ratio);
+                const val = maxVal * ratio;
+                return (
+                  <g key={idx}>
+                    <line
+                      x1={paddingLeft}
+                      y1={y}
+                      x2={chartWidth - paddingRight}
+                      y2={y}
+                      stroke="#E2E8F0"
+                      strokeDasharray="3 3"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={paddingLeft - 6}
+                      y={y + 3.5}
+                      textAnchor="end"
+                      className="text-[9px] fill-slate-400 font-mono"
+                    >
+                      {chartMode === 'revenue'
+                        ? formatVndShort(val)
+                        : chartMode === 'trips'
+                          ? Math.round(val)
+                          : formatKmAxis(val)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Bars & Interactive Areas */}
+              {sortedData.map((group, idx) => {
+                const val =
+                  chartMode === 'revenue'
+                    ? group.totalReceived
+                    : chartMode === 'trips'
+                      ? group.receipts.length
+                      : group.totalDistanceKm;
+                const discountVal =
+                  chartMode === 'revenue' ? group.totalDiscount : 0;
+
+                const barH = val > 0 ? Math.max(4, (val / maxVal) * availableHeight) : 0;
+                const discountH =
+                  chartMode === 'revenue' && discountVal > 0
+                    ? Math.max(3, (discountVal / maxVal) * availableHeight)
+                    : 0;
+
+                const x =
+                  paddingLeft +
+                  idx * (barWidth + spacing) +
+                  (sortedData.length === 1
+                    ? availableWidth / 2 - barWidth / 2
+                    : 0);
+                const y = paddingY + availableHeight - barH;
+                const yDiscount = y - discountH;
+
+                const isSelected =
+                  activeDayKey === group.dayKey || hoveredIndex === idx;
+
+                return (
+                  <g
+                    key={group.dayKey}
+                    className="cursor-pointer transition-opacity"
+                    onMouseEnter={() => setHoveredIndex(idx)}
+                    onClick={() => onSelectDay?.(group.dayKey)}
+                  >
+                    {/* Background hover highlight */}
+                    {isSelected && (
+                      <rect
+                        x={x - 6}
+                        y={paddingY}
+                        width={barWidth + 12}
+                        height={availableHeight}
+                        rx="6"
+                        fill={chartMode === 'distance' ? '#F0F9FF' : '#F0FDFA'}
+                        opacity="0.85"
+                      />
+                    )}
+
+                    {/* Discount Stack Bar */}
+                    {discountH > 0 && (
+                      <rect
+                        x={x}
+                        y={yDiscount}
+                        width={barWidth}
+                        height={discountH}
+                        rx="3"
+                        fill="url(#amberGradient)"
+                        className="transition-all duration-200"
+                      />
+                    )}
+
+                    {/* Main Value Bar */}
+                    {barH > 0 && (
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barWidth}
+                        height={barH}
+                        rx="4"
+                        fill={
+                          chartMode === 'distance'
+                            ? isSelected
+                              ? '#0369A1'
+                              : 'url(#skyGradient)'
+                            : isSelected
+                              ? '#007070'
+                              : 'url(#tealGradient)'
+                        }
+                        className="transition-all duration-200 hover:brightness-110"
+                      />
+                    )}
+
+                    {/* X-Axis Date Label */}
+                    <text
+                      x={x + barWidth / 2}
+                      y={chartHeight - 6}
+                      textAnchor="middle"
+                      className={`text-[9px] font-medium ${
+                        isSelected
+                          ? chartMode === 'distance'
+                            ? 'fill-sky-700 font-bold'
+                            : 'fill-[#007070] font-bold'
+                          : 'fill-slate-500'
+                      }`}
+                    >
+                      {group.dateDisplay.slice(0, 5)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-3">
+              {chartMode === 'revenue' && (
+                <>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#008080]" />
+                    Thực nhận
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                    Khuyến mại
+                  </span>
+                </>
+              )}
+              {chartMode === 'trips' && (
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#008080]" />
+                  Số chuyến
+                </span>
+              )}
+              {chartMode === 'distance' && (
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
+                  Km vận doanh (km)
+                </span>
+              )}
+            </div>
+            <span className="truncate">Chạm cột để lọc</span>
+          </div>
+        </>
+      )}
     </div>
   );
 };

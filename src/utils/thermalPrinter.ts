@@ -443,6 +443,8 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
 export interface AndroidPosBridgeInterface {
   hasStoragePermission?: () => boolean;
   requestStoragePermission?: () => boolean;
+  getPersistedSafDirectory?: () => string;
+  deleteSafImage?: (fileNameOrUri: string) => Promise<boolean> | boolean;
   savePngToDevice?: (base64: string, fileName: string) => string;
   savePngBase64?: (base64: string, fileName: string) => boolean;
   sharePngBase64?: (

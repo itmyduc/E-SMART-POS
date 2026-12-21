@@ -28,7 +28,7 @@ import {
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
 import { BackupRecord, BackupSettings } from '../utils/backupManager';
 import { PaymentQrProfile } from '../utils/vietqr';
-import { APK_META, ApkSetupPanel } from './ApkSetupPanel';
+import { APK_META, APP_RELEASE, ApkSetupPanel } from './ApkSetupPanel';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { BrandMark } from './BrandLogo';
 import {
@@ -211,7 +211,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
   };
 
   const { versionName, buildNumber } = useMemo(
-    () => parseDynamicVersionInfo(APK_META.version),
+    () => parseDynamicVersionInfo(APP_RELEASE.version),
     []
   );
 
@@ -368,6 +368,17 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">Hiện tại</span>
               </div>
               <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
+                <li>Nâng cấp Báo cáo biểu đồ hình cột với xuất ảnh PNG / tài liệu PDF A4 đầy đủ số liệu và tổng kết.</li>
+                <li>Bổ sung chỉ số Km vận doanh cùng bộ lọc Ngày / Tuần / Tháng / Năm / Tất cả đồng bộ dữ liệu chính xác.</li>
+                <li>Tinh gọn mục Lịch sử hóa đơn, loại bỏ biểu đồ tròn dư thừa và khắc phục lỗi PWA Service Worker ở chế độ dev.</li>
+                <li>Nâng cấp trình xem ảnh sao lưu (chuyển trái/phải, tải trực tiếp và xoá đơn/đa ảnh an toàn).</li>
+              </ul>
+            </div>
+            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                Phiên bản 2.3.2 (Build 9)
+              </h4>
+              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
                 <li>Cập nhật liên kết tải APK chính thức sang HTTPS Production (<span className="font-mono">esmartpos.ai.studio</span>), loại bỏ hoàn toàn liên kết localhost.</li>
                 <li>Đóng gói bản cập nhật mới ký cố định cùng chứng chỉ V1/V2/V3 để cập nhật đè trực tiếp không xung đột và không mất dữ liệu.</li>
               </ul>
@@ -843,7 +854,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       Cài APK &amp; Cấu hình
                     </div>
                     <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93] truncate tabular-nums">
-                      v{versionName} · {APK_META.sizeLabel} · {APK_META.targetPackageId}
+                      APK {APK_META.version} · {APK_META.sizeLabel} · {APK_META.targetPackageId}
                     </div>
                   </div>
                 </div>

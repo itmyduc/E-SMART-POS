@@ -12,13 +12,13 @@ on:
         required: true
         default: 'com.esmartpos.app'
       version_name:
-        description: 'Version Name (VD: 2.3.2)'
+        description: 'Version Name (VD: 2.4.0)'
         required: true
-        default: '2.3.2'
+        default: '2.4.0'
       version_code:
-        description: 'Version Code (số nguyên tăng dần, VD: 9)'
+        description: 'Version Code (số nguyên tăng dần, VD: 10)'
         required: true
-        default: '9'
+        default: '10'
       enable_v2:
         description: 'Ký chuẩn APK Signature Scheme v2'
         required: false
@@ -66,8 +66,8 @@ jobs:
         env:
           INPUT_APP_NAME: ${{ github.event.inputs.app_name || 'E-SMART POS' }}
           INPUT_APP_ID: ${{ github.event.inputs.app_id || 'com.esmartpos.app' }}
-          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '2.3.2' }}
-          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '9' }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '2.4.0' }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '10' }}
           INPUT_ENABLE_V2: ${{ github.event.inputs.enable_v2 || 'true' }}
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
         run: |

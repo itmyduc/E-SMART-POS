@@ -1,17 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
-  IconBarChart,
   IconCalendar,
   IconDelete,
   IconHistory,
-  IconPieChart,
   IconPrinter,
   IconSearch,
+  IconTrips,
 } from './AppIcons';
 import { ReceiptData } from '../types/receipt';
 import { parseVndAmount } from '../utils/vietqr';
-import { PieAnalyticsDashboard } from './PieAnalyticsDashboard';
-import { RevenueChart } from './RevenueChart';
+import {
+  BarChartPeriod,
+  filterByBarChartPeriod,
+  parseDistanceKm,
+} from '../utils/analyticsEngine';
+import { DaySummary, RevenueChart } from './RevenueChart';
 
 interface HistoryPanelProps {
   history: ReceiptData[];
@@ -19,16 +22,6 @@ interface HistoryPanelProps {
   onDeleteReceipt: (id: string) => void;
   onClearHistory: () => void;
   onNavigateCreate?: () => void;
-}
-
-interface DaySummary {
-  dayKey: string;
-  dateDisplay: string;
-  dayTitle: string;
-  receipts: ReceiptData[];
-  totalReceived: number;
-  totalDiscount: number;
-  totalBeforeDiscount: number;
 }
 
 const WEEKDAYS_VI = [
@@ -123,11 +116,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   onSelectReceipt,
   onDeleteReceipt,
   onClearHistory,
-  onNavigateCreate,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
-  const [chartView, setChartView] = useState<'pie' | 'bar'>('pie');
+  const [barPeriod, setBarPeriod] = useState<BarChartPeriod>('all');
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -143,6 +135,11 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     );
   }, [history, query]);
 
+  const periodScoped = useMemo(
+    () => filterByBarChartPeriod(searched, barPeriod),
+    [searched, barPeriod]
+  );
+
   const dailyGroups = useMemo<DaySummary[]>(() => {
     const map = new Map<
       string,
@@ -153,10 +150,17 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         receipts: ReceiptData[];
         totalReceived: number;
         totalDiscount: number;
+        totalDistanceKm: number;
       }
     >();
+    const seenIds = new Set<string>();
 
-    for (const item of searched) {
+    for (const item of periodScoped.filtered) {
+      if (item.id) {
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+      }
+
       const parsedDate = parseReceiptDate(item);
       const dayKey = parsedDate ? toDayKey(parsedDate) : '0000-00-00';
       const dateDisplay = parsedDate
@@ -167,11 +171,13 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       const existing = map.get(dayKey);
       const received = parseVndAmount(item.total_pay_display);
       const discount = parseVndAmount(item.discount_display);
+      const distanceKm = parseDistanceKm(item.distance_display);
 
       if (existing) {
         existing.receipts.push(item);
         existing.totalReceived += received;
         existing.totalDiscount += discount;
+        existing.totalDistanceKm += distanceKm;
       } else {
         map.set(dayKey, {
           dayKey,
@@ -180,6 +186,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           receipts: [item],
           totalReceived: received,
           totalDiscount: discount,
+          totalDistanceKm: distanceKm,
         });
       }
     }
@@ -190,7 +197,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         ...group,
         totalBeforeDiscount: group.totalReceived + group.totalDiscount,
       }));
-  }, [searched]);
+  }, [periodScoped.filtered]);
 
   const activeDayKey =
     selectedDayKey && dailyGroups.some((g) => g.dayKey === selectedDayKey)
@@ -202,6 +209,22 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     return dailyGroups.filter((g) => g.dayKey === activeDayKey);
   }, [dailyGroups, activeDayKey]);
 
+  const periodSummary = useMemo(() => {
+    const totals = dailyGroups.reduce(
+      (acc, g) => ({
+        totalReceived: acc.totalReceived + g.totalReceived,
+        totalDiscount: acc.totalDiscount + g.totalDiscount,
+        tripCount: acc.tripCount + g.receipts.length,
+        totalDistanceKm: acc.totalDistanceKm + g.totalDistanceKm,
+      }),
+      { totalReceived: 0, totalDiscount: 0, tripCount: 0, totalDistanceKm: 0 }
+    );
+    return {
+      ...totals,
+      totalBeforeDiscount: totals.totalReceived + totals.totalDiscount,
+    };
+  }, [dailyGroups]);
+
   const summaryScope = useMemo(() => {
     const source = visibleGroups;
     const totals = source.reduce(
@@ -209,8 +232,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         totalReceived: acc.totalReceived + g.totalReceived,
         totalDiscount: acc.totalDiscount + g.totalDiscount,
         receiptCount: acc.receiptCount + g.receipts.length,
+        totalDistanceKm: acc.totalDistanceKm + g.totalDistanceKm,
       }),
-      { totalReceived: 0, totalDiscount: 0, receiptCount: 0 }
+      { totalReceived: 0, totalDiscount: 0, receiptCount: 0, totalDistanceKm: 0 }
     );
     return {
       ...totals,
@@ -261,73 +285,35 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         </div>
       )}
 
-      {/* Segmented Chart Switcher: Biểu đồ Tròn & Phân tích | Biểu đồ Cột theo ngày */}
-      <div
-        role="tablist"
-        aria-label="Chế độ biểu đồ phân tích"
-        className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/75 border border-slate-200/80"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={chartView === 'pie'}
-          onClick={() => setChartView('pie')}
-          className={`min-h-[44px] min-w-0 px-2.5 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
-            chartView === 'pie'
-              ? 'bg-white text-[#007070] shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <IconPieChart active={chartView === 'pie'} className="w-4 h-4" />
-          <span className="truncate">Tròn</span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={chartView === 'bar'}
-          onClick={() => setChartView('bar')}
-          className={`min-h-[44px] min-w-0 px-2.5 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
-            chartView === 'bar'
-              ? 'bg-white text-[#007070] shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <IconBarChart active={chartView === 'bar'} className="w-4 h-4" />
-          <span className="truncate">Cột</span>
-        </button>
-      </div>
-
-      {chartView === 'pie' && (
-        <PieAnalyticsDashboard
-          history={searched.length > 0 || query.trim() ? searched : history}
-          onSelectReceipt={onSelectReceipt}
-          onNavigateCreate={onNavigateCreate}
-        />
-      )}
-
       {history.length > 0 && searched.length > 0 && (
         <>
-          {chartView === 'bar' && (
-            <RevenueChart
-              dailyGroups={dailyGroups}
-              onSelectDay={setSelectedDayKey}
-              activeDayKey={activeDayKey}
-            />
-          )}
+          <RevenueChart
+            dailyGroups={dailyGroups}
+            onSelectDay={(dayKey) =>
+              setSelectedDayKey((prev) => (prev === dayKey ? null : dayKey))
+            }
+            activeDayKey={activeDayKey}
+            period={barPeriod}
+            onChangePeriod={(nextPeriod) => {
+              setBarPeriod(nextPeriod);
+              setSelectedDayKey(null);
+            }}
+            periodLabel={periodScoped.periodLabel}
+            totalSummary={periodSummary}
+          />
 
           {/* Tổng quan theo phạm vi đang chọn */}
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
               <span className="font-semibold text-slate-800 min-w-0 truncate">
-                {activeDayGroup ? activeDayGroup.dayTitle : 'Tất cả ngày'}
+                {activeDayGroup ? activeDayGroup.dayTitle : periodScoped.periodLabel}
               </span>
               <span className="tabular-nums shrink-0 whitespace-nowrap">
                 {summaryScope.receiptCount} chuyến
               </span>
             </div>
-            <div className="grid grid-cols-3 divide-x divide-slate-100">
-              <div className="p-3 sm:p-4 min-w-0">
+            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+              <div className="p-3 sm:p-4 min-w-0 border-r sm:border-r-0 border-slate-100">
                 <div className="text-[11px] sm:text-xs text-slate-500 truncate">Thực nhận</div>
                 <div className="text-sm sm:text-lg font-bold text-[#007070] tabular-nums mt-0.5 truncate">
                   {formatVnd(summaryScope.totalReceived)}
@@ -341,90 +327,108 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     : '0đ'}
                 </div>
               </div>
-              <div className="p-3 sm:p-4 min-w-0">
+              <div className="p-3 sm:p-4 min-w-0 border-r sm:border-r-0 border-slate-100">
                 <div className="text-[11px] sm:text-xs text-slate-500 truncate">Trước KM</div>
                 <div className="text-sm sm:text-lg font-semibold text-slate-700 tabular-nums mt-0.5 truncate">
                   {formatVnd(summaryScope.totalBeforeDiscount)}
+                </div>
+              </div>
+              <div className="p-3 sm:p-4 min-w-0">
+                <div className="text-[11px] sm:text-xs text-slate-500 truncate flex items-center gap-1">
+                  <IconTrips className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                  <span className="truncate">Km vận doanh</span>
+                </div>
+                <div
+                  data-testid="summary-scope-km"
+                  className="text-sm sm:text-lg font-bold text-sky-700 tabular-nums mt-0.5 truncate"
+                >
+                  {summaryScope.totalDistanceKm.toFixed(1)} km
                 </div>
               </div>
             </div>
           </div>
 
           {/* Thống kê thu nhập phân chia theo từng ngày */}
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 min-w-0">
-                <IconCalendar className="w-3.5 h-3.5 text-[#008080]" />
-                <span className="truncate">Theo ngày</span>
-                <span className="font-normal text-slate-500 tabular-nums shrink-0">
-                  ({dailyGroups.length})
-                </span>
-              </div>
-              {activeDayKey && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedDayKey(null)}
-                  className="min-h-[32px] px-2.5 rounded-lg text-xs font-medium text-[#007070] hover:bg-teal-50 transition-colors shrink-0"
-                >
-                  Tất cả
-                </button>
-              )}
-            </div>
-
-            <div className="divide-y divide-slate-100">
-              {dailyGroups.map((group) => {
-                const isSelected = activeDayKey === group.dayKey;
-                return (
+          {dailyGroups.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 min-w-0">
+                  <IconCalendar className="w-3.5 h-3.5 text-[#008080]" />
+                  <span className="truncate">Theo ngày</span>
+                  <span className="font-normal text-slate-500 tabular-nums shrink-0">
+                    ({dailyGroups.length})
+                  </span>
+                </div>
+                {activeDayKey && (
                   <button
-                    key={group.dayKey}
                     type="button"
-                    onClick={() =>
-                      setSelectedDayKey((prev) =>
-                        prev === group.dayKey ? null : group.dayKey
-                      )
-                    }
-                    className={`w-full min-h-[56px] px-4 py-3 text-left flex items-center justify-between gap-3 transition-colors ${
-                      isSelected
-                        ? 'bg-teal-50/70'
-                        : 'hover:bg-slate-50/80'
-                    }`}
+                    onClick={() => setSelectedDayKey(null)}
+                    className="min-h-[32px] px-2.5 rounded-lg text-xs font-medium text-[#007070] hover:bg-teal-50 transition-colors shrink-0"
                   >
-                    <div className="min-w-0">
-                      <div
-                        className={`text-sm font-semibold truncate ${
-                          isSelected ? 'text-[#007070]' : 'text-slate-900'
-                        }`}
-                      >
-                        {group.dayTitle}
-                      </div>
-                      <div className="text-xs text-slate-500 tabular-nums mt-0.5">
-                        {group.receipts.length} biên lai
-                        <span aria-hidden="true"> · </span>
-                        <span>
-                          Trước KM: {formatVnd(group.totalBeforeDiscount)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0 tabular-nums">
-                      <div className="text-sm font-bold text-[#007070]">
-                        {formatVnd(group.totalReceived)}
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {group.totalDiscount > 0 ? (
-                          <span className="text-amber-700 font-medium">
-                            KM -{formatVnd(group.totalDiscount)}
-                          </span>
-                        ) : (
-                          <span>Không KM</span>
-                        )}
-                      </div>
-                    </div>
+                    Tất cả
                   </button>
-                );
-              })}
+                )}
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {dailyGroups.map((group) => {
+                  const isSelected = activeDayKey === group.dayKey;
+                  return (
+                    <button
+                      key={group.dayKey}
+                      type="button"
+                      onClick={() =>
+                        setSelectedDayKey((prev) =>
+                          prev === group.dayKey ? null : group.dayKey
+                        )
+                      }
+                      className={`w-full min-h-[56px] px-4 py-3 text-left flex items-center justify-between gap-3 transition-colors ${
+                        isSelected
+                          ? 'bg-teal-50/70'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className={`text-sm font-semibold truncate ${
+                            isSelected ? 'text-[#007070]' : 'text-slate-900'
+                          }`}
+                        >
+                          {group.dayTitle}
+                        </div>
+                        <div className="text-xs text-slate-500 tabular-nums mt-0.5 truncate">
+                          {group.receipts.length} biên lai
+                          <span aria-hidden="true"> · </span>
+                          <span className="text-sky-700 font-medium">
+                            {group.totalDistanceKm.toFixed(1)} km
+                          </span>
+                          <span aria-hidden="true"> · </span>
+                          <span>
+                            Trước KM: {formatVnd(group.totalBeforeDiscount)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0 tabular-nums">
+                        <div className="text-sm font-bold text-[#007070]">
+                          {formatVnd(group.totalReceived)}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {group.totalDiscount > 0 ? (
+                            <span className="text-amber-700 font-medium">
+                              KM -{formatVnd(group.totalDiscount)}
+                            </span>
+                          ) : (
+                            <span>Không KM</span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
 
@@ -432,10 +436,18 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
           <IconHistory className="w-8 h-8 text-slate-300 mx-auto mb-2" />
           <div className="text-sm font-medium text-slate-700">
-            {history.length === 0 ? 'Chưa có biên lai' : 'Không tìm thấy'}
+            {history.length === 0
+              ? 'Chưa có biên lai'
+              : searched.length > 0
+                ? 'Không có biên lai trong khoảng thời gian này'
+                : 'Không tìm thấy'}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Biên lai đã quét hoặc in sẽ tự lưu tại đây.
+            {history.length === 0
+              ? 'Biên lai đã quét hoặc in sẽ tự lưu tại đây.'
+              : searched.length > 0
+                ? 'Thử chọn Tuần, Tháng hoặc Tất cả trên biểu đồ cột.'
+                : 'Thử từ khóa khác để tìm kiếm biên lai.'}
           </p>
         </div>
       ) : (
@@ -451,6 +463,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                 </span>
                 <div className="flex items-center gap-2 text-slate-600 tabular-nums">
                   <span>{group.receipts.length} chuyến</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-sky-700">
+                    {group.totalDistanceKm.toFixed(1)} km
+                  </span>
                   <span aria-hidden="true">·</span>
                   <span className="font-semibold text-[#007070]">
                     Thực nhận {formatVnd(group.totalReceived)}

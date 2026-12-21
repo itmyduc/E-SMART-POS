@@ -12,7 +12,9 @@ import {
   CameraOff,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Code2,
   Copy,
@@ -48,6 +50,7 @@ import {
   Share,
   ShieldCheck,
   Smartphone,
+  Square,
   SquarePen,
   Star,
   Trash2,
@@ -59,6 +62,8 @@ import {
   WifiOff,
   X,
   Zap,
+  ZoomIn,
+  ZoomOut,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -146,6 +151,11 @@ export const IconReceipt = createAppIcon(Receipt, ICON_STROKE.default, 'IconRece
 export const IconWallet = createAppIcon(Wallet, ICON_STROKE.default, 'IconWallet');
 export const IconHistory = createAppIcon(History, ICON_STROKE.default, 'IconHistory');
 export const IconInfo = createAppIcon(Info, ICON_STROKE.default, 'IconInfo');
+export const IconChevronLeft = createAppIcon(
+  ChevronLeft,
+  ICON_STROKE.subtle,
+  'IconChevronLeft'
+);
 export const IconChevronRight = createAppIcon(
   ChevronRight,
   ICON_STROKE.subtle,
@@ -186,6 +196,8 @@ export const IconImagePlus = createAppIcon(
 /** SF-style document/text OCR recognition icon (replaces cliché sparkles) */
 export const IconAiScan = createAppIcon(ScanText, ICON_STROKE.default, 'IconAiScan');
 export const IconExpand = createAppIcon(Maximize2, ICON_STROKE.default, 'IconExpand');
+export const IconZoomIn = createAppIcon(ZoomIn, ICON_STROKE.default, 'IconZoomIn');
+export const IconZoomOut = createAppIcon(ZoomOut, ICON_STROKE.default, 'IconZoomOut');
 
 // ---------------------------------------------------------------------------
 // CRUD, Actions & Security
@@ -197,6 +209,12 @@ export const IconEdit = createAppIcon(SquarePen, ICON_STROKE.default, 'IconEdit'
 export const IconDelete = createAppIcon(Trash2, ICON_STROKE.default, 'IconDelete');
 export const IconCopy = createAppIcon(Copy, ICON_STROKE.default, 'IconCopy');
 export const IconCheck = createAppIcon(Check, ICON_STROKE.emphasis, 'IconCheck');
+export const IconCheckSquare = createAppIcon(
+  CheckSquare,
+  ICON_STROKE.default,
+  'IconCheckSquare'
+);
+export const IconSquare = createAppIcon(Square, ICON_STROKE.default, 'IconSquare');
 export const IconEye = createAppIcon(Eye, ICON_STROKE.default, 'IconEye');
 export const IconEyeOff = createAppIcon(EyeOff, ICON_STROKE.default, 'IconEyeOff');
 export const IconLock = createAppIcon(Lock, ICON_STROKE.default, 'IconLock');

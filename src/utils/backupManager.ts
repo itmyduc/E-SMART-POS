@@ -1102,6 +1102,162 @@ export async function deleteBackupRecords(
   }
 }
 
+export interface DeleteBackupImagesResult {
+  deletedPaths: string[];
+  deletedCount: number;
+  freedBytes: number;
+  diskDeletedCount: number;
+  permissionWarning: string | null;
+  errors: string[];
+}
+
+function extractManagedImageFileName(relPath: string): string | null {
+  if (typeof relPath !== 'string') return null;
+  const prefix = `${BACKUP_IMAGES_SUBFOLDER}/`;
+  if (!relPath.startsWith(prefix)) return null;
+  const fileName = relPath.slice(prefix.length).trim();
+  if (
+    !fileName ||
+    fileName.includes('/') ||
+    fileName.includes('\\') ||
+    fileName === '.' ||
+    fileName === '..' ||
+    fileName.includes('..')
+  ) {
+    return null;
+  }
+  return fileName;
+}
+
+/**
+ * Deletes selected receipt image files strictly inside the app-managed backup Images folder.
+ * Never modifies receipt history, JSON backup snapshots, or files outside Backup/Images.
+ */
+export async function deleteBackupImages(
+  imagesToDelete: StoredImageRecord[],
+  options: { requestFolderPermissionIfNeeded?: boolean } = {}
+): Promise<DeleteBackupImagesResult> {
+  const result: DeleteBackupImagesResult = {
+    deletedPaths: [],
+    deletedCount: 0,
+    freedBytes: 0,
+    diskDeletedCount: 0,
+    permissionWarning: null,
+    errors: [],
+  };
+
+  if (imagesToDelete.length === 0) return result;
+
+  // Deduplicate by exact path and validate each entry belongs strictly to Images/
+  const uniqueTargets = new Map<
+    string,
+    { record: StoredImageRecord; fileName: string }
+  >();
+  for (const img of imagesToDelete) {
+    const fileName = extractManagedImageFileName(img.path);
+    if (!fileName) {
+      result.errors.push(`Bỏ qua đường dẫn ngoài thư mục ảnh sao lưu: ${img.path}`);
+      continue;
+    }
+    if (!uniqueTargets.has(img.path)) {
+      uniqueTargets.set(img.path, { record: img, fileName });
+    }
+  }
+
+  if (uniqueTargets.size === 0) {
+    return result;
+  }
+
+  // 1. Check Android storage permission & linked SAF / directory handle permission before touching disk
+  const bridge = getAndroidBridge();
+  let androidStoragePermitted = true;
+  if (bridge?.hasStoragePermission) {
+    androidStoragePermitted = Boolean(bridge.hasStoragePermission());
+    if (
+      !androidStoragePermitted &&
+      options.requestFolderPermissionIfNeeded &&
+      bridge.requestStoragePermission
+    ) {
+      androidStoragePermitted = Boolean(bridge.requestStoragePermission());
+    }
+    if (!androidStoragePermitted) {
+      result.permissionWarning =
+        'Ứng dụng Android chưa có quyền truy cập bộ nhớ để xóa bản sao trên thẻ nhớ; ảnh chỉ được xóa khỏi kho nội bộ của ứng dụng.';
+    }
+  }
+
+  let imagesDir: DirectoryHandleLike | null = null;
+  const dirHandle = await getSavedDirectoryHandle();
+  if (dirHandle) {
+    try {
+      const granted = await ensureFolderPermission(
+        dirHandle,
+        Boolean(options.requestFolderPermissionIfNeeded)
+      );
+      if (granted) {
+        try {
+          const resolved = await resolveBackupSubdirs(dirHandle, {
+            create: false,
+          });
+          imagesDir = resolved.imagesDir;
+        } catch {
+          // Backup/Images directory does not exist on disk yet — safe to skip disk delete
+          imagesDir = null;
+        }
+      } else {
+        result.permissionWarning = `Chưa có quyền ghi/xóa trên thư mục "${formatBackupFolderLabel(
+          dirHandle.name
+        )}". Ảnh đã được xóa khỏi kho ứng dụng; hãy cấp lại quyền thư mục nếu muốn đồng bộ xóa tệp trên máy.`;
+      }
+    } catch {
+      result.permissionWarning = `Không thể kiểm tra quyền thư mục "${formatBackupFolderLabel(
+        dirHandle.name
+      )}". Ảnh đã được xóa khỏi kho nội bộ.`;
+    }
+  }
+
+  // 2. Delete from IndexedDB STORE_IMAGES and, if permitted, from managed Backup/Images on disk
+  for (const [imgPath, { record, fileName }] of uniqueTargets.entries()) {
+    try {
+      await idbDelete(STORE_IMAGES, imgPath);
+      result.deletedPaths.push(imgPath);
+      result.deletedCount += 1;
+      result.freedBytes += Number.isFinite(record.byteSize) ? record.byteSize : 0;
+    } catch {
+      result.errors.push(`Không thể xóa ảnh ${fileName} khỏi kho sao lưu nội bộ.`);
+      continue;
+    }
+
+    if (imagesDir) {
+      try {
+        await imagesDir.removeEntry(fileName);
+        result.diskDeletedCount += 1;
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'NotFoundError')) {
+          result.permissionWarning =
+            result.permissionWarning ||
+            `Một số tệp ảnh trong thư mục "${formatBackupFolderLabel(
+              dirHandle?.name || ''
+            )}" không thể xóa do thay đổi quyền truy cập.`;
+        }
+      }
+    } else if (bridge?.deleteSafImage && androidStoragePermitted) {
+      try {
+        const deletedNative = await Promise.resolve(
+          bridge.deleteSafImage(fileName)
+        );
+        if (deletedNative) {
+          result.diskDeletedCount += 1;
+        }
+      } catch {
+        // Keep internal deletion intact even if native SAF bridge reports missing file
+      }
+    }
+  }
+
+  return result;
+}
+
 export class BackupNeedsPasswordError extends Error {
   constructor() {
     super('Tệp sao lưu này được bảo vệ bằng mật khẩu. Vui lòng nhập mật khẩu để khôi phục.');
@@ -1680,3 +1836,108 @@ export async function downloadBackupJsonToDevice(
     message: `Đã tải tệp "${fileName}" về thư mục Tải xuống (Downloads) trên máy.`,
   };
 }
+
+function blobToBase64Data(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () =>
+      reject(new Error('Không thể đọc dữ liệu tệp ảnh gốc để lưu.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Downloads the exact original backup receipt image Blob without re-encoding or quality loss.
+ * Prioritizes Android native bridge storage (Downloads) and falls back to browser Downloads.
+ */
+export async function downloadBackupImageToDevice(
+  imageRecord: StoredImageRecord
+): Promise<{ message: string }> {
+  if (!(imageRecord.blob instanceof Blob) || imageRecord.blob.size <= 0) {
+    throw new Error('Tệp ảnh không hợp lệ hoặc không còn tồn tại để tải xuống.');
+  }
+
+  const safeFileName =
+    extractManagedImageFileName(imageRecord.path) ||
+    `invoice_${Date.now()}.jpg`;
+
+  const bridge = getAndroidBridge();
+  if (bridge) {
+    if (bridge.hasStoragePermission && !bridge.hasStoragePermission()) {
+      const grantedNow = bridge.requestStoragePermission?.();
+      if (!grantedNow && !bridge.hasStoragePermission()) {
+        throw new Error(
+          'Ứng dụng chưa có quyền lưu ảnh vào bộ nhớ máy. Vui lòng cấp quyền truy cập bộ nhớ rồi thử tải lại.'
+        );
+      }
+    }
+
+    const base64 = await blobToBase64Data(imageRecord.blob);
+
+    if (bridge.savePngToDevice) {
+      const result = bridge.savePngToDevice(base64, safeFileName) || '';
+      if (result.startsWith('OK:')) {
+        const savedLocation = result.slice(3).trim();
+        return {
+          message: `Đã lưu ảnh "${safeFileName}" vào thiết bị (${savedLocation}).`,
+        };
+      }
+      if (result === 'PERMISSION_REQUIRED') {
+        throw new Error(
+          'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi nhấn tải ảnh lại.'
+        );
+      }
+      if (result.startsWith('ERR:')) {
+        throw new Error(`Không thể lưu ảnh vào bộ nhớ máy: ${result.slice(4)}`);
+      }
+    }
+
+    if (bridge.savePngBase64) {
+      const saved = bridge.savePngBase64(base64, safeFileName);
+      if (saved) {
+        return {
+          message: `Đã lưu ảnh "${safeFileName}" vào thư mục Download trên máy.`,
+        };
+      }
+    }
+
+    if (bridge.sharePngBase64) {
+      const shared = bridge.sharePngBase64(
+        base64,
+        safeFileName,
+        'file',
+        `Tải ảnh ${safeFileName}`,
+        `Ảnh hóa đơn sao lưu E-SMART POS (${safeFileName})`
+      );
+      if (shared) {
+        return {
+          message: `Đã mở hộp thoại lưu ảnh Android cho "${safeFileName}" — chọn Tệp / Download để lưu.`,
+        };
+      }
+    }
+  }
+
+  // Standard browser / Chrome Android direct download into Downloads folder using original lossless Blob
+  const url = URL.createObjectURL(imageRecord.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeFileName;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  window.setTimeout(() => {
+    if (a.parentNode) a.parentNode.removeChild(a);
+  }, 1500);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+  return {
+    message: `Đã tải ảnh "${safeFileName}" vào thư mục Download của thiết bị.`,
+  };
+}
+

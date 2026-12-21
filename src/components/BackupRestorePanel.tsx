@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { BackupImagePreviewModal } from './BackupImagePreviewModal';
 import {
   IconCheck,
+  IconCheckSquare,
   IconChevronDown,
   IconClose,
   IconCopy,
@@ -19,10 +22,12 @@ import {
   IconSearch,
   IconShare,
   IconShield,
+  IconSquare,
   IconStorage,
   IconSuccess,
   IconTile,
   IconUpload,
+  IconWarning,
   StatusDot,
 } from './AppIcons';
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
@@ -36,6 +41,7 @@ import {
   StoredImageRecord,
   SystemStoragePermissionState,
   buildBackupInfoJson,
+  deleteBackupImages,
   deleteBackupRecord,
   deleteBackupRecords,
   downloadBackupJsonToDevice,
@@ -133,10 +139,15 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   );
   const [infoJsonPreview, setInfoJsonPreview] =
     useState<BackupInfoJson | null>(null);
-  const [previewImageUrl, setPreviewImageUrl] = useState<{
-    path: string;
-    url: string;
-  } | null>(null);
+  const [previewImageRecord, setPreviewImageRecord] =
+    useState<StoredImageRecord | null>(null);
+  const [selectedImagePaths, setSelectedImagePaths] = useState<string[]>([]);
+  const [pendingImageDelete, setPendingImageDelete] = useState<
+    StoredImageRecord[] | null
+  >(null);
+  const [isDeletingImages, setIsDeletingImages] = useState(false);
+  const [folderNotice, setFolderNotice] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
 
   // Database history filters, search, expansion & pagination
   const [historyFilter, setHistoryFilter] = useState<
@@ -184,14 +195,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     refreshVault();
   }, [backupVersionTick, backupSettings.folderLabel]);
 
-  useEffect(() => {
-    return () => {
-      if (previewImageUrl) {
-        URL.revokeObjectURL(previewImageUrl.url);
-      }
-    };
-  }, [previewImageUrl]);
-
   const databaseTotalBytes = useMemo(
     () => records.reduce((s, r) => s + r.byteSize, 0),
     [records]
@@ -201,6 +204,33 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     const imgBytes = images.reduce((s, i) => s + i.byteSize, 0);
     return databaseTotalBytes + imgBytes;
   }, [databaseTotalBytes, images]);
+
+  const selectedImagePathSet = useMemo(() => {
+    const existing = new Set(images.map((img) => img.path));
+    return new Set(selectedImagePaths.filter((p) => existing.has(p)));
+  }, [images, selectedImagePaths]);
+
+  const selectedImages = useMemo(
+    () => images.filter((img) => selectedImagePathSet.has(img.path)),
+    [images, selectedImagePathSet]
+  );
+
+  const selectedImagesBytes = useMemo(
+    () => selectedImages.reduce((s, img) => s + img.byteSize, 0),
+    [selectedImages]
+  );
+
+  const allImagesSelected =
+    images.length > 0 && selectedImages.length === images.length;
+
+  const pendingDeleteBytes = useMemo(
+    () =>
+      (pendingImageDelete || []).reduce(
+        (s, img) => s + (Number.isFinite(img.byteSize) ? img.byteSize : 0),
+        0
+      ),
+    [pendingImageDelete]
+  );
 
   const filterCounts = useMemo(() => {
     let manual = 0;
@@ -343,15 +373,78 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       await refreshVault();
       if (res.granted) {
         setNotice(res.message);
+        if (showFolderModal) setFolderNotice(res.message);
       } else {
         setError(res.message);
+        if (showFolderModal) setFolderError(res.message);
       }
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Không thể yêu cầu quyền đọc/ghi thư mục hệ thống.'
-      );
+          : 'Không thể yêu cầu quyền đọc/ghi thư mục hệ thống.';
+      setError(msg);
+      if (showFolderModal) setFolderError(msg);
+    }
+  };
+
+  const handleToggleSelectImage = (path: string) => {
+    setSelectedImagePaths((prev) =>
+      prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]
+    );
+  };
+
+  const handleToggleSelectAllImages = () => {
+    if (allImagesSelected) {
+      setSelectedImagePaths([]);
+    } else {
+      setSelectedImagePaths(images.map((img) => img.path));
+    }
+  };
+
+  const handleConfirmDeleteImages = async () => {
+    if (!pendingImageDelete || pendingImageDelete.length === 0 || isDeletingImages) {
+      return;
+    }
+    setIsDeletingImages(true);
+    setFolderNotice(null);
+    setFolderError(null);
+    try {
+      const res = await deleteBackupImages(pendingImageDelete);
+      if (
+        previewImageRecord &&
+        res.deletedPaths.includes(previewImageRecord.path)
+      ) {
+        setPreviewImageRecord(null);
+      }
+      if (res.deletedPaths.length > 0) {
+        const deletedSet = new Set(res.deletedPaths);
+        setSelectedImagePaths((prev) => prev.filter((p) => !deletedSet.has(p)));
+      }
+      await refreshVault();
+
+      if (res.deletedCount > 0) {
+        const msg = `Đã xoá ${res.deletedCount} ảnh hóa đơn khỏi thư mục sao lưu (giải phóng ${formatBytes(res.freedBytes)}).`;
+        setFolderNotice(msg);
+        setNotice(msg);
+      }
+      if (res.permissionWarning) {
+        setFolderError(res.permissionWarning);
+      } else if (res.errors.length > 0) {
+        const errMsg = res.errors[0];
+        setFolderError(errMsg);
+        setError(errMsg);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể xoá ảnh hóa đơn đã chọn. Vui lòng thử lại.';
+      setFolderError(msg);
+      setError(msg);
+    } finally {
+      setIsDeletingImages(false);
+      setPendingImageDelete(null);
     }
   };
 
@@ -937,7 +1030,12 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowFolderModal(true)}
+              onClick={() => {
+                setFolderNotice(null);
+                setFolderError(null);
+                setShowFolderModal(true);
+                void refreshVault();
+              }}
               title="Mở thư mục sao lưu"
               className="min-h-[44px] min-w-0 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
             >
@@ -1510,7 +1608,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowFolderModal(false)}
+                onClick={() => {
+                  setShowFolderModal(false);
+                  setPreviewImageRecord(null);
+                  setPendingImageDelete(null);
+                  setSelectedImagePaths([]);
+                  setFolderNotice(null);
+                  setFolderError(null);
+                }}
                 title="Đóng"
                 aria-label="Đóng"
                 className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 shrink-0"
@@ -1558,7 +1663,21 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2">
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
+              {folderNotice && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2.5 text-xs text-emerald-800 flex items-start gap-2">
+                  <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                  <span className="flex-1 leading-relaxed">{folderNotice}</span>
+                </div>
+              )}
+
+              {folderError && (
+                <div className="rounded-xl border border-red-200 bg-red-50/90 px-3 py-2.5 text-xs text-red-800 flex items-start gap-2">
+                  <IconError className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                  <span className="flex-1 leading-relaxed">{folderError}</span>
+                </div>
+              )}
+
               {folderTab === 'database' &&
                 (records.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500">
@@ -1595,46 +1714,151 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                   ))
                 ))}
 
-              {folderTab === 'images' &&
-                (images.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
-                    Thư mục Images/ hiện chưa có ảnh hóa đơn nào.
-                  </div>
-                ) : (
-                  images.map((img) => (
-                    <div
-                      key={img.path}
-                      className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <IconFileImage className="w-4 h-4 text-[#008080]" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 font-mono truncate">
-                            {img.path}
-                          </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums">
-                            {formatBytes(img.byteSize)} · JPEG
-                          </div>
-                        </div>
+              {folderTab === 'images' && (
+                <div className="space-y-2.5">
+                  {((permState?.androidBridgeAvailable &&
+                    permState.androidStorageGranted === false) ||
+                    (permState?.folderLinked &&
+                      permState.folderPermission !== 'granted')) && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 flex items-center justify-between gap-2.5">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <IconWarning className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                        <p className="text-[11px] text-amber-900 leading-relaxed">
+                          Cần quyền ghi/xoá thư mục thiết bị để đồng bộ xoá bản
+                          sao ảnh trên bộ nhớ ngoài.
+                        </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (previewImageUrl) {
-                            URL.revokeObjectURL(previewImageUrl.url);
-                          }
-                          setPreviewImageUrl({
-                            path: img.path,
-                            url: URL.createObjectURL(img.blob),
-                          });
-                        }}
-                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+                        onClick={handleRequestReadWritePermission}
+                        className="min-h-[40px] px-3 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 text-[11px] font-semibold text-amber-900 shrink-0"
                       >
-                        Xem ảnh
+                        Cấp quyền
                       </button>
                     </div>
-                  ))
-                ))}
+                  )}
+
+                  {images.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      Thư mục Images/ hiện chưa có ảnh hóa đơn nào.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/85 p-2.5 flex items-center justify-between gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={handleToggleSelectAllImages}
+                          className="min-h-[44px] px-2.5 rounded-lg hover:bg-white flex items-center gap-2 text-xs font-semibold text-slate-800 transition-colors"
+                        >
+                          {allImagesSelected ? (
+                            <IconCheckSquare className="w-4 h-4 text-red-600" />
+                          ) : (
+                            <IconSquare className="w-4 h-4 text-slate-400" />
+                          )}
+                          <span>
+                            {allImagesSelected
+                              ? 'Bỏ chọn tất cả'
+                              : 'Chọn tất cả'}
+                          </span>
+                          <span className="text-[11px] font-normal text-slate-500 tabular-nums">
+                            ({selectedImages.length}/{images.length}
+                            {selectedImages.length > 0
+                              ? ` · ${formatBytes(selectedImagesBytes)}`
+                              : ''}
+                            )
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={
+                            selectedImages.length === 0 || isDeletingImages
+                          }
+                          onClick={() => setPendingImageDelete(selectedImages)}
+                          className="min-h-[44px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                        >
+                          <IconDelete className="w-4 h-4" />
+                          <span>
+                            {selectedImages.length > 0
+                              ? `Xoá ảnh đã chọn (${selectedImages.length})`
+                              : 'Xoá ảnh đã chọn'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {images.map((img) => {
+                          const isSelected = selectedImagePathSet.has(img.path);
+                          return (
+                            <div
+                              key={img.path}
+                              className={`rounded-xl border p-2.5 sm:p-3 flex items-center justify-between gap-2 transition-colors ${
+                                isSelected
+                                  ? 'border-red-300 bg-red-50/40'
+                                  : 'border-slate-200 bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleSelectImage(img.path)
+                                  }
+                                  aria-label={`Chọn ${img.path}`}
+                                  aria-pressed={isSelected}
+                                  className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center hover:bg-slate-100 shrink-0 transition-colors"
+                                >
+                                  {isSelected ? (
+                                    <IconCheckSquare className="w-5 h-5 text-red-600" />
+                                  ) : (
+                                    <IconSquare className="w-5 h-5 text-slate-400" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewImageRecord(img)}
+                                  title="Nhấn để xem ảnh"
+                                  className="min-w-0 flex-1 min-h-[44px] px-1.5 rounded-lg hover:bg-slate-50/90 flex items-center gap-2 text-left transition-colors"
+                                >
+                                  <IconFileImage className="w-4 h-4 text-[#008080] shrink-0" />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 font-mono truncate">
+                                      {img.path}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 tabular-nums">
+                                      {formatBytes(img.byteSize)} · JPEG
+                                    </div>
+                                  </div>
+                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewImageRecord(img)}
+                                  className="min-h-[44px] px-2.5 sm:px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+                                >
+                                  Xem ảnh
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingImageDelete([img])}
+                                  title="Xoá ảnh này"
+                                  aria-label={`Xoá ${img.path}`}
+                                  className="min-h-[44px] min-w-[44px] rounded-lg border border-red-200 bg-red-50/60 hover:bg-red-100 text-red-600 flex items-center justify-center transition-colors shrink-0"
+                                >
+                                  <IconDelete className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
               {folderTab === 'info' && infoJsonPreview && (
                 <div className="space-y-2.5">
@@ -1655,23 +1879,109 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                   </button>
                 </div>
               )}
-
-              {previewImageUrl && folderTab === 'images' && (
-                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center space-y-2">
-                  <div className="text-xs font-mono text-slate-700 truncate">
-                    {previewImageUrl.path}
-                  </div>
-                  <img
-                    src={previewImageUrl.url}
-                    alt={previewImageUrl.path}
-                    className="max-h-72 mx-auto rounded-lg border border-slate-200 bg-white"
-                  />
-                </div>
-              )}
             </div>
           </div>
         </div>
       )}
+
+      {/* Popup / Lightbox xem ảnh hóa đơn căn giữa toàn màn hình */}
+      <BackupImagePreviewModal
+        imageRecord={previewImageRecord}
+        images={images}
+        onSelectImage={(rec) => setPreviewImageRecord(rec)}
+        onClose={() => setPreviewImageRecord(null)}
+        onDelete={(rec) => setPendingImageDelete([rec])}
+        isDeleteDialogOpen={Boolean(
+          pendingImageDelete && pendingImageDelete.length > 0
+        )}
+      />
+
+      {/* Modal Xác nhận xoá ảnh hóa đơn trong thư mục sao lưu */}
+      {pendingImageDelete &&
+        pendingImageDelete.length > 0 &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-backup-images-title"
+          >
+            <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200/80 overflow-hidden">
+              <div className="p-5 text-center space-y-3">
+                <div className="w-11 h-11 mx-auto rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center">
+                  <IconDelete className="w-5 h-5" />
+                </div>
+
+                <div className="space-y-1.5">
+                  <h4
+                    id="delete-backup-images-title"
+                    className="text-base font-bold text-slate-900"
+                  >
+                    Xoá ảnh hóa đơn
+                  </h4>
+                  <p className="text-sm text-slate-700 leading-relaxed">
+                    Bạn có chắc chắn muốn xoá ảnh hóa đơn đã chọn không?
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-left space-y-1">
+                  <div className="text-xs font-semibold text-slate-800 tabular-nums">
+                    {pendingImageDelete.length} ảnh ·{' '}
+                    {formatBytes(pendingDeleteBytes)}
+                  </div>
+                  <div className="space-y-0.5">
+                    {pendingImageDelete.slice(0, 3).map((item) => (
+                      <div
+                        key={item.path}
+                        className="text-[11px] font-mono text-slate-500 truncate"
+                      >
+                        {item.path}
+                      </div>
+                    ))}
+                    {pendingImageDelete.length > 3 && (
+                      <div className="text-[11px] text-slate-500">
+                        …và {pendingImageDelete.length - 3} ảnh khác
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Chỉ xoá tệp ảnh trong thư mục sao lưu. Hóa đơn gốc, lịch sử
+                  chuyến đi và các bản sao lưu JSON vẫn được giữ nguyên.
+                </p>
+              </div>
+
+              <div className="p-3.5 border-t border-slate-100 bg-slate-50/70 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isDeletingImages}
+                  onClick={() => setPendingImageDelete(null)}
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 transition-colors disabled:opacity-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingImages}
+                  onClick={handleConfirmDeleteImages}
+                  className="min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  {isDeletingImages ? (
+                    <>
+                      <IconLoading className="w-4 h-4 animate-spin" />
+                      <span>Đang xoá...</span>
+                    </>
+                  ) : (
+                    <span>Xoá ảnh</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Modal Xem & Sao chép trực tiếp nội dung JSON */}
       {jsonModalRecord && (
