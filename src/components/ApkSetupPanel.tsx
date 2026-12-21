@@ -39,7 +39,7 @@ export const APK_META = {
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    'edc7843eee7b26644537f3a94f5eea67bea60981635797c266e1dac7ec214f4a',
+    '758f1bd2dacde6ec57774f9de1eaa0917e5263ae94ae83f9567a6ae6fd70a461',
   fileSha256:
     '986ba5291e894d45d9cb550d10fea08f26dcc9f7f271a0aaf6737403671d5633',
 };
