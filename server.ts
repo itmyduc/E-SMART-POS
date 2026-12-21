@@ -243,10 +243,11 @@ app.post('/api/extract-receipt', async (req, res) => {
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+  let vite: { middlewares: express.RequestHandler; close: () => Promise<void> } | null = null;
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
+    vite = await createViteServer({
       server: {
         middlewareMode: true,
         ws: { server: httpServer },
@@ -264,9 +265,50 @@ async function startServer() {
     }
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down server...`);
+    const forceTimer = setTimeout(() => process.exit(0), 2000);
+    forceTimer.unref();
+    httpServer.closeAllConnections?.();
+    httpServer.close(async () => {
+      try {
+        await vite?.close();
+      } catch {
+        // Ignore close errors during shutdown
+      }
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  const maxAttempts = 5;
+  let attempt = 0;
+
+  const listen = () => {
+    attempt += 1;
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server listening on http://0.0.0.0:${PORT}`);
+    });
+  };
+
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && attempt < maxAttempts && !shuttingDown) {
+      console.warn(
+        `Port ${PORT} busy (attempt ${attempt}/${maxAttempts}), retrying...`
+      );
+      setTimeout(listen, 500);
+      return;
+    }
+    console.error(`Server failed to start on port ${PORT}:`, err.message);
+    process.exit(1);
   });
+
+  listen();
 }
 
 startServer();

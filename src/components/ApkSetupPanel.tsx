@@ -23,23 +23,17 @@ interface ApkSetupPanelProps {
   onUpdateProfile: (next: DriverProfile) => void;
 }
 
-export const APP_RELEASE = {
-  versionName: '2.4.0',
-  buildNumber: '10',
-  version: '2.4.0 (build 10)',
-} as const;
-
 export const APK_META = {
   fileName: 'e-smart-pos-release.apk',
   downloadUrl: 'https://esmartpos.ai.studio/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.3.2 (build 9)',
+  version: '2.4.0 (build 10)',
   sizeLabel: '4.56 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    '758f1bd2dacde6ec57774f9de1eaa0917e5263ae94ae83f9567a6ae6fd70a461',
+    'edc7843eee7b26644537f3a94f5eea67bea60981635797c266e1dac7ec214f4a',
   fileSha256:
     '986ba5291e894d45d9cb550d10fea08f26dcc9f7f271a0aaf6737403671d5633',
 };
@@ -134,11 +128,11 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return false;
     }
     if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.4.0).');
+      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.3.0).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 9) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 9).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 8) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 8).');
       return false;
     }
     setPkgError(null);

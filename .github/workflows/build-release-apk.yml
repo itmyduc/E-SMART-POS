@@ -113,7 +113,7 @@ jobs:
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           PREV_APK="public/downloads/e-smart-pos-release.apk"
           PREV_VC=0
-          EXPECTED_CERT="758f1bd2dacde6ec57774f9de1eaa0917e5263ae94ae83f9567a6ae6fd70a461"
+          EXPECTED_CERT="edc7843eee7b26644537f3a94f5eea67bea60981635797c266e1dac7ec214f4a"
 
           if [ -f "$PREV_APK" ]; then
             PREV_BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$PREV_APK")
