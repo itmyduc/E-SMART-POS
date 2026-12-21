@@ -9,13 +9,13 @@ set -euo pipefail
 
 FIXED_APP_NAME="E-SMART POS"
 FIXED_APP_ID="com.esmartpos.app"
-EXPECTED_CERT_SHA256="${EXPECTED_CERT_SHA256:-5aff6840ddbfe8883a4f0b4b538cdce33fc458225a8009a6ce838e1b8ff35249}"
+EXPECTED_CERT_SHA256="${EXPECTED_CERT_SHA256:-b397004cb33e0a95d94be58e128e237a3adfc4882cbffce40369576c9cbcc6e3}"
 
 APP_NAME="${APP_NAME:-$FIXED_APP_NAME}"
 APP_ID="${APP_ID:-$FIXED_APP_ID}"
 VERSION_NAME="${VERSION_NAME:-2.4.0}"
 VERSION_CODE="${VERSION_CODE:-10}"
-KEYSTORE_PATH="${KEYSTORE_PATH:-./esmartpos-release.jks}"
+KEYSTORE_PATH="${KEYSTORE_PATH:-./android-upload.keystore}"
 KEY_ALIAS="${KEY_ALIAS:-esmartpos}"
 ENABLE_V2="${ENABLE_V2:-true}"
 ENABLE_V3="${ENABLE_V3:-true}"
@@ -198,5 +198,31 @@ if [ "$ACTUAL_PKG" != "$FIXED_APP_ID" ] || [ "$ACTUAL_VC" != "$VERSION_CODE" ] |
   exit 1
 fi
 
-sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
-echo "Hoan tat! File APK Release da ky tuong thich nang cap de nam tai: $OUT_APK"
+APK_SHA256="$(sha256sum "$OUT_APK" | awk '{print $1}')"
+echo "$APK_SHA256  e-smart-pos-release.apk" > "${OUT_APK}.sha256"
+echo "$APK_SHA256  e-smart-pos-release.apk" > "release-output/SHA256SUMS.txt"
+
+python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$ACTUAL_CERT" "$KEY_ALIAS" <<'PYEOF'
+import datetime, json, sys
+app_name, app_id, vn, vc, apk_sha, cert_sha, alias = sys.argv[1:8]
+info = {
+  "appName": app_name,
+  "applicationId": app_id,
+  "versionName": vn,
+  "versionCode": int(vc),
+  "apkFile": "e-smart-pos-release.apk",
+  "apkSha256": apk_sha,
+  "signingStatus": "signed_verified_v1_v2_v3",
+  "keystoreFile": "android-upload.keystore",
+  "keystoreFormat": "PKCS12",
+  "keyAlgorithm": "RSA 2048-bit (SHA256withRSA)",
+  "keyAlias": alias,
+  "certSha256": cert_sha,
+  "builtAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+}
+with open("release-output/release-info.json", "w", encoding="utf-8") as f:
+  json.dump(info, f, indent=2, ensure_ascii=False)
+  f.write("\n")
+PYEOF
+
+echo "Hoan tat! File APK Release da ky nam tai: $OUT_APK (kem SHA256SUMS.txt va release-info.json)"

@@ -112,7 +112,7 @@ jobs:
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           PREV_APK="public/downloads/e-smart-pos-release.apk"
           PREV_VC=0
-          EXPECTED_CERT="5aff6840ddbfe8883a4f0b4b538cdce33fc458225a8009a6ce838e1b8ff35249"
+          EXPECTED_CERT="b397004cb33e0a95d94be58e128e237a3adfc4882cbffce40369576c9cbcc6e3"
 
           if [ -f "$PREV_APK" ]; then
             PREV_BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$PREV_APK")
@@ -307,9 +307,31 @@ jobs:
 
           APK_SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
           echo "$APK_SHA256  $APK_NAME" > "${OUT_APK}.sha256"
+          echo "$APK_SHA256  $APK_NAME" > "release-output/SHA256SUMS.txt"
+          python3 -c "
+          import datetime, json
+          info = {
+            'appName': 'E-SMART POS',
+            'applicationId': '${ACTUAL_PKG}',
+            'versionName': '${ACTUAL_VN}',
+            'versionCode': int('${ACTUAL_VC}'),
+            'apkFile': '${APK_NAME}',
+            'apkSha256': '${APK_SHA256}',
+            'signingStatus': 'signed_verified_v1_v2_v3',
+            'keystoreFile': 'android-upload.keystore',
+            'keystoreFormat': 'PKCS12',
+            'keyAlgorithm': 'RSA 2048-bit (SHA256withRSA)',
+            'keyAlias': 'esmartpos',
+            'certSha256': '${ACTUAL_CERT}',
+            'builtAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          with open('release-output/release-info.json', 'w', encoding='utf-8') as f:
+            json.dump(info, f, indent=2, ensure_ascii=False)
+            f.write('\n')
+          "
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${ACTUAL_CERT}" >> "$GITHUB_OUTPUT"
-          echo "Xác nhận APK tương thích cài đè không mất dữ liệu: $ACTUAL_PKG v$ACTUAL_VN (Build $ACTUAL_VC)"
+          echo "Xác nhận APK hợp lệ: $ACTUAL_PKG v$ACTUAL_VN (Build $ACTUAL_VC)"
 
       - name: Tải lên Artifact APK Release đã ký
         uses: actions/upload-artifact@v4
@@ -318,6 +340,8 @@ jobs:
           path: |
             release-output/*.apk
             release-output/*.sha256
+            release-output/SHA256SUMS.txt
+            release-output/release-info.json
           retention-days: 30
 
       - name: 10. Tạo GitHub Release và đính kèm APK
@@ -331,9 +355,12 @@ jobs:
             - **APK File:** `${{ steps.meta.outputs.apk_name }}`
             - **APK SHA-256:** `${{ steps.verify.outputs.apk_sha256 }}`
             - **Signing Cert SHA-256:** `${{ steps.verify.outputs.cert_sha256 }}`
-            - **Tương thích nâng cấp:** Ký bằng **Keystore cố định mới** (RSA 2048-bit PKCS12, alias `esmartpos`, hạn 10.000 ngày). Nếu máy đang cài bản ký khóa cũ, vui lòng sao lưu dữ liệu trong ứng dụng trước khi gỡ bản cũ một lần duy nhất; mọi bản cập nhật sau sẽ cài đè trực tiếp không mất dữ liệu.
+            - **Keystore cố định:** `android-upload.keystore` (PKCS12 · RSA 2048-bit · alias `esmartpos` · hạn 10.000 ngày).
+            - **Lưu ý chữ ký Android:** Nếu máy đang cài APK ký bằng khóa cũ không có Proof of Rotation, vui lòng sao lưu dữ liệu trong ứng dụng trước khi chuyển sang khóa cố định mới; các bản phát hành sau dùng chung khóa này sẽ cài đè trực tiếp không mất dữ liệu.
           files: |
             release-output/*.apk
             release-output/*.sha256
+            release-output/SHA256SUMS.txt
+            release-output/release-info.json
           draft: false
           prerelease: false

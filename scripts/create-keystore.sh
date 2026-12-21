@@ -4,8 +4,10 @@ set -euo pipefail
 # Tao Android Keystore moi cho E-SMART POS (RSA 2048-bit, PKCS12, han 25 nam).
 # LUU Y: Khong dua file .jks hoac mat khau len GitHub! Sao luu an toan o noi rieng tu.
 
-KEYSTORE_PATH="${1:-./esmartpos-release.jks}"
+KEYSTORE_PATH="${1:-./android-upload.keystore}"
 KEY_ALIAS="${2:-esmartpos}"
+BACKUP_DIR="./keystore-backup"
+BACKUP_PATH="${BACKUP_DIR}/android-upload.keystore.bak"
 DNAME="${3:-CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN}"
 
 if ! command -v keytool >/dev/null 2>&1; then
@@ -27,8 +29,16 @@ keytool -genkeypair -v \
   -validity 10000 \
   -dname "$DNAME"
 
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+if [ ! -f "$BACKUP_PATH" ]; then
+  cp -n "$KEYSTORE_PATH" "$BACKUP_PATH"
+  chmod 400 "$BACKUP_PATH"
+fi
+
 echo ""
 echo "Da tao Keystore thanh cong tai: $KEYSTORE_PATH (alias: $KEY_ALIAS)"
-echo "HAY SAO LUU NGAY file $KEYSTORE_PATH va mat khau!"
+echo "Da tao ban sao luu chi doc tai: $BACKUP_PATH"
+echo "HAY SAO LUU NGAY file $KEYSTORE_PATH, $BACKUP_PATH va mat khau!"
 echo "De dung trong GitHub Actions Secret ANDROID_KEYSTORE_BASE64, chay:"
 echo "  base64 -w 0 \"$KEYSTORE_PATH\" | tr -d '\\n'"

@@ -33,7 +33,7 @@ export const APK_META = {
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    '5aff6840ddbfe8883a4f0b4b538cdce33fc458225a8009a6ce838e1b8ff35249',
+    'b397004cb33e0a95d94be58e128e237a3adfc4882cbffce40369576c9cbcc6e3',
   fileSha256:
     '986ba5291e894d45d9cb550d10fea08f26dcc9f7f271a0aaf6737403671d5633',
 };
@@ -163,7 +163,7 @@ export APP_ID="${sanitizedAppId}"
 export VERSION_NAME="${sanitizedVersionName}"
 export VERSION_CODE="${sanitizedVersionCode}"
 export KEY_ALIAS="${sanitizedAlias}"
-export KEYSTORE_PATH="./esmartpos-release.jks"
+export KEYSTORE_PATH="./android-upload.keystore"
 
 bash ./scripts/build-and-sign-apk.sh
 `;
@@ -175,16 +175,16 @@ bash ./scripts/build-and-sign-apk.sh
     const script = `#!/usr/bin/env bash
 set -euo pipefail
 # Tao Android Keystore moi cho ${sanitizedAppName} (${sanitizedAppId})
-# KHONG dua file .jks hoac mat khau len GitHub!
+# KHONG dua file .keystore hoac mat khau len GitHub!
 
-if [ -f "./esmartpos-release.jks" ]; then
-  echo "File ./esmartpos-release.jks da ton tai! Huy de tranh ghi de khoa ky cu."
+if [ -f "./android-upload.keystore" ]; then
+  echo "File ./android-upload.keystore da ton tai! Huy de tranh ghi de khoa ky cu."
   exit 1
 fi
 
 keytool -genkeypair -v \\
   -storetype PKCS12 \\
-  -keystore ./esmartpos-release.jks \\
+  -keystore ./android-upload.keystore \\
   -alias "${sanitizedAlias}" \\
   -keyalg RSA \\
   -keysize 2048 \\
@@ -257,7 +257,7 @@ keytool -genkeypair -v \\
           </div>
 
           <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-            Cấu hình <strong>E-SMART POS v{APK_META.version}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã chuyển sang <strong>chứng chỉ ký cố định mới</strong> (PKCS12 · RSA 2048-bit · alias <code className="font-mono">esmartpos</code> · hạn 10.000 ngày). Chạy GitHub Actions để xuất tệp <code className="font-mono">e-smart-pos-release.apk</code> đã ký V1/V2/V3.
+            Cấu hình <strong>E-SMART POS v{APK_META.version}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã đồng bộ <strong>Keystore cố định mới</strong> (<code className="font-mono">android-upload.keystore</code> · PKCS12 · RSA 2048-bit · alias <code className="font-mono">esmartpos</code> · hạn 10.000 ngày). Chạy GitHub Actions để xuất tệp <code className="font-mono">e-smart-pos-release.apk</code> đã ký V1/V2/V3.
           </div>
 
           <a
