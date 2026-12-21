@@ -32,8 +32,7 @@ export const APK_META = {
   sizeLabel: '4.56 MB',
   signerDn:
     'CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
-  sha256:
-    'b397004cb33e0a95d94be58e128e237a3adfc4882cbffce40369576c9cbcc6e3',
+  sha256: 'Tạo ngẫu nhiên khi đóng gói (khóa tạm thời)',
   fileSha256:
     '986ba5291e894d45d9cb550d10fea08f26dcc9f7f271a0aaf6737403671d5633',
 };
@@ -257,7 +256,7 @@ keytool -genkeypair -v \\
           </div>
 
           <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-            Cấu hình <strong>E-SMART POS v{APK_META.version}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã đồng bộ <strong>Keystore cố định mới</strong> (<code className="font-mono">android-upload.keystore</code> · PKCS12 · RSA 2048-bit · alias <code className="font-mono">esmartpos</code> · hạn 10.000 ngày). Chạy GitHub Actions để xuất tệp <code className="font-mono">e-smart-pos-release.apk</code> đã ký V1/V2/V3.
+            Cấu hình <strong>E-SMART POS v{APK_META.version}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã chuyển sang <strong>chế độ ký khóa tạm thời</strong> (RSA 2048-bit PKCS12 sinh tự động khi build, không lưu mật khẩu). Chạy GitHub Actions hoặc <code className="font-mono">build-and-sign-apk.sh</code> để xuất tệp <code className="font-mono">e-smart-pos-release.apk</code> đã ký V1/V2/V3.
           </div>
 
           <a

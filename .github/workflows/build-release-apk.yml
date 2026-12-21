@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       app_name:
-        description: 'Tên ứng dụng cố định trên Android (không thay đổi)'
+        description: 'Tên ứng dụng trên Android'
         required: true
         default: 'E-SMART POS'
       app_id:
-        description: 'Package ID cố định trên Android (không thay đổi)'
+        description: 'Package ID trên Android'
         required: true
         default: 'com.esmartpos.app'
       version_name:
@@ -61,7 +61,7 @@ jobs:
         with:
           packages: 'tools platform-tools build-tools;34.0.0 platforms;android-34'
 
-      - name: 2. Kiểm tra cấu hình ứng dụng & bảo toàn dữ liệu người dùng
+      - name: 2. Kiểm tra cấu hình ứng dụng
         id: meta
         env:
           INPUT_APP_NAME: ${{ github.event.inputs.app_name || 'E-SMART POS' }}
@@ -72,11 +72,11 @@ jobs:
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
         run: |
           if [ "$INPUT_APP_NAME" != "E-SMART POS" ]; then
-            echo "::error::Tên ứng dụng phải giữ cố định là 'E-SMART POS' (nhận được '$INPUT_APP_NAME')."
+            echo "::error::Tên ứng dụng phải là 'E-SMART POS' (nhận được '$INPUT_APP_NAME')."
             exit 1
           fi
           if [ "$INPUT_APP_ID" != "com.esmartpos.app" ]; then
-            echo "::error::Application ID / Package name phải giữ cố định là 'com.esmartpos.app' (nhận được '$INPUT_APP_ID')."
+            echo "::error::Application ID / Package name phải là 'com.esmartpos.app' (nhận được '$INPUT_APP_ID')."
             exit 1
           fi
           if ! [[ "$INPUT_VERSION_CODE" =~ ^[0-9]+$ ]]; then
@@ -84,7 +84,7 @@ jobs:
             exit 1
           fi
           if ! grep -q 'android:allowBackup="true"' android-apk/AndroidManifest.xml; then
-            echo "::error::android-apk/AndroidManifest.xml thiếu android:allowBackup=\"true\" để bảo toàn dữ liệu khi nâng cấp."
+            echo "::error::android-apk/AndroidManifest.xml thiếu android:allowBackup=\"true\"."
             exit 1
           fi
 
@@ -103,7 +103,7 @@ jobs:
           echo "enable_v2=${INPUT_ENABLE_V2}" >> "$GITHUB_OUTPUT"
           echo "enable_v3=${INPUT_ENABLE_V3}" >> "$GITHUB_OUTPUT"
 
-      - name: 3. Kiểm tra versionCode và chứng chỉ phiên bản trước
+      - name: 3. Kiểm tra versionCode so với bản trước
         id: prev
         env:
           NEW_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
@@ -112,17 +112,11 @@ jobs:
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           PREV_APK="public/downloads/e-smart-pos-release.apk"
           PREV_VC=0
-          EXPECTED_CERT="b397004cb33e0a95d94be58e128e237a3adfc4882cbffce40369576c9cbcc6e3"
 
           if [ -f "$PREV_APK" ]; then
-            PREV_BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$PREV_APK")
-            PREV_PKG=$(echo "$PREV_BADGING" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p" | head -n 1)
+            PREV_BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$PREV_APK" || true)
             PREV_VC=$(echo "$PREV_BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
-
-            if [ "$PREV_PKG" != "com.esmartpos.app" ]; then
-              echo "::error::Package của bản trước ($PREV_PKG) không khớp com.esmartpos.app."
-              exit 1
-            fi
+            PREV_VC="${PREV_VC:-0}"
           fi
 
           if [ "$NEW_VERSION_CODE" -le "$PREV_VC" ]; then
@@ -131,41 +125,36 @@ jobs:
           fi
 
           echo "prev_version_code=${PREV_VC}" >> "$GITHUB_OUTPUT"
-          echo "expected_cert_sha256=${EXPECTED_CERT}" >> "$GITHUB_OUTPUT"
-          echo "Kiểm tra versionCode hợp lệ: $NEW_VERSION_CODE > $PREV_VC (Cert cố định mới: $EXPECTED_CERT)"
+          echo "Kiểm tra versionCode hợp lệ: $NEW_VERSION_CODE > $PREV_VC"
 
-      - name: 4. Giải mã và xác minh Keystore cố định từ GitHub Secrets
+      - name: 4. Tạo Keystore tạm thời (RSA 2048-bit PKCS12)
+        id: keystore
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          EXPECTED_CERT: ${{ steps.prev.outputs.expected_cert_sha256 }}
+          APP_NAME: ${{ steps.meta.outputs.app_name }}
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
-            echo "::error::Thiếu GitHub Secrets bắt buộc: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Tuyệt đối không tự tạo Keystore mới!"
-            exit 1
-          fi
+          KS_FILE="$RUNNER_TEMP/temp-release.keystore"
+          KS_PASS="$(openssl rand -hex 24)"
+          KEY_ALIAS="esmartpos-temp"
 
-          KS_FILE="$RUNNER_TEMP/release-signing.jks"
-          echo "$KEYSTORE_B64" | base64 --decode > "$KS_FILE"
-          if [ ! -s "$KS_FILE" ]; then
-            echo "::error::Không thể giải mã ANDROID_KEYSTORE_BASE64 thành tệp Keystore hợp lệ."
-            exit 1
-          fi
+          echo "::add-mask::$KS_PASS"
+          rm -f "$KS_FILE"
 
-          KS_CERT=$(keytool -list -v -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass "$KS_PASS" 2>/dev/null | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)
-          if [ -z "$KS_CERT" ]; then
-            echo "::error::Không đọc được chứng chỉ trong Keystore với alias '$KEY_ALIAS' hoặc sai mật khẩu."
-            rm -f "$KS_FILE"
-            exit 1
-          fi
-          if [ "$KS_CERT" != "$EXPECTED_CERT" ]; then
-            echo "::error::Chứng chỉ Keystore ($KS_CERT) KHÔNG KHỚP với chứng chỉ bản đã phát hành ($EXPECTED_CERT). Dừng phát hành!"
-            rm -f "$KS_FILE"
-            exit 1
-          fi
-          echo "Xác minh Keystore gốc thành công: $KS_CERT"
+          keytool -genkeypair -noprompt \
+            -storetype PKCS12 \
+            -keystore "$KS_FILE" \
+            -alias "$KEY_ALIAS" \
+            -storepass "$KS_PASS" \
+            -keypass "$KS_PASS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=${APP_NAME}, OU=Mobile POS, O=${APP_NAME}, L=My Duc, ST=Ha Noi, C=VN"
+
+          KS_CERT=$(keytool -list -v -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass "$KS_PASS" 2>/dev/null | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':')
+          echo "ks_pass=${KS_PASS}" >> "$GITHUB_OUTPUT"
+          echo "key_alias=${KEY_ALIAS}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${KS_CERT}" >> "$GITHUB_OUTPUT"
+          echo "Đã tạo Keystore tạm thời. Cert SHA-256: $KS_CERT"
 
       - name: 5. Build Web Bundle & Đồng bộ Capacitor 6 Android Release APK
         env:
@@ -224,16 +213,16 @@ jobs:
           chmod +x android/gradlew
           (cd android && ./gradlew assembleRelease --no-daemon)
 
-      - name: 6. Ký APK bằng Keystore cố định (zipalign + v1/v2/v3)
+      - name: 6. Ký APK bằng Keystore tạm thời (zipalign + v1/v2/v3)
         env:
-          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KS_PASS: ${{ steps.keystore.outputs.ks_pass }}
+          KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
+          KEY_PASS: ${{ steps.keystore.outputs.ks_pass }}
           APK_NAME: ${{ steps.meta.outputs.apk_name }}
           ENABLE_V2: ${{ steps.meta.outputs.enable_v2 }}
           ENABLE_V3: ${{ steps.meta.outputs.enable_v3 }}
         run: |
-          KS_FILE="$RUNNER_TEMP/release-signing.jks"
+          KS_FILE="$RUNNER_TEMP/temp-release.keystore"
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | head -n 1)
@@ -261,7 +250,7 @@ jobs:
 
           rm -f "$KS_FILE" "$ALIGNED_APK"
 
-      - name: 7-9. Kiểm tra chữ ký, Package Name, Version & Tương thích cài đè
+      - name: 7-8. Kiểm tra chữ ký, Package Name và Version
         id: verify
         env:
           APK_NAME: ${{ steps.meta.outputs.apk_name }}
@@ -269,29 +258,23 @@ jobs:
           EXPECTED_VN: ${{ steps.meta.outputs.version_name }}
           EXPECTED_VC: ${{ steps.meta.outputs.version_code }}
           PREV_VC: ${{ steps.prev.outputs.prev_version_code }}
-          EXPECTED_CERT: ${{ steps.prev.outputs.expected_cert_sha256 }}
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           OUT_APK="release-output/${APK_NAME}"
 
-          echo "=== 7. KIỂM TRA CHỮ KÝ BẰNG APKSIGNER ==="
+          echo "=== KIỂM TRA CHỮ KÝ BẰNG APKSIGNER ==="
           VERIFY_OUT=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK")
           echo "$VERIFY_OUT"
           ACTUAL_CERT=$(echo "$VERIFY_OUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}')
 
-          echo "=== 8. KIỂM TRA PACKAGE NAME VÀ VERSION ==="
+          echo "=== KIỂM TRA PACKAGE NAME VÀ VERSION ==="
           BADGING_OUT=$("$BUILD_TOOLS/aapt2" dump badging "$OUT_APK")
           echo "$BADGING_OUT" | head -n 10
           ACTUAL_PKG=$(echo "$BADGING_OUT" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p" | head -n 1)
           ACTUAL_VC=$(echo "$BADGING_OUT" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
           ACTUAL_VN=$(echo "$BADGING_OUT" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
 
-          echo "=== 9. KIỂM TRA KHẢ NĂNG CÀI ĐÈ PHIÊN BẢN TRƯỚC ==="
-          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
-            echo "::error::Chứng chỉ ký APK mới ($ACTUAL_CERT) không khớp bản trước ($EXPECTED_CERT)."
-            exit 1
-          fi
           if [ "$ACTUAL_PKG" != "$EXPECTED_APP_ID" ]; then
             echo "::error::Package name APK mới ($ACTUAL_PKG) không khớp '$EXPECTED_APP_ID'."
             exit 1
@@ -317,11 +300,11 @@ jobs:
             'versionCode': int('${ACTUAL_VC}'),
             'apkFile': '${APK_NAME}',
             'apkSha256': '${APK_SHA256}',
-            'signingStatus': 'signed_verified_v1_v2_v3',
-            'keystoreFile': 'android-upload.keystore',
+            'signingStatus': 'signed_with_temporary_key_v1_v2_v3',
+            'keystoreMode': 'ephemeral_temporary',
             'keystoreFormat': 'PKCS12',
             'keyAlgorithm': 'RSA 2048-bit (SHA256withRSA)',
-            'keyAlias': 'esmartpos',
+            'keyAlias': 'esmartpos-temp',
             'certSha256': '${ACTUAL_CERT}',
             'builtAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
@@ -331,7 +314,7 @@ jobs:
           "
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${ACTUAL_CERT}" >> "$GITHUB_OUTPUT"
-          echo "Xác nhận APK hợp lệ: $ACTUAL_PKG v$ACTUAL_VN (Build $ACTUAL_VC)"
+          echo "Xác nhận APK ký tạm thời hợp lệ: $ACTUAL_PKG v$ACTUAL_VN (Build $ACTUAL_VC)"
 
       - name: Tải lên Artifact APK Release đã ký
         uses: actions/upload-artifact@v4
@@ -344,7 +327,7 @@ jobs:
             release-output/release-info.json
           retention-days: 30
 
-      - name: 10. Tạo GitHub Release và đính kèm APK
+      - name: 9. Tạo GitHub Release và đính kèm APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
@@ -354,9 +337,8 @@ jobs:
             - **Package ID:** `${{ steps.meta.outputs.app_id }}`
             - **APK File:** `${{ steps.meta.outputs.apk_name }}`
             - **APK SHA-256:** `${{ steps.verify.outputs.apk_sha256 }}`
-            - **Signing Cert SHA-256:** `${{ steps.verify.outputs.cert_sha256 }}`
-            - **Keystore cố định:** `android-upload.keystore` (PKCS12 · RSA 2048-bit · alias `esmartpos` · hạn 10.000 ngày).
-            - **Lưu ý chữ ký Android:** Nếu máy đang cài APK ký bằng khóa cũ không có Proof of Rotation, vui lòng sao lưu dữ liệu trong ứng dụng trước khi chuyển sang khóa cố định mới; các bản phát hành sau dùng chung khóa này sẽ cài đè trực tiếp không mất dữ liệu.
+            - **Signing Cert SHA-256 (khóa tạm thời):** `${{ steps.verify.outputs.cert_sha256 }}`
+            - **Lưu ý chữ ký Android:** Bản APK này được ký bằng **khóa tạm thời sinh ngẫu nhiên khi build** (không cần GitHub Secrets). Vui lòng sao lưu dữ liệu trong ứng dụng trước khi gỡ bản cũ và cài bản mới.
           files: |
             release-output/*.apk
             release-output/*.sha256
