@@ -4,7 +4,7 @@ set -euo pipefail
 # Tao Android Keystore moi cho E-SMART POS (RSA 2048-bit, PKCS12, han 25 nam).
 # LUU Y: Khong dua file .jks hoac mat khau len GitHub! Sao luu an toan o noi rieng tu.
 
-KEYSTORE_PATH="${1:-./esmart-pos-release.jks}"
+KEYSTORE_PATH="${1:-./esmartpos-release.jks}"
 KEY_ALIAS="${2:-esmartpos}"
 DNAME="${3:-CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN}"
 
@@ -24,7 +24,7 @@ keytool -genkeypair -v \
   -alias "$KEY_ALIAS" \
   -keyalg RSA \
   -keysize 2048 \
-  -validity 9125 \
+  -validity 10000 \
   -dname "$DNAME"
 
 echo ""

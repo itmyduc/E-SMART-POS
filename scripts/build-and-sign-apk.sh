@@ -9,13 +9,13 @@ set -euo pipefail
 
 FIXED_APP_NAME="E-SMART POS"
 FIXED_APP_ID="com.esmartpos.app"
-EXPECTED_CERT_SHA256="${EXPECTED_CERT_SHA256:-edc7843eee7b26644537f3a94f5eea67bea60981635797c266e1dac7ec214f4a}"
+EXPECTED_CERT_SHA256="${EXPECTED_CERT_SHA256:-5aff6840ddbfe8883a4f0b4b538cdce33fc458225a8009a6ce838e1b8ff35249}"
 
 APP_NAME="${APP_NAME:-$FIXED_APP_NAME}"
 APP_ID="${APP_ID:-$FIXED_APP_ID}"
 VERSION_NAME="${VERSION_NAME:-2.4.0}"
 VERSION_CODE="${VERSION_CODE:-10}"
-KEYSTORE_PATH="${KEYSTORE_PATH:-./esmart-pos-release.jks}"
+KEYSTORE_PATH="${KEYSTORE_PATH:-./esmartpos-release.jks}"
 KEY_ALIAS="${KEY_ALIAS:-esmartpos}"
 ENABLE_V2="${ENABLE_V2:-true}"
 ENABLE_V3="${ENABLE_V3:-true}"
@@ -36,8 +36,7 @@ if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-SAFE_PREFIX="$(echo "$APP_NAME" | tr -cd '[:alnum:] ._-' | tr ' ' '-' | tr -s '-')"
-OUT_APK="release-output/${SAFE_PREFIX}-v${VERSION_NAME}-b${VERSION_CODE}-release.apk"
+OUT_APK="release-output/e-smart-pos-release.apk"
 
 if [ ! -f "$KEYSTORE_PATH" ]; then
   echo "LOI NGHIEM TRONG: Khong tim thay Keystore goc tai: $KEYSTORE_PATH"
@@ -82,10 +81,6 @@ if [ -f "$PREV_APK_PATH" ]; then
   fi
   if [ -n "$PREV_VC" ]; then
     PREV_VERSION_CODE="$PREV_VC"
-  fi
-  PREV_CERT_FROM_APK="$("$BUILD_TOOLS/apksigner" verify --print-certs "$PREV_APK_PATH" 2>/dev/null | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}' || true)"
-  if [ -n "$PREV_CERT_FROM_APK" ]; then
-    EXPECTED_CERT_SHA256="$PREV_CERT_FROM_APK"
   fi
 fi
 

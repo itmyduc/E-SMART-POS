@@ -8,6 +8,8 @@ coverage/
 !.env.example
 *.jks
 *.keystore
+*.p12
+.secrets/
 keystore.properties
 release-output/
 *.idsig

@@ -88,8 +88,7 @@ jobs:
             exit 1
           fi
 
-          SAFE_FILE_PREFIX="E-SMART-POS"
-          APK_NAME="${SAFE_FILE_PREFIX}-v${INPUT_VERSION_NAME}-b${INPUT_VERSION_CODE}-release.apk"
+          APK_NAME="e-smart-pos-release.apk"
           RELEASE_TAG="v${INPUT_VERSION_NAME}-b${INPUT_VERSION_CODE}"
           if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
             RELEASE_TAG="${GITHUB_REF#refs/tags/}"
@@ -113,20 +112,16 @@ jobs:
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           PREV_APK="public/downloads/e-smart-pos-release.apk"
           PREV_VC=0
-          EXPECTED_CERT="edc7843eee7b26644537f3a94f5eea67bea60981635797c266e1dac7ec214f4a"
+          EXPECTED_CERT="5aff6840ddbfe8883a4f0b4b538cdce33fc458225a8009a6ce838e1b8ff35249"
 
           if [ -f "$PREV_APK" ]; then
             PREV_BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$PREV_APK")
             PREV_PKG=$(echo "$PREV_BADGING" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p" | head -n 1)
             PREV_VC=$(echo "$PREV_BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
-            PREV_CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "$PREV_APK" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}')
 
             if [ "$PREV_PKG" != "com.esmartpos.app" ]; then
               echo "::error::Package của bản trước ($PREV_PKG) không khớp com.esmartpos.app."
               exit 1
-            fi
-            if [ -n "$PREV_CERT" ]; then
-              EXPECTED_CERT="$PREV_CERT"
             fi
           fi
 
@@ -137,7 +132,7 @@ jobs:
 
           echo "prev_version_code=${PREV_VC}" >> "$GITHUB_OUTPUT"
           echo "expected_cert_sha256=${EXPECTED_CERT}" >> "$GITHUB_OUTPUT"
-          echo "Kiểm tra versionCode hợp lệ: $NEW_VERSION_CODE > $PREV_VC (Cert gốc: $EXPECTED_CERT)"
+          echo "Kiểm tra versionCode hợp lệ: $NEW_VERSION_CODE > $PREV_VC (Cert cố định mới: $EXPECTED_CERT)"
 
       - name: 4. Giải mã và xác minh Keystore cố định từ GitHub Secrets
         env:
@@ -336,7 +331,7 @@ jobs:
             - **APK File:** `${{ steps.meta.outputs.apk_name }}`
             - **APK SHA-256:** `${{ steps.verify.outputs.apk_sha256 }}`
             - **Signing Cert SHA-256:** `${{ steps.verify.outputs.cert_sha256 }}`
-            - **Tương thích nâng cấp:** Giữ cố định chữ ký & định danh, hỗ trợ cài đè trực tiếp không mất dữ liệu người dùng.
+            - **Tương thích nâng cấp:** Ký bằng **Keystore cố định mới** (RSA 2048-bit PKCS12, alias `esmartpos`, hạn 10.000 ngày). Nếu máy đang cài bản ký khóa cũ, vui lòng sao lưu dữ liệu trong ứng dụng trước khi gỡ bản cũ một lần duy nhất; mọi bản cập nhật sau sẽ cài đè trực tiếp không mất dữ liệu.
           files: |
             release-output/*.apk
             release-output/*.sha256
