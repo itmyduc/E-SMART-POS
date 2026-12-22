@@ -27,6 +27,8 @@ export interface ActivityLogEntry {
   type:
     | 'receipt_created'
     | 'receipt_printed'
+    | 'passenger_updated'
+    | 'company_updated'
     | 'profile_updated'
     | 'payment_updated'
     | 'backup_manual'

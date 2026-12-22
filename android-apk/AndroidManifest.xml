@@ -21,6 +21,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Read-only Phone Contacts permission for optional passenger selection -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <!-- Allow launching RawBT, Zalo, Phone, Email, and System Document Picker apps -->
     <queries>
         <package android:name="ru.a402d.rawbtprinter" />

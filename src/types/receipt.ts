@@ -18,6 +18,9 @@ export interface ReceiptData {
   printed_at: string; // DD/MM/YYYY HH:mm
   source: ReceiptSource;
   created_at_iso: string;
+  passengerName?: string;
+  passengerContactId?: string;
+  companyName?: string;
 }
 
 export interface DriverProfile {

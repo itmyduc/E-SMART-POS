@@ -433,6 +433,94 @@ export default function App() {
     });
   };
 
+  const handleUpdateReceiptPassenger = (
+    id: string,
+    passengerName: string | undefined,
+    passengerContactId?: string
+  ) => {
+    const cleaned = passengerName?.trim().replace(/\s+/g, ' ') || undefined;
+    const contactId = cleaned ? passengerContactId : undefined;
+
+    setHistory((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const next: ReceiptData = { ...item };
+        if (cleaned) {
+          next.passengerName = cleaned;
+        } else {
+          delete next.passengerName;
+        }
+        if (contactId) {
+          next.passengerContactId = contactId;
+        } else {
+          delete next.passengerContactId;
+        }
+        return next;
+      })
+    );
+
+    setReceipt((prev) => {
+      if (prev.id !== id) return prev;
+      const next: ReceiptData = { ...prev };
+      if (cleaned) {
+        next.passengerName = cleaned;
+      } else {
+        delete next.passengerName;
+      }
+      if (contactId) {
+        next.passengerContactId = contactId;
+      } else {
+        delete next.passengerContactId;
+      }
+      return next;
+    });
+
+    appendActivityLog(
+      'passenger_updated',
+      cleaned
+        ? `Gán người đi "${cleaned}" cho hóa đơn ${id}`
+        : `Xóa tên người đi khỏi hóa đơn ${id}`
+    );
+  };
+
+  const handleUpdateReceiptCompany = (
+    id: string,
+    companyName: string | undefined
+  ) => {
+    const cleaned = companyName?.trim().replace(/\s+/g, ' ') || undefined;
+
+    setHistory((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const next: ReceiptData = { ...item };
+        if (cleaned) {
+          next.companyName = cleaned;
+        } else {
+          delete next.companyName;
+        }
+        return next;
+      })
+    );
+
+    setReceipt((prev) => {
+      if (prev.id !== id) return prev;
+      const next: ReceiptData = { ...prev };
+      if (cleaned) {
+        next.companyName = cleaned;
+      } else {
+        delete next.companyName;
+      }
+      return next;
+    });
+
+    appendActivityLog(
+      'company_updated',
+      cleaned
+        ? `Gán công ty "${cleaned}" cho hóa đơn ${id}`
+        : `Xóa tên công ty khỏi hóa đơn ${id}`
+    );
+  };
+
   const handleRestoreBackup = (payload: {
     history: ReceiptData[];
     profile?: DriverProfile;
@@ -443,8 +531,8 @@ export default function App() {
 
     setHistory((prev) => {
       const merged: ReceiptData[] = [];
-      const seenIds = new Set<string>();
-      const seenFingerprints = new Set<string>();
+      const seenIds = new Map<string, number>();
+      const seenFingerprints = new Map<string, number>();
 
       const makeFingerprint = (item: ReceiptData) => {
         const order = (item.order_id || '').trim().toUpperCase();
@@ -455,11 +543,31 @@ export default function App() {
 
       for (const item of [...payload.history, ...prev]) {
         const fp = makeFingerprint(item);
-        if (seenIds.has(item.id) || (fp && seenFingerprints.has(fp))) {
+        const dupIdx =
+          seenIds.get(item.id) ?? (fp ? seenFingerprints.get(fp) : undefined);
+        if (dupIdx !== undefined) {
+          // Preserve existing passengerName and companyName if the duplicate copy did not include them
+          const existing = merged[dupIdx];
+          const needsPassenger = !existing.passengerName && Boolean(item.passengerName);
+          const needsCompany = !existing.companyName && Boolean(item.companyName);
+          if (needsPassenger || needsCompany) {
+            merged[dupIdx] = {
+              ...existing,
+              ...(needsPassenger
+                ? {
+                    passengerName: item.passengerName,
+                    passengerContactId:
+                      existing.passengerContactId || item.passengerContactId,
+                  }
+                : {}),
+              ...(needsCompany ? { companyName: item.companyName } : {}),
+            };
+          }
           continue;
         }
-        seenIds.add(item.id);
-        if (fp) seenFingerprints.add(fp);
+        const nextIdx = merged.length;
+        seenIds.set(item.id, nextIdx);
+        if (fp) seenFingerprints.set(fp, nextIdx);
         merged.push(item);
       }
 
@@ -988,6 +1096,8 @@ export default function App() {
                 }
                 onClearHistory={() => setHistory([])}
                 onNavigateCreate={() => setActiveTab('create')}
+                onUpdateReceiptPassenger={handleUpdateReceiptPassenger}
+                onUpdateReceiptCompany={handleUpdateReceiptCompany}
               />
             ) : activeTab === 'about' ? (
               <DeveloperAboutPanel
@@ -1059,6 +1169,8 @@ export default function App() {
               }
               onClearHistory={() => setHistory([])}
               onNavigateCreate={() => setActiveTab('create')}
+              onUpdateReceiptPassenger={handleUpdateReceiptPassenger}
+              onUpdateReceiptCompany={handleUpdateReceiptCompany}
             />
           )}
 
