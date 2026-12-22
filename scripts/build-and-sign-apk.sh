@@ -69,7 +69,7 @@ fi
 
 export KS_PASS KEY_PASS
 
-for cmd in node npm java keytool openssl python3; do
+for cmd in node npm java jar keytool jarsigner openssl python3; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "LOI: Chua cai dat '$cmd'. Vui long cai Node.js 20+, Java 17 (JDK), OpenSSL va Python 3."
     exit 1
@@ -100,7 +100,18 @@ if [ "$KS_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
   echo "Dung phat hanh ngay lap tuc. Tuyet doi khong thay the Keystore."
   exit 1
 fi
-echo "Xac nhan Keystore co dinh hop le: $KS_CERT_SHA256 (alias: $KEY_ALIAS)"
+
+PROBE_DIR="$(mktemp -d)"
+trap 'rm -rf "$PROBE_DIR"' EXIT
+echo "probe" > "$PROBE_DIR/probe.txt"
+jar cf "$PROBE_DIR/probe.jar" -C "$PROBE_DIR" probe.txt
+if ! jarsigner -keystore "$KEYSTORE_PATH" -storepass:env KS_PASS -keypass:env KEY_PASS "$PROBE_DIR/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
+  echo "LOI: ANDROID_KEY_PASSWORD khong mo duoc khoa rieng cho alias '$KEY_ALIAS' (voi dinh dang PKCS12, ANDROID_KEY_PASSWORD phai bang ANDROID_KEYSTORE_PASSWORD)."
+  exit 1
+fi
+rm -rf "$PROBE_DIR"
+trap - EXIT
+echo "Xac nhan Keystore co dinh, alias va khoa rieng hop le: $KS_CERT_SHA256 (alias: $KEY_ALIAS)"
 
 PREV_VERSION_CODE=0
 if [ -f "$PREV_APK_PATH" ]; then
@@ -151,6 +162,10 @@ if [ ! -d android ]; then
 fi
 npx cap sync android
 python3 scripts/merge-android-manifest.py android-apk/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+if ! grep -q 'android:allowBackup="true"' android/app/src/main/AndroidManifest.xml; then
+  echo "LOI: Manifest sau khi gop thieu android:allowBackup=\"true\"."
+  exit 1
+fi
 if [ -d android-apk/res ]; then
   echo "Syncing unified E-SMART POS Android icons & splash screen resources..."
   cp -rf android-apk/res/. android/app/src/main/res/
@@ -178,9 +193,9 @@ PYEOF
 
 echo "3/4 Building unsigned Release APK with Gradle..."
 chmod +x android/gradlew
-(cd android && ./gradlew assembleRelease --no-daemon)
+(cd android && GRADLE_OPTS="-Xmx2048m -Dorg.gradle.daemon=false" ./gradlew assembleRelease --no-daemon)
 
-UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | head -n 1)"
+UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)"
 if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
   echo "LOI: Khong tim thay file APK Release chua ky sau khi chay Gradle."
   exit 1

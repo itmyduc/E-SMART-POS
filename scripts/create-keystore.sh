@@ -8,7 +8,9 @@ KEYSTORE_PATH="${1:-./android-upload.keystore}"
 KEY_ALIAS="${2:-esmartpos}"
 BACKUP_DIR="./keystore-backup"
 BACKUP_PATH="${BACKUP_DIR}/android-upload.keystore.bak"
-DNAME="${3:-CN=E-SMART POS, OU=Mobile POS, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN}"
+# LUU Y QUAN TRONG: Chi dung khi khoi tao app moi hoac du an chua phat hanh.
+# TUYET DOI KHONG chay script nay de thay the Keystore co dinh dang duoc su dung!
+DNAME="${3:-CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN}"
 
 if ! command -v keytool >/dev/null 2>&1; then
   echo "Loi: Chua cai dat keytool (co san trong Java JDK 17)."

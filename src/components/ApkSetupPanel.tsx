@@ -128,11 +128,11 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return false;
     }
     if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.3.0).');
+      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.4.0).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 8) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 8).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 9) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 9).');
       return false;
     }
     setPkgError(null);

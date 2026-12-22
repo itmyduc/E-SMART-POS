@@ -65,17 +65,19 @@ jobs:
       - name: Cài đặt Android SDK Build Tools (API 34)
         uses: android-actions/setup-android@v3
         with:
-          packages: 'tools platform-tools build-tools;34.0.0 platforms;android-34'
+          packages: 'platform-tools build-tools;34.0.0 platforms;android-34'
 
       - name: 2. Kiểm tra cấu hình ứng dụng
         id: meta
         env:
           INPUT_APP_NAME: ${{ github.event.inputs.app_name || 'E-SMART POS' }}
           INPUT_APP_ID: ${{ github.event.inputs.app_id || 'com.esmartpos.app' }}
-          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '2.4.0' }}
-          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '10' }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
           INPUT_ENABLE_V2: ${{ github.event.inputs.enable_v2 || 'true' }}
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
+          GITHUB_EVENT_NAME_VAL: ${{ github.event_name }}
+          GITHUB_REF_VAL: ${{ github.ref }}
         run: |
           if [ "$INPUT_APP_NAME" != "$FIXED_APP_NAME" ]; then
             echo "::error::Tên ứng dụng phải là '$FIXED_APP_NAME' (nhận được '$INPUT_APP_NAME')."
@@ -85,8 +87,34 @@ jobs:
             echo "::error::Application ID / Package name phải là '$FIXED_APP_ID' (nhận được '$INPUT_APP_ID')."
             exit 1
           fi
-          if ! [[ "$INPUT_VERSION_CODE" =~ ^[0-9]+$ ]]; then
-            echo "::error::versionCode không hợp lệ: '$INPUT_VERSION_CODE'."
+
+          VERSION_NAME="$INPUT_VERSION_NAME"
+          VERSION_CODE="$INPUT_VERSION_CODE"
+          RELEASE_TAG=""
+
+          if [ "$GITHUB_EVENT_NAME_VAL" = "push" ] && [[ "$GITHUB_REF_VAL" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF_VAL#refs/tags/}"
+            if [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+(\.[0-9]+)?)-b([0-9]+)$ ]]; then
+              VERSION_NAME="${BASH_REMATCH[1]}"
+              VERSION_CODE="${BASH_REMATCH[3]}"
+            else
+              echo "::error::Tag push '$RELEASE_TAG' phải theo định dạng vX.Y.Z-bN (VD: v2.4.0-b10) để xác định chính xác versionName và versionCode."
+              exit 1
+            fi
+          fi
+
+          VERSION_NAME="${VERSION_NAME:-2.4.0}"
+          VERSION_CODE="${VERSION_CODE:-10}"
+          if [ -z "$RELEASE_TAG" ]; then
+            RELEASE_TAG="v${VERSION_NAME}-b${VERSION_CODE}"
+          fi
+
+          if ! [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::versionName không hợp lệ: '$VERSION_NAME'."
+            exit 1
+          fi
+          if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::versionCode không hợp lệ: '$VERSION_CODE'."
             exit 1
           fi
           if ! grep -q 'android:allowBackup="true"' android-apk/AndroidManifest.xml; then
@@ -95,10 +123,8 @@ jobs:
           fi
 
           APK_NAME="e-smart-pos-release.apk"
-          RELEASE_TAG="v${INPUT_VERSION_NAME}-b${INPUT_VERSION_CODE}"
-          if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
-            RELEASE_TAG="${GITHUB_REF#refs/tags/}"
-          fi
+          INPUT_VERSION_NAME="$VERSION_NAME"
+          INPUT_VERSION_CODE="$VERSION_CODE"
 
           echo "app_name=${FIXED_APP_NAME}" >> "$GITHUB_OUTPUT"
           echo "app_id=${FIXED_APP_ID}" >> "$GITHUB_OUTPUT"
@@ -154,7 +180,11 @@ jobs:
           KS_FILE="$RUNNER_TEMP/E-SMART-POS-KEYSTORE.p12"
           rm -f "$KS_FILE"
 
-          printf '%s' "$KS_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS_FILE"
+          if ! printf '%s' "$KS_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS_FILE" 2>/dev/null; then
+            echo "::error::Giải mã ANDROID_KEYSTORE_BASE64 thất bại (chuỗi Base64 không hợp lệ)."
+            rm -f "$KS_FILE"
+            exit 1
+          fi
           chmod 600 "$KS_FILE"
 
           if [ ! -s "$KS_FILE" ]; then
@@ -167,7 +197,7 @@ jobs:
             | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)
 
           if [ -z "$KS_CERT" ]; then
-            echo "::error::Không đọc được chứng chỉ SHA-256 từ Keystore. Kiểm tra lại ANDROID_KEYSTORE_PASSWORD và ANDROID_KEY_ALIAS (định dạng PKCS12 yêu cầu ANDROID_KEY_PASSWORD giống ANDROID_KEYSTORE_PASSWORD)."
+            echo "::error::Không đọc được chứng chỉ SHA-256 từ Keystore. Kiểm tra lại ANDROID_KEYSTORE_PASSWORD và ANDROID_KEY_ALIAS."
             rm -f "$KS_FILE"
             exit 1
           fi
@@ -178,8 +208,19 @@ jobs:
             exit 1
           fi
 
+          PROBE_DIR="$RUNNER_TEMP/ks-probe"
+          rm -rf "$PROBE_DIR" && mkdir -p "$PROBE_DIR"
+          echo "probe" > "$PROBE_DIR/probe.txt"
+          jar cf "$PROBE_DIR/probe.jar" -C "$PROBE_DIR" probe.txt
+          if ! jarsigner -keystore "$KS_FILE" -storepass:env KS_PASS -keypass:env KEY_PASS "$PROBE_DIR/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::ANDROID_KEY_PASSWORD không mở được khóa riêng cho alias '$KEY_ALIAS' (lưu ý với định dạng PKCS12, ANDROID_KEY_PASSWORD phải trùng ANDROID_KEYSTORE_PASSWORD)."
+            rm -rf "$PROBE_DIR" "$KS_FILE"
+            exit 1
+          fi
+          rm -rf "$PROBE_DIR"
+
           echo "cert_sha256=${KS_CERT}" >> "$GITHUB_OUTPUT"
-          echo "Xác nhận Keystore cố định hợp lệ (alias: $KEY_ALIAS, Cert SHA-256: $KS_CERT)."
+          echo "Xác nhận Keystore cố định, alias và mật khẩu khóa riêng đều hợp lệ (alias: $KEY_ALIAS, Cert SHA-256: $KS_CERT)."
 
       - name: 5. Build Web Bundle & Đồng bộ Capacitor 6 Android Release APK
         env:
@@ -208,6 +249,10 @@ jobs:
           fi
           npx cap sync android
           python3 scripts/merge-android-manifest.py android-apk/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android:allowBackup="true"' android/app/src/main/AndroidManifest.xml; then
+            echo "::error::Manifest sau khi gộp thiếu android:allowBackup=\"true\"."
+            exit 1
+          fi
           if [ -d android-apk/res ]; then
             cp -rf android-apk/res/. android/app/src/main/res/
           fi
@@ -236,7 +281,7 @@ jobs:
           open(p, 'w', encoding='utf-8').write(txt)
           "
           chmod +x android/gradlew
-          (cd android && ./gradlew assembleRelease --no-daemon)
+          GRADLE_OPTS="-Xmx2048m -Dorg.gradle.daemon=false" bash -c 'cd android && ./gradlew assembleRelease --no-daemon'
 
       - name: 6. Ký APK bằng Keystore cố định (zipalign + v1/v2/v3)
         env:
@@ -250,7 +295,7 @@ jobs:
           KS_FILE="$RUNNER_TEMP/E-SMART-POS-KEYSTORE.p12"
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
-          UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | head -n 1)
+          UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)
           if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
             echo "::error::Không tìm thấy tệp APK Release chưa ký sau khi chạy Gradle."
             rm -f "$KS_FILE"
@@ -336,32 +381,33 @@ jobs:
           APK_SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
           echo "$APK_SHA256  $APK_NAME" > "${OUT_APK}.sha256"
           echo "$APK_SHA256  $APK_NAME" > "release-output/SHA256SUMS.txt"
-          python3 -c "
-          import datetime, json
+          python3 - "$FIXED_APP_NAME" "$ACTUAL_PKG" "$ACTUAL_VN" "$ACTUAL_VC" "$PREV_VC" "$APK_NAME" "$APK_SHA256" "$FIXED_KEY_ALIAS" "$ACTUAL_CERT" "$UPGRADE_COMPAT" <<'PYEOF'
+          import datetime, json, sys
+          app_name, pkg, vn, vc, prev_vc, apk_name, apk_sha, alias, cert_sha, compat = sys.argv[1:11]
           info = {
-            'appName': 'E-SMART POS',
-            'applicationId': '${ACTUAL_PKG}',
-            'packageName': '${ACTUAL_PKG}',
-            'versionName': '${ACTUAL_VN}',
-            'versionCode': int('${ACTUAL_VC}'),
-            'previousVersionCode': int('${PREV_VC}'),
-            'apkFile': '${APK_NAME}',
-            'apkSha256': '${APK_SHA256}',
+            'appName': app_name,
+            'applicationId': pkg,
+            'packageName': pkg,
+            'versionName': vn,
+            'versionCode': int(vc),
+            'previousVersionCode': int(prev_vc),
+            'apkFile': apk_name,
+            'apkSha256': apk_sha,
             'apkBuildStatus': 'signed_release_built',
             'signingStatus': 'signed_with_fixed_keystore_v1_v2_v3',
             'keystoreMode': 'fixed_production_pkcs12',
             'keystoreFile': 'E-SMART-POS-KEYSTORE.p12',
             'keystoreFormat': 'PKCS12',
             'keyAlgorithm': 'RSA 2048-bit (SHA256withRSA)',
-            'keyAlias': '${FIXED_KEY_ALIAS}',
-            'certSha256': '${ACTUAL_CERT}',
-            'upgradeCompatibility': '${UPGRADE_COMPAT}',
+            'keyAlias': alias,
+            'certSha256': cert_sha,
+            'upgradeCompatibility': compat,
             'builtAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
           with open('release-output/release-info.json', 'w', encoding='utf-8') as f:
             json.dump(info, f, indent=2, ensure_ascii=False)
             f.write('\n')
-          "
+          PYEOF
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${ACTUAL_CERT}" >> "$GITHUB_OUTPUT"
           echo "upgrade_compat=${UPGRADE_COMPAT}" >> "$GITHUB_OUTPUT"
@@ -380,6 +426,8 @@ jobs:
 
       - name: 10. Tạo GitHub Release và đính kèm APK
         uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
           name: "E-SMART POS v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }})"
@@ -397,5 +445,6 @@ jobs:
             release-output/*.sha256
             release-output/SHA256SUMS.txt
             release-output/release-info.json
+          fail_on_unmatched_files: true
           draft: false
           prerelease: false

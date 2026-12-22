@@ -101,6 +101,7 @@ def merge_manifest(source_path: str, target_path: str) -> None:
 
     tgt_app = tgt_root.find("application")
     if tgt_app is not None:
+        tgt_app.set(f"{{{ANDROID_NS}}}allowBackup", "true")
         tgt_app.set(f"{{{ANDROID_NS}}}usesCleartextTraffic", "true")
         tgt_app.set(f"{{{ANDROID_NS}}}requestLegacyExternalStorage", "true")
 
