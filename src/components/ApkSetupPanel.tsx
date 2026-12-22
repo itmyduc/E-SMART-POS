@@ -25,17 +25,17 @@ interface ApkSetupPanelProps {
 
 export const APK_META = {
   fileName: 'e-smart-pos-release.apk',
-  downloadUrl: 'https://esmartpos.ai.studio/downloads/e-smart-pos-release.apk',
+  downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
   version: '2.4.0 (build 10)',
-  sizeLabel: '4.56 MB',
+  sizeLabel: '4.37 MB',
   signerDn:
     'CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256:
-    'ef58ae292bcb16b5b35822ff01a01a034a51a97456f7905f13f4c5a8df6fdf3b',
+    '9bcf74d82a35d8c2154c6f0303e2be4ad93b800026ea5ae55ab23547886d38cf',
   fileSha256:
-    '986ba5291e894d45d9cb550d10fea08f26dcc9f7f271a0aaf6737403671d5633',
+    '5ecad5f35e63c9f2abca2e332a7467e1d80aedba7e7a99a89dfa769e56fa6726',
 };
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -67,7 +67,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     }, 1200);
   };
 
-  const fullApkUrl = APK_META.downloadUrl;
+  const fullApkUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${APK_META.downloadUrl}`
+      : APK_META.downloadUrl;
 
   const handleCopyApkLink = async () => {
     try {
@@ -257,7 +260,7 @@ keytool -genkeypair -v \\
           </div>
 
           <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-            Cấu hình <strong>E-SMART POS v{APK_META.version}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã khóa cứng vào <strong>Keystore cố định</strong> (<code className="font-mono">E-SMART-POS-KEYSTORE.p12</code>, PKCS12, RSA 2048-bit, alias <code className="font-mono">esmartpos</code>, hiệu lực đến 05/2054). Chạy GitHub Actions với 4 Secrets hoặc <code className="font-mono">build-and-sign-apk.sh</code> để xuất tệp <code className="font-mono">e-smart-pos-release.apk</code> đã ký V1/V2/V3.
+            Bản <strong>E-SMART POS v{APK_META.version}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã được build và xác minh chữ ký <strong>V1/V2/V3</strong> bằng khóa tạm thời mới (<code className="font-mono">PKCS12</code>, <code className="font-mono">RSA 2048-bit</code>, alias <code className="font-mono">esmartpos-temp-20261222</code>). Hãy sao lưu dữ liệu trong ứng dụng trước khi gỡ bản cũ để cài bản mới.
           </div>
 
           <a

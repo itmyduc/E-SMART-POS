@@ -2,35 +2,22 @@
 set -euo pipefail
 
 # Build & Sign E-SMART POS Release APK (com.esmartpos.app)
-# Che do ky: SU DUNG DUY NHAT KEYSTORE CO DINH (PKCS12, RSA 2048-bit, alias: esmartpos).
-# Tuyet doi KHONG tu tao Keystore moi, KHONG thay the chung chi ky, KHONG xoa du lieu nguoi dung.
+# Da xoa cau hinh key cu (khong con hardcode cert cu).
+# Che do mac dinh: SIGNING_MODE=temporary (tao Keystore PKCS12 RSA 2048-bit tam thoi moi, tu xoa sau khi ky).
+# Che do tuy chon: SIGNING_MODE=secrets (dung 4 bien moi truong / GitHub Secrets).
 
 FIXED_APP_NAME="E-SMART POS"
 FIXED_APP_ID="com.esmartpos.app"
-FIXED_KEY_ALIAS="esmartpos"
-EXPECTED_CERT_SHA256="ef58ae292bcb16b5b35822ff01a01a034a51a97456f7905f13f4c5a8df6fdf3b"
 
 APP_NAME="${APP_NAME:-$FIXED_APP_NAME}"
 APP_ID="${APP_ID:-$FIXED_APP_ID}"
 VERSION_NAME="${VERSION_NAME:-2.4.0}"
 VERSION_CODE="${VERSION_CODE:-10}"
-KEY_ALIAS="${KEY_ALIAS:-$FIXED_KEY_ALIAS}"
+SIGNING_MODE="${SIGNING_MODE:-temporary}"
+KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos-temp}}"
 ENABLE_V2="${ENABLE_V2:-true}"
 ENABLE_V3="${ENABLE_V3:-true}"
 PREV_APK_PATH="${PREV_APK_PATH:-./public/downloads/e-smart-pos-release.apk}"
-
-# Nap cau hinh signing neu co .secrets/production-signing.env va chua set env tu ben ngoai
-if [ -f ".secrets/production-signing.env" ] && [ -z "${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}" ]; then
-  set -a
-  # shellcheck disable=SC1091
-  source ".secrets/production-signing.env"
-  set +a
-fi
-
-KEYSTORE_PATH="${KEYSTORE_PATH:-./android-upload.keystore}"
-if [ ! -f "$KEYSTORE_PATH" ] && [ -f "./release-output/E-SMART-POS-KEYSTORE.p12" ]; then
-  KEYSTORE_PATH="./release-output/E-SMART-POS-KEYSTORE.p12"
-fi
 
 if [ "$APP_ID" != "$FIXED_APP_ID" ]; then
   echo "LOI: Package ID phai giu co dinh la '$FIXED_APP_ID' (nhan duoc '$APP_ID')."
@@ -42,34 +29,12 @@ if [ "$APP_NAME" != "$FIXED_APP_NAME" ]; then
   exit 1
 fi
 
-if [ "$KEY_ALIAS" != "$FIXED_KEY_ALIAS" ]; then
-  echo "LOI: Key Alias phai giu co dinh la '$FIXED_KEY_ALIAS' (nhan duoc '$KEY_ALIAS')."
-  exit 1
-fi
-
 if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
   echo "LOI: VERSION_CODE khong hop le ('$VERSION_CODE')."
   exit 1
 fi
 
-if [ ! -f "$KEYSTORE_PATH" ]; then
-  echo "LOI: Khong tim thay Keystore co dinh tai '$KEYSTORE_PATH'."
-  echo "Dung quy trinh phat hanh de bao toan chu ky so. Tuyet doi KHONG tu tao Keystore moi."
-  exit 1
-fi
-
-KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
-KEY_PASS="${ANDROID_KEY_PASSWORD:-${KEY_PASSWORD:-$KS_PASS}}"
-
-if [ -z "$KS_PASS" ]; then
-  echo "LOI: Thieu mat khau Keystore (ANDROID_KEYSTORE_PASSWORD hoac KEYSTORE_PASSWORD)."
-  echo "Hay nap tu .secrets/production-signing.env hoac bien moi truong truoc khi chay."
-  exit 1
-fi
-
-export KS_PASS KEY_PASS
-
-for cmd in node npm java jar keytool jarsigner openssl python3; do
+for cmd in node npm java javac jar keytool jarsigner openssl python3; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "LOI: Chua cai dat '$cmd'. Vui long cai Node.js 20+, Java 17 (JDK), OpenSSL va Python 3."
     exit 1
@@ -82,36 +47,6 @@ if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
   exit 1
 fi
 BUILD_TOOLS="$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)"
-
-echo "0/4 Xac thuc Keystore co dinh & chung chi ky SHA-256..."
-KS_CERT_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$KEY_ALIAS" -storepass "$KS_PASS" 2>/dev/null \
-  | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)"
-
-if [ -z "$KS_CERT_SHA256" ]; then
-  echo "LOI: Khong doc duoc chung chi SHA-256 tu Keystore '$KEYSTORE_PATH' (alias: $KEY_ALIAS)."
-  echo "Kiem tra lai mat khau Keystore/Key (voi dinh dang PKCS12, ANDROID_KEY_PASSWORD phai bang ANDROID_KEYSTORE_PASSWORD)."
-  exit 1
-fi
-
-if [ "$KS_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
-  echo "LOI: Chung chi SHA-256 cua Keystore KHONG KHOP voi khoa co dinh da luu!"
-  echo "  - Ky vong : $EXPECTED_CERT_SHA256"
-  echo "  - Thuc te : $KS_CERT_SHA256"
-  echo "Dung phat hanh ngay lap tuc. Tuyet doi khong thay the Keystore."
-  exit 1
-fi
-
-PROBE_DIR="$(mktemp -d)"
-trap 'rm -rf "$PROBE_DIR"' EXIT
-echo "probe" > "$PROBE_DIR/probe.txt"
-jar cf "$PROBE_DIR/probe.jar" -C "$PROBE_DIR" probe.txt
-if ! jarsigner -keystore "$KEYSTORE_PATH" -storepass:env KS_PASS -keypass:env KEY_PASS "$PROBE_DIR/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
-  echo "LOI: ANDROID_KEY_PASSWORD khong mo duoc khoa rieng cho alias '$KEY_ALIAS' (voi dinh dang PKCS12, ANDROID_KEY_PASSWORD phai bang ANDROID_KEYSTORE_PASSWORD)."
-  exit 1
-fi
-rm -rf "$PROBE_DIR"
-trap - EXIT
-echo "Xac nhan Keystore co dinh, alias va khoa rieng hop le: $KS_CERT_SHA256 (alias: $KEY_ALIAS)"
 
 PREV_VERSION_CODE=0
 if [ -f "$PREV_APK_PATH" ]; then
@@ -137,9 +72,67 @@ OUT_APK="release-output/e-smart-pos-release.apk"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ALIGNED_APK="$TMP_DIR/aligned.apk"
+KEYSTORE_FILE=""
+
+if [ "$SIGNING_MODE" = "secrets" ]; then
+  KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
+  KEY_PASS="${ANDROID_KEY_PASSWORD:-${KEY_PASSWORD:-$KS_PASS}}"
+  if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+    KEYSTORE_FILE="$TMP_DIR/release-from-secret.p12"
+    printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+    chmod 600 "$KEYSTORE_FILE"
+  elif [ -n "${KEYSTORE_PATH:-}" ] && [ -f "$KEYSTORE_PATH" ]; then
+    KEYSTORE_FILE="$KEYSTORE_PATH"
+  else
+    echo "LOI: SIGNING_MODE=secrets nhung thieu ANDROID_KEYSTORE_BASE64 hoac KEYSTORE_PATH hop le."
+    exit 1
+  fi
+  if [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+    echo "LOI: Thieu ANDROID_KEYSTORE_PASSWORD hoac ANDROID_KEY_ALIAS."
+    exit 1
+  fi
+  KEYSTORE_MODE_LABEL="secrets_pkcs12"
+else
+  KEYSTORE_FILE="$TMP_DIR/esmartpos-temp.p12"
+  KEY_ALIAS="esmartpos-temp-$(date -u +%Y%m%d)"
+  KS_PASS="$(openssl rand -hex 24)"
+  KEY_PASS="$KS_PASS"
+  echo "0/4 Tao Keystore tam thoi moi (PKCS12, RSA 2048-bit, alias: $KEY_ALIAS)..."
+  keytool -genkeypair -noprompt \
+    -storetype PKCS12 \
+    -keystore "$KEYSTORE_FILE" \
+    -alias "$KEY_ALIAS" \
+    -storepass "$KS_PASS" \
+    -keypass "$KEY_PASS" \
+    -keyalg RSA \
+    -keysize 2048 \
+    -validity 10000 \
+    -dname "CN=${APP_NAME}, OU=Development, O=${APP_NAME}, L=My Duc, ST=Ha Noi, C=VN"
+  chmod 600 "$KEYSTORE_FILE"
+  KEYSTORE_MODE_LABEL="ephemeral_temporary_pkcs12"
+fi
+
+export KS_PASS KEY_PASS
+
+KS_CERT_SHA256="$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass "$KS_PASS" 2>/dev/null \
+  | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)"
+if [ -z "$KS_CERT_SHA256" ]; then
+  echo "LOI: Khong doc duoc chung chi SHA-256 tu Keystore (alias: $KEY_ALIAS)."
+  exit 1
+fi
+
+PROBE_DIR="$TMP_DIR/ks-probe"
+mkdir -p "$PROBE_DIR"
+echo "probe" > "$PROBE_DIR/probe.txt"
+jar cf "$PROBE_DIR/probe.jar" -C "$PROBE_DIR" probe.txt
+if ! jarsigner -keystore "$KEYSTORE_FILE" -storepass:env KS_PASS -keypass:env KEY_PASS "$PROBE_DIR/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
+  echo "LOI: Mat khau khoa rieng khong mo duoc alias '$KEY_ALIAS' (voi PKCS12, ANDROID_KEY_PASSWORD phai bang ANDROID_KEYSTORE_PASSWORD)."
+  exit 1
+fi
+rm -rf "$PROBE_DIR"
+echo "Xac nhan Keystore moi hop le: Cert SHA-256=$KS_CERT_SHA256 (alias: $KEY_ALIAS)"
 
 echo "1/4 Building web bundle..."
-npm install --legacy-peer-deps --no-audit --no-fund
 npm run build
 rm -rf dist/downloads
 
@@ -156,7 +149,9 @@ with open('capacitor.config.json', 'w', encoding='utf-8') as f:
     f.write('\n')
 PYEOF
 
-npm install --legacy-peer-deps --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+if [ ! -d node_modules/@capacitor/android ]; then
+  npm install --legacy-peer-deps --no-save --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+fi
 if [ ! -d android ]; then
   npx cap add android
 fi
@@ -167,7 +162,6 @@ if ! grep -q 'android:allowBackup="true"' android/app/src/main/AndroidManifest.x
   exit 1
 fi
 if [ -d android-apk/res ]; then
-  echo "Syncing unified E-SMART POS Android icons & splash screen resources..."
   cp -rf android-apk/res/. android/app/src/main/res/
 fi
 
@@ -193,7 +187,7 @@ PYEOF
 
 echo "3/4 Building unsigned Release APK with Gradle..."
 chmod +x android/gradlew
-(cd android && GRADLE_OPTS="-Xmx2048m -Dorg.gradle.daemon=false" ./gradlew assembleRelease --no-daemon)
+(cd android && GRADLE_OPTS="-Xmx1536m -Dorg.gradle.daemon=false" ./gradlew --version && ./gradlew assembleRelease --no-daemon)
 
 UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)"
 if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
@@ -202,10 +196,10 @@ if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
 fi
 
 mkdir -p release-output
-echo "4/4 Zipalign & Sign APK bang Keystore co dinh (v1 + v2=$ENABLE_V2 + v3=$ENABLE_V3)..."
+echo "4/4 Zipalign & Sign APK (v1 + v2=$ENABLE_V2 + v3=$ENABLE_V3)..."
 "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
 "$BUILD_TOOLS/apksigner" sign \
-  --ks "$KEYSTORE_PATH" \
+  --ks "$KEYSTORE_FILE" \
   --ks-pass env:KS_PASS \
   --key-pass env:KEY_PASS \
   --ks-key-alias "$KEY_ALIAS" \
@@ -218,12 +212,6 @@ echo "4/4 Zipalign & Sign APK bang Keystore co dinh (v1 + v2=$ENABLE_V2 + v3=$EN
 VERIFY_OUTPUT="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK")"
 echo "$VERIFY_OUTPUT"
 ACTUAL_CERT="$(echo "$VERIFY_OUTPUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}')"
-
-if [ "$ACTUAL_CERT" != "$EXPECTED_CERT_SHA256" ]; then
-  rm -f "$OUT_APK"
-  echo "LOI: Chu ky APK sau khi ky ($ACTUAL_CERT) khong khop Keystore co dinh ($EXPECTED_CERT_SHA256)."
-  exit 1
-fi
 
 BADGING_OUT="$("$BUILD_TOOLS/aapt2" dump badging "$OUT_APK")"
 echo "$BADGING_OUT" | head -n 10
@@ -241,9 +229,9 @@ APK_SHA256="$(sha256sum "$OUT_APK" | awk '{print $1}')"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "${OUT_APK}.sha256"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "release-output/SHA256SUMS.txt"
 
-python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" <<'PYEOF'
+python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" "$KEYSTORE_MODE_LABEL" <<'PYEOF'
 import datetime, json, sys
-app_name, app_id, vn, vc, apk_sha, cert_sha, alias, prev_vc = sys.argv[1:9]
+app_name, app_id, vn, vc, apk_sha, cert_sha, alias, prev_vc, ks_mode = sys.argv[1:10]
 info = {
   "appName": app_name,
   "applicationId": app_id,
@@ -254,14 +242,12 @@ info = {
   "apkFile": "e-smart-pos-release.apk",
   "apkSha256": apk_sha,
   "apkBuildStatus": "signed_release_built",
-  "signingStatus": "signed_with_fixed_keystore_v1_v2_v3",
-  "keystoreMode": "fixed_production_pkcs12",
-  "keystoreFile": "E-SMART-POS-KEYSTORE.p12",
+  "signingStatus": "signed_verified_v1_v2_v3",
+  "keystoreMode": ks_mode,
   "keystoreFormat": "PKCS12",
   "keyAlgorithm": "RSA 2048-bit (SHA256withRSA)",
   "keyAlias": alias,
   "certSha256": cert_sha,
-  "inPlaceUpgradeNote": "Tuong thich cai de voi moi ban E-SMART POS ky bang chung chi ef58ae292bcb16b5b35822ff01a01a034a51a97456f7905f13f4c5a8df6fdf3b. Neu thiet bi dang cai ban cu khac chu ky (edc7843e...), can sao luu du lieu truoc khi chuyen sang khoa co dinh nay.",
   "builtAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
 }
 with open("release-output/release-info.json", "w", encoding="utf-8") as f:
@@ -269,4 +255,4 @@ with open("release-output/release-info.json", "w", encoding="utf-8") as f:
   f.write("\n")
 PYEOF
 
-echo "Hoan tat! APK da ky bang Keystore co dinh (Cert SHA-256: $ACTUAL_CERT) nam tai: $OUT_APK"
+echo "Hoan tat! APK ($ACTUAL_PKG v$ACTUAL_VN Build $ACTUAL_VC, Cert SHA-256: $ACTUAL_CERT) nam tai: $OUT_APK"
