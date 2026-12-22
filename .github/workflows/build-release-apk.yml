@@ -12,21 +12,21 @@ on:
         required: true
         default: 'com.esmartpos.app'
       version_name:
-        description: 'Version Name (VD: 2.4.0)'
+        description: 'Version Name (VD: 2.5.0)'
         required: true
-        default: '2.4.0'
+        default: '2.5.0'
       version_code:
-        description: 'Version Code (số nguyên tăng dần, VD: 10)'
+        description: 'Version Code (số nguyên tăng dần, VD: 11)'
         required: true
-        default: '10'
+        default: '11'
       signing_mode:
-        description: 'Chế độ ký APK (temporary = tạo khóa PKCS12 mới tạm thời, secrets = đọc 4 GitHub Secrets)'
+        description: 'Chế độ ký APK (secrets = đọc 4 GitHub Secrets cố định, temporary = tạo khóa PKCS12 tạm thời)'
         required: true
         type: choice
         options:
-          - temporary
           - secrets
-        default: temporary
+          - temporary
+        default: secrets
       enable_v2:
         description: 'Ký chuẩn APK Signature Scheme v2'
         required: false
@@ -87,7 +87,7 @@ jobs:
           INPUT_APP_ID: ${{ github.event.inputs.app_id || 'com.esmartpos.app' }}
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
           INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
-          INPUT_SIGNING_MODE: ${{ github.event.inputs.signing_mode || 'temporary' }}
+          INPUT_SIGNING_MODE: ${{ github.event.inputs.signing_mode || 'secrets' }}
           INPUT_ENABLE_V2: ${{ github.event.inputs.enable_v2 || 'true' }}
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
           GITHUB_EVENT_NAME_VAL: ${{ github.event_name }}
@@ -112,13 +112,13 @@ jobs:
               VERSION_NAME="${BASH_REMATCH[1]}"
               VERSION_CODE="${BASH_REMATCH[3]}"
             else
-              echo "::error::Tag push '$RELEASE_TAG' phải theo định dạng vX.Y.Z-bN (VD: v2.4.0-b10)."
+              echo "::error::Tag push '$RELEASE_TAG' phải theo định dạng vX.Y.Z-bN (VD: v2.5.0-b11)."
               exit 1
             fi
           fi
 
-          VERSION_NAME="${VERSION_NAME:-2.4.0}"
-          VERSION_CODE="${VERSION_CODE:-10}"
+          VERSION_NAME="${VERSION_NAME:-2.5.0}"
+          VERSION_CODE="${VERSION_CODE:-11}"
           if [ -z "$RELEASE_TAG" ]; then
             RELEASE_TAG="v${VERSION_NAME}-b${VERSION_CODE}"
           fi
@@ -280,6 +280,13 @@ jobs:
           if [ -d android-apk/res ]; then
             cp -rf android-apk/res/. android/app/src/main/res/
           fi
+          if [ -d android-apk/java ]; then
+            cp -rf android-apk/java/. android/app/src/main/java/
+          fi
+          if [ ! -f android/app/src/main/java/com/esmartpos/app/MainActivity.java ] || [ ! -f android/app/src/main/res/xml/file_paths.xml ]; then
+            echo "::error::Thiếu MainActivity.java (AndroidPosBridge) hoặc res/xml/file_paths.xml."
+            exit 1
+          fi
           if [ -f android/app/src/main/res/values/strings.xml ]; then
             python3 -c "
           import os, re
@@ -389,13 +396,32 @@ jobs:
             exit 1
           fi
 
+          python3 - "$OUT_APK" "$BUILD_TOOLS/aapt2" <<'PYEOF'
+          import subprocess, sys, zipfile
+          apk_path, aapt2 = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(apk_path, 'r') as zf:
+              names = set(zf.namelist())
+              dex = b''.join(zf.read(n) for n in names if n.endswith('.dex'))
+              for sym in (b'AndroidPosBridge', b'saveFileToDevice', b'shareFileWithStatus', b'FileProvider'):
+                  if sym not in dex:
+                      raise SystemExit(f'APK thiếu symbol {sym.decode()}')
+          res_out = subprocess.check_output([aapt2, 'dump', 'resources', apk_path], text=True, errors='ignore')
+          if 'xml/file_paths' not in res_out and 'res/xml/file_paths.xml' not in names:
+              raise SystemExit('APK thiếu resource xml/file_paths cho FileProvider')
+          manifest_out = subprocess.check_output([aapt2, 'dump', 'xmltree', apk_path, '--file', 'AndroidManifest.xml'], text=True, errors='ignore')
+          if 'com.esmartpos.app.fileprovider' not in manifest_out:
+              raise SystemExit('AndroidManifest.xml thiếu FileProvider com.esmartpos.app.fileprovider')
+          print('Xác nhận AndroidPosBridge, FileProvider & xml/file_paths hợp lệ trong APK.')
+          PYEOF
+
           APK_SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
+          APK_SIZE_BYTES=$(wc -c < "$OUT_APK" | tr -d '[:space:]')
           echo "$APK_SHA256  $APK_NAME" > "${OUT_APK}.sha256"
           echo "$APK_SHA256  $APK_NAME" > "release-output/SHA256SUMS.txt"
 
-          python3 - "$FIXED_APP_NAME" "$ACTUAL_PKG" "$ACTUAL_VN" "$ACTUAL_VC" "$PREV_VC" "$APK_NAME" "$APK_SHA256" "$KEY_ALIAS" "$ACTUAL_CERT" "$KS_MODE" <<'PYEOF'
+          python3 - "$FIXED_APP_NAME" "$ACTUAL_PKG" "$ACTUAL_VN" "$ACTUAL_VC" "$PREV_VC" "$APK_NAME" "$APK_SHA256" "$APK_SIZE_BYTES" "$KEY_ALIAS" "$ACTUAL_CERT" "$KS_MODE" <<'PYEOF'
           import datetime, json, sys
-          app_name, pkg, vn, vc, prev_vc, apk_name, apk_sha, alias, cert_sha, ks_mode = sys.argv[1:11]
+          app_name, pkg, vn, vc, prev_vc, apk_name, apk_sha, apk_size, alias, cert_sha, ks_mode = sys.argv[1:12]
           info = {
             'appName': app_name,
             'applicationId': pkg,
@@ -404,6 +430,7 @@ jobs:
             'versionCode': int(vc),
             'previousVersionCode': int(prev_vc),
             'apkFile': apk_name,
+            'apkSizeBytes': int(apk_size),
             'apkSha256': apk_sha,
             'apkBuildStatus': 'signed_release_built',
             'signingStatus': 'signed_verified_v1_v2_v3',

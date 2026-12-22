@@ -21,10 +21,30 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Allow launching RawBT, Zalo, Phone, Email, and System Document Picker apps -->
+    <!-- Allow launching RawBT, Zalo, Messenger, Gmail, Drive, Files, Phone, Email, and System Document Picker apps -->
     <queries>
         <package android:name="ru.a402d.rawbtprinter" />
         <package android:name="com.zing.zalo" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.google.android.apps.docs" />
+        <package android:name="com.android.documentsui" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="application/json" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="application/pdf" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT" />
             <data android:mimeType="*/*" />

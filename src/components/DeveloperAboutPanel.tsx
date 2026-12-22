@@ -8,14 +8,18 @@ import {
   IconCode,
   IconCopy,
   IconDevice,
+  IconError,
   IconFileText,
   IconGlobe,
   IconHistory,
   IconInfo,
+  IconLoading,
   IconLocation,
   IconMail,
   IconMessage,
+  IconOffline,
   IconPhone,
+  IconRefresh,
   IconShield,
   IconStar,
   IconStorage,
@@ -25,6 +29,16 @@ import {
   StatusDot,
   type AppIconComponent,
 } from './AppIcons';
+import {
+  CURRENT_APP_BUILD_NUMBER,
+  CURRENT_APP_VERSION_NAME,
+} from '../data/changelog';
+import {
+  ChangelogLoadResult,
+  formatChangelogDateVi,
+  getImmediateChangelogSnapshot,
+  refreshChangelogHistory,
+} from '../utils/changelogManager';
 import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
 import { BackupRecord, BackupSettings } from '../utils/backupManager';
 import { PaymentQrProfile } from '../utils/vietqr';
@@ -200,6 +214,41 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
   );
   const [tosJustConfirmed, setTosJustConfirmed] = useState(false);
 
+  const [changelogState, setChangelogState] = useState<ChangelogLoadResult>(() =>
+    getImmediateChangelogSnapshot()
+  );
+  const [isLoadingChangelog, setIsLoadingChangelog] = useState(false);
+
+  const handleReloadChangelog = async () => {
+    setIsLoadingChangelog(true);
+    try {
+      const fresh = await refreshChangelogHistory();
+      setChangelogState(fresh);
+    } finally {
+      setIsLoadingChangelog(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSheet !== 'changelog') return;
+    let cancelled = false;
+    setIsLoadingChangelog(true);
+    refreshChangelogHistory()
+      .then((fresh) => {
+        if (!cancelled) {
+          setChangelogState(fresh);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingChangelog(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSheet]);
+
   const handleConfirmTos = () => {
     const saved = saveTosAcceptance();
     setTosAcceptance(saved);
@@ -210,10 +259,17 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
     }, 450);
   };
 
-  const { versionName, buildNumber } = useMemo(
-    () => parseDynamicVersionInfo(APK_META.version),
-    []
-  );
+  const { versionName, buildNumber } = useMemo(() => {
+    const parsed = parseDynamicVersionInfo(APK_META.version);
+    return {
+      versionName:
+        parsed.versionName !== '—' ? parsed.versionName : CURRENT_APP_VERSION_NAME,
+      buildNumber:
+        parsed.buildNumber !== '—'
+          ? parsed.buildNumber
+          : String(CURRENT_APP_BUILD_NUMBER),
+    };
+  }, []);
 
   const officialWebsite = useMemo(() => getConfiguredWebsite(), []);
 
@@ -357,96 +413,163 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
           </div>
         );
 
-      case 'changelog':
+      case 'changelog': {
+        const installedBuildNum =
+          Number.parseInt(buildNumber, 10) || CURRENT_APP_BUILD_NUMBER;
+        const latestEntry = changelogState.entries[0];
+
         return (
           <div className="space-y-4">
-            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <div className="flex items-baseline justify-between gap-2">
-                <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                  Phiên bản {versionName} (Build {buildNumber})
-                </h4>
-                <span className="text-xs text-[#007070] dark:text-[#5EEAD4]">Hiện tại</span>
+            {/* Sync Status & Reload Toolbar */}
+            <div className="rounded-2xl bg-[#F2F2F7] dark:bg-[#2C2C2E] px-3.5 py-2.5 flex items-center justify-between gap-2.5 border border-black/[0.05] dark:border-white/[0.08]">
+              <div className="min-w-0 flex items-center gap-2 text-xs">
+                {isLoadingChangelog ? (
+                  <>
+                    <IconLoading className="w-3.5 h-3.5 text-[#008080] dark:text-[#5EEAD4] animate-spin" />
+                    <span className="text-[#3A3A3C] dark:text-[#D1D1D6] truncate">
+                      Đang cập nhật lịch sử phiên bản...
+                    </span>
+                  </>
+                ) : changelogState.source === 'offline' ? (
+                  <>
+                    <IconOffline className="w-3.5 h-3.5 text-[#8E8E93]" />
+                    <span className="text-[#6E6E73] dark:text-[#AEAEB2] truncate">
+                      Ngoại tuyến · Đang hiển thị dữ liệu lưu gần nhất
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <StatusDot state="online" />
+                    <span className="text-[#3A3A3C] dark:text-[#D1D1D6] truncate">
+                      {changelogState.lastSyncedAt
+                        ? `Đồng bộ lúc ${new Date(changelogState.lastSyncedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                        : `Bản cài đặt v${versionName} (Build ${buildNumber})`}
+                    </span>
+                  </>
+                )}
               </div>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed list-disc pl-4">
-                <li>Đổi tên hiển thị &quot;Kilomet vận doanh&quot; thành &quot;Km vận doanh&quot; đồng bộ trên toàn bộ ứng dụng (báo cáo, biểu đồ, thống kê, bộ lọc).</li>
-                <li>Tối ưu giao diện cho điện thoại Android, chuẩn hóa các tab điều hướng và kích thước nút bấm một tay.</li>
-                <li>Khắc phục lỗi quản lý kết nối và tiến trình máy chủ, đảm bảo vận hành ổn định trên mọi môi trường.</li>
-                <li>Giữ cố định mã gói <span className="font-mono">{APK_META.targetPackageId}</span> và chứng chỉ ký gốc để đảm bảo tương thích cập nhật đè không mất dữ liệu.</li>
-              </ul>
+
+              <button
+                type="button"
+                onClick={handleReloadChangelog}
+                disabled={isLoadingChangelog}
+                className="min-h-[34px] px-2.5 rounded-xl bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.1] text-xs font-semibold text-[#007070] dark:text-[#5EEAD4] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 hover:bg-black/[0.03] dark:hover:bg-white/[0.06] transition-colors"
+              >
+                <IconRefresh
+                  className={`w-3.5 h-3.5 ${isLoadingChangelog ? 'animate-spin' : ''}`}
+                />
+                <span>Thử tải lại</span>
+              </button>
             </div>
-            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <div className="flex items-baseline justify-between gap-2">
-                <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                  Phiên bản 2.3.2 (Build 9)
-                </h4>
+
+            {/* Error Banner with Retry Notice (still displays cached entries below) */}
+            {changelogState.errorMessage && (
+              <div className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-950 dark:text-amber-200 flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2 min-w-0">
+                  <IconError className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                  <div className="min-w-0 leading-relaxed">
+                    <div className="font-semibold">
+                      Không thể đồng bộ bản mới từ máy chủ
+                    </div>
+                    <div className="opacity-85">
+                      {changelogState.errorMessage} Đang hiển thị dữ liệu lịch sử đã lưu gần nhất trên thiết bị.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleReloadChangelog}
+                  disabled={isLoadingChangelog}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-white/90 dark:bg-white/10 border border-amber-300/70 dark:border-amber-400/30 text-[11px] font-semibold shrink-0"
+                >
+                  Thử lại
+                </button>
               </div>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                <li>Cập nhật liên kết tải APK chính thức sang HTTPS Production (<span className="font-mono">esmartpos.ai.studio</span>), loại bỏ hoàn toàn liên kết localhost.</li>
-                <li>Đóng gói bản cập nhật mới ký cố định cùng chứng chỉ V1/V2/V3 để cập nhật đè trực tiếp không xung đột và không mất dữ liệu.</li>
-              </ul>
-            </div>
-            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                Phiên bản 2.3.1 (Build 8)
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                <li>Bổ sung chế độ Ẩn/Hiện mặc định thu gọn theo phong cách Apple Design cho mục Mã nguồn đóng gói &amp; Ký số lại APK.</li>
-                <li>Khắc phục lỗi khởi chạy PWA Service Worker trong chế độ tắt HMR, đảm bảo ứng dụng vận hành ổn định.</li>
-                <li>Đóng gói bản cập nhật mới ký cố định cùng chứng chỉ với bản 2.3.0 (Build 7) giúp cài đè trực tiếp không xung đột và không mất dữ liệu.</li>
-              </ul>
-            </div>
-            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                Phiên bản 2.3.0 (Build 7)
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                <li>Bổ sung hệ thống Điều khoản dịch vụ chính thức và Thông báo dịch vụ miễn phí – phi lợi nhuận ngay khi khởi chạy ứng dụng.</li>
-                <li>Lưu trạng thái xác nhận điều khoản theo phiên bản, bảo toàn toàn bộ lịch sử hóa đơn, cấu hình và dữ liệu sao lưu hiện có.</li>
-                <li>Chuẩn hóa quy trình đóng gói &amp; ký số cố định cho gói <span className="font-mono">{APK_META.targetPackageId}</span> để nâng cấp đè an toàn không mất dữ liệu.</li>
-              </ul>
-            </div>
-            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                Phiên bản 2.2.0 (Build 6)
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                <li>Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS 28 / Liquid Glass hỗ trợ Light &amp; Dark Mode.</li>
-                <li>Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.</li>
-                <li>Đồng bộ thư mục lưu trữ mới <span className="font-mono">E-SMART_POS</span> nhưng vẫn đọc và bảo toàn dữ liệu cũ trong <span className="font-mono">XanhSM_POS</span>.</li>
-                <li>Giữ nguyên màu gốc logo V XANH SM khi xem trước, tối ưu đơn sắc 1-bit khi in nhiệt K57/K80 và đồng bộ nhận diện khi chia sẻ hóa đơn.</li>
-              </ul>
-            </div>
-            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                Phiên bản 2.1.0 (Build 5)
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                <li>Tối ưu ngôn ngữ tiếng Việt ngắn gọn, dễ đọc theo phong cách Apple iOS.</li>
-                <li>Đồng bộ icon Lucide, chấm trạng thái kết nối trực tiếp kèm chú thích khi chạm.</li>
-                <li>Cải thiện hiển thị responsive, tránh tràn chữ trên điện thoại màn hình nhỏ.</li>
-                <li>Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 hợp lệ.</li>
-              </ul>
-            </div>
-            <div className="pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                Phiên bản 2.0.0 (Build 4)
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                <li>Chuẩn hóa nhận diện thương hiệu E-SMART POS và mã gói <span className="font-mono">{APK_META.targetPackageId}</span>.</li>
-                <li>Thiết kế lại trang Thông tin nhà phát triển theo phong cách Apple iOS hỗ trợ Dark Mode tự động.</li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                Phiên bản 1.2 (Build 3)
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed list-disc pl-4">
-                <li>Tối ưu dashboard phân tích doanh thu và sao lưu/khôi phục JSON.</li>
-                <li>Hỗ trợ in nhiệt K57/K80 qua RawBT, Bluetooth và xuất ảnh PNG.</li>
-              </ul>
-            </div>
+            )}
+
+            {/* Empty State Guard */}
+            {changelogState.entries.length === 0 ? (
+              <div className="py-8 text-center space-y-2.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2]">
+                <p>Chưa có dữ liệu lịch sử cập nhật phiên bản.</p>
+                <button
+                  type="button"
+                  onClick={handleReloadChangelog}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#008080] text-white font-semibold"
+                >
+                  Tải lịch sử cập nhật
+                </button>
+              </div>
+            ) : (
+              changelogState.entries.map((entry, idx) => {
+                const isCurrentInstalled = entry.buildNumber === installedBuildNum;
+                const isNewerAvailable =
+                  entry.buildNumber > installedBuildNum && idx === 0;
+                const dateLabel = formatChangelogDateVi(entry.releaseDate);
+                const isLast = idx === changelogState.entries.length - 1;
+
+                return (
+                  <div
+                    key={`${entry.versionName}-${entry.buildNumber}`}
+                    className={
+                      isLast
+                        ? ''
+                        : 'pb-4 border-b border-black/[0.06] dark:border-white/[0.08]'
+                    }
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                        Phiên bản {entry.versionName} (Build {entry.buildNumber})
+                      </h4>
+                      <div className="flex items-center gap-2 text-xs">
+                        {dateLabel && (
+                          <span className="text-[#8E8E93] tabular-nums">
+                            {dateLabel}
+                          </span>
+                        )}
+                        {isNewerAvailable && (
+                          <span className="font-semibold text-[#0A4D9E] dark:text-[#38BDF8]">
+                            Bản mới
+                          </span>
+                        )}
+                        {isCurrentInstalled && (
+                          <span className="font-semibold text-[#007070] dark:text-[#5EEAD4]">
+                            Hiện tại
+                          </span>
+                        )}
+                        {!isCurrentInstalled &&
+                          !isNewerAvailable &&
+                          latestEntry?.buildNumber === entry.buildNumber && (
+                            <span className="font-semibold text-[#007070] dark:text-[#5EEAD4]">
+                              Mới nhất
+                            </span>
+                          )}
+                      </div>
+                    </div>
+
+                    {entry.title && (
+                      <div className="mt-1 text-xs font-medium text-[#1C1C1E]/85 dark:text-white/85">
+                        {entry.title}
+                      </div>
+                    )}
+
+                    <ul
+                      className={`mt-2 space-y-1.5 text-xs leading-relaxed list-disc pl-4 ${
+                        isCurrentInstalled || isNewerAvailable
+                          ? 'text-[#3A3A3C] dark:text-[#D1D1D6]'
+                          : 'text-[#6E6E73] dark:text-[#AEAEB2]'
+                      }`}
+                    >
+                      {entry.highlights.map((line, lineIdx) => (
+                        <li key={lineIdx}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })
+            )}
           </div>
         );
+      }
 
       case 'terms':
         return (

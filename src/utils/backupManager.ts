@@ -520,8 +520,10 @@ export async function requestSystemFolderReadWritePermission(): Promise<{
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
   }
   return btoa(binary);
 }
@@ -1747,12 +1749,8 @@ export async function downloadBackupJsonToDevice(
   }
 
   // 2. Android APK WebView: <a href="blob:..."> fails silently in Android DownloadManager.
-  // Write to linked SAF folder if available, request storage permission if needed, and invoke native Android chooser/share sheet.
+  // Save directly via MediaStore.Downloads (or legacy public Downloads) through AndroidPosBridge, preserving filename and JSON content.
   if (bridge) {
-    if (bridge.hasStoragePermission && !bridge.hasStoragePermission()) {
-      bridge.requestStoragePermission?.();
-    }
-
     let savedToSaf = false;
     const dirHandle = await getSavedDirectoryHandle();
     if (dirHandle) {
@@ -1768,9 +1766,63 @@ export async function downloadBackupJsonToDevice(
       }
     }
 
+    const utf8Bytes = new TextEncoder().encode(jsonText);
+    const base64 = toBase64(utf8Bytes);
+
+    if (bridge.saveFileToDevice) {
+      const saveResult =
+        bridge.saveFileToDevice(
+          base64,
+          fileName,
+          'application/json',
+          'E-SMART_POS/Backup'
+        ) || '';
+      if (saveResult.startsWith('OK:')) {
+        const savedPath = saveResult.slice(3).trim();
+        return {
+          message: savedToSaf
+            ? `Đã tải tệp "${fileName}" vào "${savedPath}" và đồng bộ vào thư mục liên kết.`
+            : `Đã tải tệp sao lưu "${fileName}" vào bộ nhớ máy (${savedPath}).`,
+        };
+      }
+      if (saveResult === 'PERMISSION_REQUIRED') {
+        throw new Error(
+          'Ứng dụng vừa gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi nhấn Tải về lại.'
+        );
+      }
+      // If MediaStore write reported ERR:, fall back to native Android file save chooser if possible
+      if (bridge.shareFileWithStatus) {
+        const shareStatus = bridge.shareFileWithStatus(
+          base64,
+          fileName,
+          'application/json',
+          'file',
+          `Lưu tệp sao lưu ${fileName}`,
+          `Bản sao lưu dữ liệu E-SMART POS (${fileName})`
+        );
+        if (shareStatus === 'OK') {
+          return {
+            message: `Đã mở trình lưu / chia sẻ tệp Android cho "${fileName}" — chọn Tệp, Download hoặc Google Drive để lưu.`,
+          };
+        }
+      }
+      if (saveResult.startsWith('ERR:')) {
+        throw new Error(
+          `Không thể lưu tệp sao lưu "${fileName}": ${saveResult.slice(4)}`
+        );
+      }
+    }
+
+    if (bridge.savePngToDevice) {
+      const legacyResult = bridge.savePngToDevice(base64, fileName) || '';
+      if (legacyResult.startsWith('OK:')) {
+        return {
+          message: `Đã tải tệp sao lưu "${fileName}" vào bộ nhớ máy (${legacyResult.slice(3).trim()}).`,
+        };
+      }
+    }
+
     if (bridge.sharePngBase64) {
-      const utf8Bytes = new TextEncoder().encode(jsonText);
-      const base64 = toBase64(utf8Bytes);
       const ok = bridge.sharePngBase64(
         base64,
         fileName,
@@ -1786,6 +1838,10 @@ export async function downloadBackupJsonToDevice(
         };
       }
     }
+
+    throw new Error(
+      `Không thể tải tệp "${fileName}" trên thiết bị Android. Hãy kiểm tra quyền bộ nhớ trong Cài đặt.`
+    );
   }
 
   // 3. If running online on a real HTTP(S) server (non-Capacitor localhost), prefer HTTP attachment endpoint on restrictive mobile WebViews (iOS/in-app)
@@ -1868,16 +1924,31 @@ export async function downloadBackupImageToDevice(
 
   const bridge = getAndroidBridge();
   if (bridge) {
-    if (bridge.hasStoragePermission && !bridge.hasStoragePermission()) {
-      const grantedNow = bridge.requestStoragePermission?.();
-      if (!grantedNow && !bridge.hasStoragePermission()) {
+    const base64 = await blobToBase64Data(imageRecord.blob);
+
+    if (bridge.saveFileToDevice) {
+      const result =
+        bridge.saveFileToDevice(
+          base64,
+          safeFileName,
+          imageRecord.mimeType || 'image/jpeg',
+          'E-SMART_POS/Images'
+        ) || '';
+      if (result.startsWith('OK:')) {
+        const savedLocation = result.slice(3).trim();
+        return {
+          message: `Đã lưu ảnh "${safeFileName}" vào thiết bị (${savedLocation}).`,
+        };
+      }
+      if (result === 'PERMISSION_REQUIRED') {
         throw new Error(
-          'Ứng dụng chưa có quyền lưu ảnh vào bộ nhớ máy. Vui lòng cấp quyền truy cập bộ nhớ rồi thử tải lại.'
+          'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi nhấn tải ảnh lại.'
         );
       }
+      if (result.startsWith('ERR:')) {
+        throw new Error(`Không thể lưu ảnh vào bộ nhớ máy: ${result.slice(4)}`);
+      }
     }
-
-    const base64 = await blobToBase64Data(imageRecord.blob);
 
     if (bridge.savePngToDevice) {
       const result = bridge.savePngToDevice(base64, safeFileName) || '';
@@ -1897,11 +1968,24 @@ export async function downloadBackupImageToDevice(
       }
     }
 
-    if (bridge.savePngBase64) {
-      const saved = bridge.savePngBase64(base64, safeFileName);
-      if (saved) {
+    if (bridge.savePngBase64 && bridge.savePngBase64(base64, safeFileName)) {
+      return {
+        message: `Đã lưu ảnh "${safeFileName}" vào thư mục Download trên máy.`,
+      };
+    }
+
+    if (bridge.shareFileWithStatus) {
+      const status = bridge.shareFileWithStatus(
+        base64,
+        safeFileName,
+        imageRecord.mimeType || 'image/jpeg',
+        'file',
+        `Tải ảnh ${safeFileName}`,
+        `Ảnh hóa đơn sao lưu E-SMART POS (${safeFileName})`
+      );
+      if (status === 'OK') {
         return {
-          message: `Đã lưu ảnh "${safeFileName}" vào thư mục Download trên máy.`,
+          message: `Đã mở hộp thoại lưu ảnh Android cho "${safeFileName}" — chọn Tệp / Download để lưu.`,
         };
       }
     }
@@ -1920,6 +2004,10 @@ export async function downloadBackupImageToDevice(
         };
       }
     }
+
+    throw new Error(
+      `Không thể lưu ảnh "${safeFileName}" trên thiết bị Android.`
+    );
   }
 
   // Standard browser / Chrome Android direct download into Downloads folder using original lossless Blob

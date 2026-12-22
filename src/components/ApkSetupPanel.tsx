@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   IconCheck,
   IconChevronDown,
@@ -28,15 +28,23 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.4.0 (build 10)',
-  sizeLabel: '4.37 MB',
+  version: '2.5.0 (build 11)',
+  sizeLabel: '4.4 MB',
   signerDn:
     'CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
-  sha256:
-    '9bcf74d82a35d8c2154c6f0303e2be4ad93b800026ea5ae55ab23547886d38cf',
-  fileSha256:
-    '5ecad5f35e63c9f2abca2e332a7467e1d80aedba7e7a99a89dfa769e56fa6726',
+  sha256: '',
+  fileSha256: '',
 };
+
+interface ReleaseInfoPayload {
+  versionName?: string;
+  versionCode?: number;
+  apkSha256?: string;
+  certSha256?: string;
+  apkSizeBytes?: number;
+  keystoreMode?: string;
+  keyAlias?: string;
+}
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   profile,
@@ -47,14 +55,30 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.4.0');
-  const [pkgVersionCode, setPkgVersionCode] = useState('10');
+  const [pkgVersionName, setPkgVersionName] = useState('2.5.0');
+  const [pkgVersionCode, setPkgVersionCode] = useState('11');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
+  const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
   const bridge = getAndroidBridge();
   const [storageGranted, setStorageGranted] = useState<boolean | null>(() =>
     bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/release-info.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: ReleaseInfoPayload | null) => {
+        if (!cancelled && data) setLiveMeta(data);
+      })
+      .catch(() => {
+        // Keep bundled APK_META fallback when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleRequestStorage = () => {
     if (!bridge?.requestStoragePermission) return;
@@ -101,12 +125,23 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.4.0';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.5.0';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '10';
+    : '11';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
+
+  const displayVersionLabel =
+    liveMeta?.versionName && liveMeta?.versionCode
+      ? `${liveMeta.versionName} (build ${liveMeta.versionCode})`
+      : APK_META.version;
+  const displaySizeLabel =
+    liveMeta?.apkSizeBytes && liveMeta.apkSizeBytes > 0
+      ? `${(liveMeta.apkSizeBytes / (1024 * 1024)).toFixed(2)} MB`
+      : APK_META.sizeLabel;
+  const displayCertSha256 = liveMeta?.certSha256 || APK_META.sha256 || 'Đang xác minh từ release-info.json';
+  const displayFileSha256 = liveMeta?.apkSha256 || APK_META.fileSha256 || 'Đang xác minh từ release-info.json';
   const outputFilePrefix =
     sanitizedAppName.replace(/\s+/g, '-').replace(/-+/g, '-') || 'E-SMART-POS';
   const releaseFileName = `${outputFilePrefix}-v${sanitizedVersionName}-b${sanitizedVersionCode}-release.apk`;
@@ -131,11 +166,11 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return false;
     }
     if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.4.0).');
+      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.0).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 9) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 9).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 10) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 10).');
       return false;
     }
     setPkgError(null);
@@ -234,7 +269,7 @@ keytool -genkeypair -v \\
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 shrink-0">Phiên bản · Dung lượng</span>
               <span className="font-medium text-slate-900 tabular-nums text-right">
-                {APK_META.version} · {APK_META.sizeLabel}
+                {displayVersionLabel} · {displaySizeLabel}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -251,16 +286,16 @@ keytool -genkeypair -v \\
                 {APK_META.signerDn}
               </div>
               <div className="font-mono text-[10px] text-slate-500 break-all tabular-nums">
-                Cert SHA-256: {APK_META.sha256}
+                Cert SHA-256: {displayCertSha256}
               </div>
               <div className="font-mono text-[10px] text-slate-500 break-all tabular-nums">
-                File SHA-256: {APK_META.fileSha256}
+                File SHA-256: {displayFileSha256}
               </div>
             </div>
           </div>
 
           <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-            Bản <strong>E-SMART POS v{APK_META.version}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã được build và xác minh chữ ký <strong>V1/V2/V3</strong> bằng khóa tạm thời mới (<code className="font-mono">PKCS12</code>, <code className="font-mono">RSA 2048-bit</code>, alias <code className="font-mono">esmartpos-temp-20261222</code>). Hãy sao lưu dữ liệu trong ứng dụng trước khi gỡ bản cũ để cài bản mới.
+            Bản <strong>E-SMART POS v{displayVersionLabel}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã được build với cầu nối Android gốc (tải sao lưu, chia sẻ Zalo/Mail qua FileProvider) và xác minh chữ ký <strong>V1/V2/V3</strong>. Bản phát hành chính thức qua GitHub Actions ký cố định bằng 4 GitHub Secrets để cài đè giữ nguyên toàn bộ dữ liệu.
           </div>
 
           <a
@@ -271,7 +306,7 @@ keytool -genkeypair -v \\
             className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center"
           >
             <IconDownload className="w-4 h-4" />
-            <span className="truncate">Tải APK ({APK_META.sizeLabel})</span>
+            <span className="truncate">Tải APK ({displaySizeLabel})</span>
           </a>
 
           <div className="grid grid-cols-2 gap-2">
@@ -554,14 +589,14 @@ keytool -genkeypair -v \\
                         type="text"
                         value={pkgVersionName}
                         onChange={(e) => setPkgVersionName(e.target.value)}
-                        placeholder="2.4.0"
+                        placeholder="2.5.0"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                       <input
                         type="text"
                         value={pkgVersionCode}
                         onChange={(e) => setPkgVersionCode(e.target.value)}
-                        placeholder="10"
+                        placeholder="11"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                     </div>

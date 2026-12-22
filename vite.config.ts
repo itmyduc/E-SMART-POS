@@ -65,8 +65,24 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+          globIgnores: ['**/downloads/**', '**/changelog.json', '**/release-info.json'],
           navigateFallbackDenylist: [/^\/downloads\//, /^\/api\//],
           runtimeCaching: [
+            {
+              urlPattern: /\/(changelog|release-info)\.json(?:\?.*)?$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'esmartpos-release-meta-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 6,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

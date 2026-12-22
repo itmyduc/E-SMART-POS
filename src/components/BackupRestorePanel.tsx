@@ -562,28 +562,65 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     setNotice(null);
 
     const bridge = getAndroidBridge();
-    if (bridge?.sharePngBase64) {
+    if (bridge) {
       try {
         const bytes = new TextEncoder().encode(record.jsonText);
         let binary = '';
-        for (let i = 0; i < bytes.length; i++) {
-          binary += String.fromCharCode(bytes[i]);
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
         }
-        const ok = bridge.sharePngBase64(
-          btoa(binary),
-          record.fileName,
-          'file',
-          'Sao lưu E-SMART POS',
-          `Bản sao lưu ${record.receiptCount} biên lai (${record.fileName})`
-        );
-        if (ok) {
-          setNotice(
-            `Đã mở trình chia sẻ Android cho "${record.fileName}" — chọn Google Drive, Zalo hoặc Tệp để lưu.`
+        const base64 = btoa(binary);
+
+        if (bridge.shareFileWithStatus) {
+          const status = bridge.shareFileWithStatus(
+            base64,
+            record.fileName,
+            'application/json',
+            'file',
+            'Sao lưu E-SMART POS',
+            `Bản sao lưu ${record.receiptCount} biên lai (${record.fileName})`
+          );
+          if (status === 'OK') {
+            setNotice(
+              `Đã mở trình chia sẻ Android cho "${record.fileName}" — chọn Google Drive, Zalo hoặc Tệp để lưu.`
+            );
+            return;
+          }
+          if (status.startsWith('ERR:')) {
+            setError(
+              `Không thể chia sẻ tệp sao lưu trên Android: ${status.slice(4)}`
+            );
+            return;
+          }
+        }
+
+        if (bridge.sharePngBase64) {
+          const ok = bridge.sharePngBase64(
+            base64,
+            record.fileName,
+            'file',
+            'Sao lưu E-SMART POS',
+            `Bản sao lưu ${record.receiptCount} biên lai (${record.fileName})`
+          );
+          if (ok) {
+            setNotice(
+              `Đã mở trình chia sẻ Android cho "${record.fileName}" — chọn Google Drive, Zalo hoặc Tệp để lưu.`
+            );
+            return;
+          }
+          setError(
+            `Không thể mở trình chia sẻ Android cho "${record.fileName}".`
           );
           return;
         }
-      } catch {
-        // Fall through
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? `Không thể chia sẻ bản sao lưu: ${err.message}`
+            : `Không thể chia sẻ bản sao lưu "${record.fileName}".`
+        );
+        return;
       }
     }
 
@@ -692,8 +729,9 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     setError(null);
     setNotice(null);
 
+    let rawText = '';
     try {
-      const rawText = await file.text();
+      rawText = await file.text();
       await performValidatedRestore(
         rawText,
         file.name,
@@ -701,7 +739,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       );
     } catch (err) {
       if (err instanceof BackupNeedsPasswordError) {
-        const rawText = await file.text();
         setPendingEncryptedRaw({ fileName: file.name, rawText });
         setRestorePassword('');
         setRestorePasswordError(null);

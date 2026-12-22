@@ -1,0 +1,119 @@
+{
+  "appName": "E-SMART POS",
+  "packageId": "com.esmartpos.app",
+  "latestVersion": "2.5.0",
+  "latestBuildNumber": 11,
+  "updatedAt": "2026-12-22T08:00:00.000Z",
+  "entries": [
+    {
+      "versionName": "2.5.0",
+      "buildNumber": 11,
+      "releaseDate": "2026-12-22",
+      "title": "Sửa triệt để tải sao lưu, chia sẻ hóa đơn APK & Lịch sử cập nhật",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Tích hợp cầu nối Android gốc (AndroidPosBridge) cùng FileProvider và MediaStore tương thích Android 6–15+.",
+        "Khắc phục triệt để lỗi không tải được tệp sao lưu JSON và ảnh hóa đơn trong mục Sao lưu → Lịch sử sao lưu trên APK Android (lưu trực tiếp vào Download/E-SMART_POS/Backup và Pictures/E-SMART_POS).",
+        "Khắc phục lỗi chia sẻ hóa đơn qua Zalo, Mail và trình chia sẻ Android bằng content:// URI an toàn kèm FLAG_GRANT_READ_URI_PERMISSION.",
+        "Nâng cấp hệ thống Lịch sử cập nhật phiên bản: tự động tải mới khi mở, gộp lịch sử không ghi đè dữ liệu cũ, có trạng thái tải, báo lỗi và nút Thử tải lại.",
+        "Sửa lỗi đọc tệp khôi phục JSON trên Android WebView và lỗi kiểm tra trạng thái khi xuất báo cáo PNG/PDF."
+      ]
+    },
+    {
+      "versionName": "2.4.0",
+      "buildNumber": 10,
+      "releaseDate": "2026-12-21",
+      "title": "Chuẩn hóa thuật ngữ Km vận doanh & gỡ bỏ quyền danh bạ",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Xóa hoàn toàn chức năng và quyền đọc danh bạ điện thoại (READ_CONTACTS), giữ nguyên nhập tên người đi thủ công và toàn bộ lịch sử hóa đơn.",
+        "Đổi tên hiển thị \"Kilomet vận doanh\" thành \"Km vận doanh\" đồng bộ trên toàn bộ ứng dụng (báo cáo, biểu đồ, thống kê, bộ lọc).",
+        "Tối ưu giao diện cho điện thoại Android, chuẩn hóa các tab điều hướng và kích thước nút bấm một tay.",
+        "Giữ cố định mã gói com.esmartpos.app và bảo toàn dữ liệu người dùng khi cập nhật đè."
+      ]
+    },
+    {
+      "versionName": "2.3.2",
+      "buildNumber": 9,
+      "releaseDate": "2026-12-20",
+      "title": "Cập nhật liên kết phát hành Production & chuẩn ký V1/V2/V3",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Cập nhật liên kết tải APK chính thức sang HTTPS Production, loại bỏ hoàn toàn liên kết localhost.",
+        "Đóng gói bản cập nhật mới ký chuẩn V1/V2/V3 hỗ trợ cài đè trực tiếp không xung đột và không mất dữ liệu."
+      ]
+    },
+    {
+      "versionName": "2.3.1",
+      "buildNumber": 8,
+      "releaseDate": "2026-12-19",
+      "title": "Thu gọn mục mã nguồn đóng gói & ổn định PWA offline",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Bổ sung chế độ Ẩn/Hiện mặc định thu gọn theo phong cách Apple Design cho mục Mã nguồn đóng gói & Ký số lại APK.",
+        "Khắc phục lỗi khởi chạy PWA Service Worker trong chế độ tắt HMR, đảm bảo ứng dụng vận hành ổn định.",
+        "Đóng gói bản cập nhật mới tương thích cài đè trực tiếp từ bản 2.3.0 (Build 7)."
+      ]
+    },
+    {
+      "versionName": "2.3.0",
+      "buildNumber": 7,
+      "releaseDate": "2026-12-18",
+      "title": "Hệ thống Điều khoản dịch vụ & Thông báo miễn phí chính thức",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Bổ sung hệ thống Điều khoản dịch vụ chính thức và Thông báo dịch vụ miễn phí – phi lợi nhuận ngay khi khởi chạy ứng dụng.",
+        "Lưu trạng thái xác nhận điều khoản theo phiên bản, bảo toàn toàn bộ lịch sử hóa đơn, cấu hình và dữ liệu sao lưu hiện có.",
+        "Chuẩn hóa quy trình đóng gói & ký số cho gói com.esmartpos.app để nâng cấp đè an toàn không mất dữ liệu."
+      ]
+    },
+    {
+      "versionName": "2.2.0",
+      "buildNumber": 6,
+      "releaseDate": "2026-12-15",
+      "title": "Thiết kế Apple iOS 28 / Liquid Glass & thư mục E-SMART_POS",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Thiết kế lại hệ thống biểu tượng tối giản phong cách Apple iOS hỗ trợ Light & Dark Mode.",
+        "Chuẩn hóa logo thương hiệu E-SMART POS trên ứng dụng, màn hình khởi động và biểu tượng cài đặt Android.",
+        "Đồng bộ thư mục lưu trữ mới E-SMART_POS nhưng vẫn đọc và bảo toàn dữ liệu cũ trong XanhSM_POS.",
+        "Giữ nguyên màu gốc logo V XANH SM khi xem trước, tối ưu đơn sắc 1-bit khi in nhiệt K57/K80 và đồng bộ nhận diện khi chia sẻ hóa đơn."
+      ]
+    },
+    {
+      "versionName": "2.1.0",
+      "buildNumber": 5,
+      "releaseDate": "2026-12-10",
+      "title": "Tối ưu giao diện tiếng Việt & phản hồi trạng thái kết nối",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Tối ưu ngôn ngữ tiếng Việt ngắn gọn, dễ đọc theo phong cách Apple iOS.",
+        "Đồng bộ icon Lucide, chấm trạng thái kết nối trực tiếp kèm chú thích khi chạm.",
+        "Cải thiện hiển thị responsive, tránh tràn chữ trên điện thoại màn hình nhỏ.",
+        "Đóng gói, căn chỉnh zipalign và ký số V1/V2/V3 hợp lệ."
+      ]
+    },
+    {
+      "versionName": "2.0.0",
+      "buildNumber": 4,
+      "releaseDate": "2026-12-05",
+      "title": "Chuẩn hóa thương hiệu E-SMART POS",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Chuẩn hóa nhận diện thương hiệu E-SMART POS và mã gói com.esmartpos.app.",
+        "Thiết kế lại trang Thông tin nhà phát triển hỗ trợ Dark Mode tự động."
+      ]
+    },
+    {
+      "versionName": "1.2",
+      "buildNumber": 3,
+      "releaseDate": "2026-11-28",
+      "title": "Phiên bản nền tảng K57/K80 & Sao lưu JSON",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Tối ưu dashboard phân tích doanh thu và sao lưu/khôi phục JSON.",
+        "Hỗ trợ in nhiệt K57/K80 qua RawBT, Bluetooth và xuất ảnh PNG."
+      ]
+    }
+  ]
+}

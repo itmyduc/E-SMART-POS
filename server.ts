@@ -147,6 +147,34 @@ const ai = process.env.GEMINI_API_KEY
     })
   : null;
 
+app.get('/changelog.json', (_req, res, next) => {
+  const candidates = [
+    path.resolve(__dirname, 'public/changelog.json'),
+    path.resolve(__dirname, 'dist/changelog.json'),
+  ];
+  const filePath = candidates.find((p) => fs.existsSync(p));
+  if (!filePath) return next();
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  return res.sendFile(filePath);
+});
+
+app.get('/release-info.json', (_req, res, next) => {
+  const candidates = [
+    path.resolve(__dirname, 'public/release-info.json'),
+    path.resolve(__dirname, 'dist/release-info.json'),
+  ];
+  const filePath = candidates.find((p) => fs.existsSync(p));
+  if (!filePath) return next();
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  return res.sendFile(filePath);
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });

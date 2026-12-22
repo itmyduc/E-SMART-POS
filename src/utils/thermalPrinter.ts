@@ -443,10 +443,25 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
 export interface AndroidPosBridgeInterface {
   hasStoragePermission?: () => boolean;
   requestStoragePermission?: () => boolean;
+  openAppSettings?: () => void;
   getPersistedSafDirectory?: () => string;
   deleteSafImage?: (fileNameOrUri: string) => Promise<boolean> | boolean;
+  saveFileToDevice?: (
+    base64: string,
+    fileName: string,
+    mimeType: string,
+    subfolder: string
+  ) => string;
   savePngToDevice?: (base64: string, fileName: string) => string;
   savePngBase64?: (base64: string, fileName: string) => boolean;
+  shareFileWithStatus?: (
+    base64: string,
+    fileName: string,
+    mimeType: string,
+    channel: string,
+    title: string,
+    text: string
+  ) => string;
   sharePngBase64?: (
     base64: string,
     fileName: string,
@@ -490,31 +505,60 @@ export async function downloadReceiptPNG(
   );
   const bridge = getAndroidBridge();
 
-  if (bridge?.savePngToDevice) {
+  if (bridge) {
     const base64 = await blobToBase64(blob);
-    const result = bridge.savePngToDevice(base64, fileName) || '';
-    if (result.startsWith('OK:')) {
-      const savedLocation = result.slice(3).trim();
-      return {
-        message: `Đã lưu hình hóa đơn vào bộ nhớ máy (${savedLocation}).`,
-      };
-    }
-    if (result === 'PERMISSION_REQUIRED') {
-      throw new Error(
-        'Ứng dụng vừa gửi yêu cầu cấp quyền bộ nhớ máy. Vui lòng chọn "Cho phép" rồi nhấn Lưu ảnh PNG lại.'
-      );
-    }
-    if (result.startsWith('ERR:')) {
-      throw new Error(`Không thể lưu hóa đơn vào bộ nhớ máy: ${result.slice(4)}`);
-    }
-  }
 
-  if (bridge?.savePngBase64) {
-    const base64 = await blobToBase64(blob);
-    if (bridge.savePngBase64(base64, fileName)) {
-      return {
-        message: `Đã lưu hình hóa đơn (${fileName}) vào bộ nhớ máy.`,
-      };
+    if (bridge.saveFileToDevice) {
+      const result =
+        bridge.saveFileToDevice(base64, fileName, 'image/png', 'E-SMART_POS') ||
+        '';
+      if (result.startsWith('OK:')) {
+        const savedLocation = result.slice(3).trim();
+        return {
+          message: `Đã lưu hình hóa đơn vào bộ nhớ máy (${savedLocation}).`,
+        };
+      }
+      if (result === 'PERMISSION_REQUIRED') {
+        throw new Error(
+          'Ứng dụng vừa gửi yêu cầu cấp quyền bộ nhớ máy. Vui lòng chọn "Cho phép" rồi nhấn Lưu ảnh PNG lại.'
+        );
+      }
+      if (result.startsWith('ERR:')) {
+        throw new Error(
+          `Không thể lưu hóa đơn vào bộ nhớ máy: ${result.slice(4)}`
+        );
+      }
+    }
+
+    if (bridge.savePngToDevice) {
+      const result = bridge.savePngToDevice(base64, fileName) || '';
+      if (result.startsWith('OK:')) {
+        const savedLocation = result.slice(3).trim();
+        return {
+          message: `Đã lưu hình hóa đơn vào bộ nhớ máy (${savedLocation}).`,
+        };
+      }
+      if (result === 'PERMISSION_REQUIRED') {
+        throw new Error(
+          'Ứng dụng vừa gửi yêu cầu cấp quyền bộ nhớ máy. Vui lòng chọn "Cho phép" rồi nhấn Lưu ảnh PNG lại.'
+        );
+      }
+      if (result.startsWith('ERR:')) {
+        throw new Error(
+          `Không thể lưu hóa đơn vào bộ nhớ máy: ${result.slice(4)}`
+        );
+      }
+    }
+
+    if (bridge.savePngBase64) {
+      if (bridge.savePngBase64(base64, fileName)) {
+        return {
+          message: `Đã lưu hình hóa đơn (${fileName}) vào bộ nhớ máy.`,
+        };
+      }
+      throw new Error(
+        `Không thể lưu hình hóa đơn (${fileName}) vào bộ nhớ máy Android.`
+      );
     }
   }
 
@@ -558,16 +602,47 @@ export async function shareReceiptImage(
   const text = summaryLines.join('\n');
 
   const bridge = getAndroidBridge();
-  if (bridge?.sharePngBase64) {
+  if (bridge) {
     const base64 = await blobToBase64(blob);
-    const ok = bridge.sharePngBase64(base64, fileName, channel, title, text);
-    if (ok) {
-      return {
-        message:
-          channel === 'zalo'
-            ? 'Đã mở Zalo / trình chia sẻ Android kèm hình hóa đơn.'
-            : 'Đã mở trình chia sẻ / Email Android kèm hình hóa đơn.',
-      };
+
+    if (bridge.shareFileWithStatus) {
+      const status =
+        bridge.shareFileWithStatus(
+          base64,
+          fileName,
+          'image/png',
+          channel,
+          title,
+          text
+        ) || '';
+      if (status === 'OK') {
+        return {
+          message:
+            channel === 'zalo'
+              ? 'Đã mở Zalo / trình chia sẻ Android kèm hình hóa đơn.'
+              : 'Đã mở trình chia sẻ / Email Android kèm hình hóa đơn.',
+        };
+      }
+      if (status.startsWith('ERR:')) {
+        throw new Error(
+          `Không thể chia sẻ hóa đơn trên Android: ${status.slice(4)}`
+        );
+      }
+    }
+
+    if (bridge.sharePngBase64) {
+      const ok = bridge.sharePngBase64(base64, fileName, channel, title, text);
+      if (ok) {
+        return {
+          message:
+            channel === 'zalo'
+              ? 'Đã mở Zalo / trình chia sẻ Android kèm hình hóa đơn.'
+              : 'Đã mở trình chia sẻ / Email Android kèm hình hóa đơn.',
+        };
+      }
+      throw new Error(
+        'Không thể mở ứng dụng chia sẻ trên Android. Hãy kiểm tra thiết bị đã cài Zalo, Email hoặc ứng dụng nhận tệp.'
+      );
     }
   }
 

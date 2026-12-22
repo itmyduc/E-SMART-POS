@@ -1081,15 +1081,40 @@ export async function exportAnalyticsReport(params: {
       );
     });
 
-    if (bridge?.savePngBase64) {
+    if (bridge) {
       const base64 = await blobToBase64(blob);
-      if (bridge.savePngBase64(base64, fileName)) {
+      if (bridge.saveFileToDevice) {
+        const res =
+          bridge.saveFileToDevice(base64, fileName, 'image/png', 'E-SMART_POS/Reports') ||
+          '';
+        if (res.startsWith('OK:')) {
+          return `Đã lưu báo cáo PNG (${fileName}) vào thiết bị (${res.slice(3).trim()}).`;
+        }
+        if (res === 'PERMISSION_REQUIRED') {
+          throw new Error(
+            'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi xuất lại.'
+          );
+        }
+      }
+      if (bridge.savePngBase64 && bridge.savePngBase64(base64, fileName)) {
         return `Đã lưu báo cáo PNG (${fileName}) vào bộ nhớ thiết bị.`;
       }
-    }
-    if (bridge?.sharePngBase64) {
-      const base64 = await blobToBase64(blob);
+      if (bridge.shareFileWithStatus) {
+        if (
+          bridge.shareFileWithStatus(
+            base64,
+            fileName,
+            'image/png',
+            'file',
+            'Báo cáo phân tích E-SMART POS',
+            `Báo cáo ${snapshot.periodLabel}`
+          ) === 'OK'
+        ) {
+          return `Đã mở trình lưu / chia sẻ ảnh PNG (${fileName}).`;
+        }
+      }
       if (
+        bridge.sharePngBase64 &&
         bridge.sharePngBase64(
           base64,
           fileName,
@@ -1121,9 +1146,41 @@ export async function exportAnalyticsReport(params: {
     canvas.height
   );
 
-  if (bridge?.sharePngBase64) {
+  if (bridge) {
     const base64 = await blobToBase64(pdfBlob);
+    if (bridge.saveFileToDevice) {
+      const res =
+        bridge.saveFileToDevice(
+          base64,
+          fileName,
+          'application/pdf',
+          'E-SMART_POS/Reports'
+        ) || '';
+      if (res.startsWith('OK:')) {
+        return `Đã lưu báo cáo PDF (${fileName}) vào thiết bị (${res.slice(3).trim()}).`;
+      }
+      if (res === 'PERMISSION_REQUIRED') {
+        throw new Error(
+          'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi xuất lại.'
+        );
+      }
+    }
+    if (bridge.shareFileWithStatus) {
+      if (
+        bridge.shareFileWithStatus(
+          base64,
+          fileName,
+          'application/pdf',
+          'file',
+          'Báo cáo PDF E-SMART POS',
+          `Báo cáo phân tích (${snapshot.periodLabel})`
+        ) === 'OK'
+      ) {
+        return `Đã xuất tệp PDF (${fileName}) qua trình lưu / chia sẻ Android.`;
+      }
+    }
     if (
+      bridge.sharePngBase64 &&
       bridge.sharePngBase64(
         base64,
         fileName,
@@ -1625,21 +1682,55 @@ export async function exportBarChartReport(
       );
     });
 
-    if (bridge?.savePngToDevice) {
+    if (bridge) {
       const base64 = await blobToBase64(blob);
-      if (bridge.savePngToDevice(base64, fileName)) {
-        return `Đã lưu ảnh PNG (${fileName}) vào thiết bị.`;
+      if (bridge.saveFileToDevice) {
+        const res =
+          bridge.saveFileToDevice(
+            base64,
+            fileName,
+            'image/png',
+            'E-SMART_POS/Reports'
+          ) || '';
+        if (res.startsWith('OK:')) {
+          return `Đã lưu ảnh PNG (${fileName}) vào thiết bị (${res.slice(3).trim()}).`;
+        }
+        if (res === 'PERMISSION_REQUIRED') {
+          throw new Error(
+            'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi xuất lại.'
+          );
+        }
       }
-    }
-    if (bridge?.savePngBase64) {
-      const base64 = await blobToBase64(blob);
-      if (bridge.savePngBase64(base64, fileName)) {
+      if (bridge.savePngToDevice) {
+        const res = bridge.savePngToDevice(base64, fileName) || '';
+        if (res.startsWith('OK:')) {
+          return `Đã lưu ảnh PNG (${fileName}) vào thiết bị (${res.slice(3).trim()}).`;
+        }
+        if (res === 'PERMISSION_REQUIRED') {
+          throw new Error(
+            'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi xuất lại.'
+          );
+        }
+      }
+      if (bridge.savePngBase64 && bridge.savePngBase64(base64, fileName)) {
         return `Đã lưu ảnh PNG (${fileName}) vào bộ nhớ thiết bị.`;
       }
-    }
-    if (bridge?.sharePngBase64) {
-      const base64 = await blobToBase64(blob);
+      if (bridge.shareFileWithStatus) {
+        if (
+          bridge.shareFileWithStatus(
+            base64,
+            fileName,
+            'image/png',
+            'file',
+            'Báo cáo biểu đồ cột E-SMART POS',
+            `Báo cáo ${periodLabel}`
+          ) === 'OK'
+        ) {
+          return `Đã mở trình lưu / chia sẻ ảnh PNG (${fileName}).`;
+        }
+      }
       if (
+        bridge.sharePngBase64 &&
         bridge.sharePngBase64(
           base64,
           fileName,
@@ -1671,9 +1762,41 @@ export async function exportBarChartReport(
     canvas.height
   );
 
-  if (bridge?.sharePngBase64) {
+  if (bridge) {
     const base64 = await blobToBase64(pdfBlob);
+    if (bridge.saveFileToDevice) {
+      const res =
+        bridge.saveFileToDevice(
+          base64,
+          fileName,
+          'application/pdf',
+          'E-SMART_POS/Reports'
+        ) || '';
+      if (res.startsWith('OK:')) {
+        return `Đã lưu báo cáo PDF (${fileName}) vào thiết bị (${res.slice(3).trim()}).`;
+      }
+      if (res === 'PERMISSION_REQUIRED') {
+        throw new Error(
+          'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi xuất lại.'
+        );
+      }
+    }
+    if (bridge.shareFileWithStatus) {
+      if (
+        bridge.shareFileWithStatus(
+          base64,
+          fileName,
+          'application/pdf',
+          'file',
+          'Báo cáo PDF E-SMART POS',
+          `Báo cáo biểu đồ cột (${periodLabel})`
+        ) === 'OK'
+      ) {
+        return `Đã xuất tệp PDF (${fileName}) qua trình lưu / chia sẻ Android.`;
+      }
+    }
     if (
+      bridge.sharePngBase64 &&
       bridge.sharePngBase64(
         base64,
         fileName,
