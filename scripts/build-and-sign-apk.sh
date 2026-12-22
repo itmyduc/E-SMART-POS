@@ -11,10 +11,10 @@ FIXED_APP_ID="com.esmartpos.app"
 
 APP_NAME="${APP_NAME:-$FIXED_APP_NAME}"
 APP_ID="${APP_ID:-$FIXED_APP_ID}"
-VERSION_NAME="${VERSION_NAME:-2.5.0}"
-VERSION_CODE="${VERSION_CODE:-11}"
-SIGNING_MODE="${SIGNING_MODE:-temporary}"
-KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos-temp}}"
+VERSION_NAME="${VERSION_NAME:-2.5.1}"
+VERSION_CODE="${VERSION_CODE:-12}"
+SIGNING_MODE="${SIGNING_MODE:-fixed}"
+KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos}}"
 ENABLE_V2="${ENABLE_V2:-true}"
 ENABLE_V3="${ENABLE_V3:-true}"
 PREV_APK_PATH="${PREV_APK_PATH:-./public/downloads/e-smart-pos-release.apk}"
@@ -77,6 +77,8 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ALIGNED_APK="$TMP_DIR/aligned.apk"
 KEYSTORE_FILE=""
+FIXED_KS_PATH="keystore/esmartpos-release.p12"
+FIXED_KS_B64="keystore/esmartpos-release.base64"
 
 if [ "$SIGNING_MODE" = "secrets" ]; then
   KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
@@ -96,6 +98,39 @@ if [ "$SIGNING_MODE" = "secrets" ]; then
     exit 1
   fi
   KEYSTORE_MODE_LABEL="secrets_pkcs12"
+elif [ "$SIGNING_MODE" = "fixed" ] || [ "$SIGNING_MODE" = "permanent" ]; then
+  KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-esmartpos@2026}}"
+  KEY_PASS="${ANDROID_KEY_PASSWORD:-${KEY_PASSWORD:-$KS_PASS}}"
+  KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos}}"
+
+  if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+    KEYSTORE_FILE="$TMP_DIR/release-from-secret.p12"
+    printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+    chmod 600 "$KEYSTORE_FILE"
+  elif [ -f "$FIXED_KS_PATH" ]; then
+    KEYSTORE_FILE="$FIXED_KS_PATH"
+  elif [ -f "$FIXED_KS_B64" ]; then
+    KEYSTORE_FILE="$TMP_DIR/release-from-base64.p12"
+    cat "$FIXED_KS_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+    chmod 600 "$KEYSTORE_FILE"
+  else
+    mkdir -p keystore
+    KEYSTORE_FILE="$FIXED_KS_PATH"
+    echo "0/4 Khoi tao Keystore co dinh (PKCS12, RSA 2048-bit, alias: $KEY_ALIAS)..."
+    keytool -genkeypair -noprompt \
+      -storetype PKCS12 \
+      -keystore "$KEYSTORE_FILE" \
+      -alias "$KEY_ALIAS" \
+      -storepass "$KS_PASS" \
+      -keypass "$KEY_PASS" \
+      -keyalg RSA \
+      -keysize 2048 \
+      -validity 10000 \
+      -dname "CN=${APP_NAME}, OU=Production, O=${APP_NAME}, L=My Duc, ST=Ha Noi, C=VN"
+    chmod 600 "$KEYSTORE_FILE"
+    base64 -w 0 "$KEYSTORE_FILE" > "$FIXED_KS_B64"
+  fi
+  KEYSTORE_MODE_LABEL="fixed_permanent_pkcs12"
 else
   KEYSTORE_FILE="$TMP_DIR/esmartpos-temp.p12"
   KEY_ALIAS="esmartpos-temp-$(date -u +%Y%m%d)"
