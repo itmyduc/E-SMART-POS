@@ -14,4 +14,8 @@ keystore-backup/
 .secrets/
 keystore.properties
 release-output/
+public/downloads/keystore-backup/
+public/downloads/production-signing.env
+public/downloads/*.zip
 *.idsig
+
