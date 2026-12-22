@@ -12,22 +12,21 @@ on:
         required: true
         default: 'com.esmartpos.app'
       version_name:
-        description: 'Version Name (VD: 2.5.1)'
+        description: 'Version Name (VD: 2.4.0)'
         required: true
-        default: '2.5.1'
+        default: '2.4.0'
       version_code:
-        description: 'Version Code (số nguyên tăng dần, VD: 12)'
+        description: 'Version Code (số nguyên tăng dần, VD: 10)'
         required: true
-        default: '12'
+        default: '10'
       signing_mode:
-        description: 'Chế độ ký APK (fixed = dùng Keystore cố định vĩnh viễn, secrets = đọc 4 GitHub Secrets, temporary = tạo khóa tạm thời)'
+        description: 'Chế độ ký APK (temporary = tạo khóa PKCS12 mới tạm thời, secrets = đọc 4 GitHub Secrets)'
         required: true
         type: choice
         options:
-          - fixed
-          - secrets
           - temporary
-        default: fixed
+          - secrets
+        default: temporary
       enable_v2:
         description: 'Ký chuẩn APK Signature Scheme v2'
         required: false
@@ -118,8 +117,8 @@ jobs:
             fi
           fi
 
-          VERSION_NAME="${VERSION_NAME:-2.5.1}"
-          VERSION_CODE="${VERSION_CODE:-12}"
+          VERSION_NAME="${VERSION_NAME:-2.4.0}"
+          VERSION_CODE="${VERSION_CODE:-10}"
           if [ -z "$RELEASE_TAG" ]; then
             RELEASE_TAG="v${VERSION_NAME}-b${VERSION_CODE}"
           fi
@@ -199,28 +198,6 @@ jobs:
             KEY_PASS="$KEY_PASS_SECRET"
             KEY_ALIAS="$KEY_ALIAS_SECRET"
             KS_MODE="secrets_pkcs12"
-          elif [ "$SIGNING_MODE" = "fixed" ] || [ "$SIGNING_MODE" = "permanent" ]; then
-            if [ -n "$KS_BASE64" ]; then
-              printf '%s' "$KS_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS_FILE"
-              KS_PASS="${KS_PASS_SECRET:-esmartpos@2026}"
-              KEY_PASS="${KEY_PASS_SECRET:-$KS_PASS}"
-              KEY_ALIAS="${KEY_ALIAS_SECRET:-esmartpos}"
-            elif [ -f "keystore/esmartpos-release.p12" ]; then
-              cp -f "keystore/esmartpos-release.p12" "$KS_FILE"
-              KS_PASS="${KS_PASS_SECRET:-esmartpos@2026}"
-              KEY_PASS="${KEY_PASS_SECRET:-$KS_PASS}"
-              KEY_ALIAS="${KEY_ALIAS_SECRET:-esmartpos}"
-            elif [ -f "keystore/esmartpos-release.base64" ]; then
-              cat "keystore/esmartpos-release.base64" | tr -d '[:space:]' | base64 --decode > "$KS_FILE"
-              KS_PASS="${KS_PASS_SECRET:-esmartpos@2026}"
-              KEY_PASS="${KEY_PASS_SECRET:-$KS_PASS}"
-              KEY_ALIAS="${KEY_ALIAS_SECRET:-esmartpos}"
-            else
-              echo "::error::Không tìm thấy keystore cố định trong repo hoặc GitHub Secrets."
-              exit 1
-            fi
-            chmod 600 "$KS_FILE"
-            KS_MODE="fixed_permanent_pkcs12"
           else
             KEY_ALIAS="esmartpos-temp-$(date -u +%Y%m%d)"
             KS_PASS="$(openssl rand -hex 24)"

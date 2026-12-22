@@ -2,11 +2,9 @@ import React from 'react';
 import {
   AlertCircle,
   AlertTriangle,
-  ArrowUpDown,
   Banknote,
   BarChart3,
   Bluetooth,
-  BookUser,
   Bug,
   Building2,
   Calendar,
@@ -49,7 +47,6 @@ import {
   Route,
   ScanText,
   Search,
-  Settings,
   Share,
   ShieldCheck,
   Smartphone,
@@ -60,9 +57,6 @@ import {
   TrendingUp,
   Upload,
   User,
-  UserMinus,
-  UserPlus,
-  Users,
   Wallet,
   Wifi,
   WifiOff,
@@ -282,32 +276,6 @@ export const IconError = createAppIcon(AlertCircle, ICON_STROKE.default, 'IconEr
 // Developer Info, Support & Feedback
 // ---------------------------------------------------------------------------
 export const IconUser = createAppIcon(User, ICON_STROKE.default, 'IconUser');
-export const IconUsers = createAppIcon(Users, ICON_STROKE.default, 'IconUsers');
-export const IconUserPlus = createAppIcon(
-  UserPlus,
-  ICON_STROKE.default,
-  'IconUserPlus'
-);
-export const IconUserMinus = createAppIcon(
-  UserMinus,
-  ICON_STROKE.default,
-  'IconUserMinus'
-);
-export const IconContactBook = createAppIcon(
-  BookUser,
-  ICON_STROKE.default,
-  'IconContactBook'
-);
-export const IconSettings = createAppIcon(
-  Settings,
-  ICON_STROKE.default,
-  'IconSettings'
-);
-export const IconSort = createAppIcon(
-  ArrowUpDown,
-  ICON_STROKE.default,
-  'IconSort'
-);
 export const IconBrand = createAppIcon(Building2, ICON_STROKE.default, 'IconBrand');
 export const IconLocation = createAppIcon(MapPin, ICON_STROKE.default, 'IconLocation');
 export const IconMail = createAppIcon(Mail, ICON_STROKE.default, 'IconMail');

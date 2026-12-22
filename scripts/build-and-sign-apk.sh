@@ -11,10 +11,10 @@ FIXED_APP_ID="com.esmartpos.app"
 
 APP_NAME="${APP_NAME:-$FIXED_APP_NAME}"
 APP_ID="${APP_ID:-$FIXED_APP_ID}"
-VERSION_NAME="${VERSION_NAME:-2.5.1}"
-VERSION_CODE="${VERSION_CODE:-12}"
-SIGNING_MODE="${SIGNING_MODE:-fixed}"
-KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos}}"
+VERSION_NAME="${VERSION_NAME:-2.4.0}"
+VERSION_CODE="${VERSION_CODE:-10}"
+SIGNING_MODE="${SIGNING_MODE:-temporary}"
+KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos-temp}}"
 ENABLE_V2="${ENABLE_V2:-true}"
 ENABLE_V3="${ENABLE_V3:-true}"
 PREV_APK_PATH="${PREV_APK_PATH:-./public/downloads/e-smart-pos-release.apk}"
@@ -43,12 +43,8 @@ done
 
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
 if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
-  if [ -d "/opt/android-sdk/build-tools" ]; then
-    SDK_ROOT="/opt/android-sdk"
-  else
-    echo "LOI: Chua cau hinh bien moi truong ANDROID_SDK_ROOT/ANDROID_HOME hoac thieu thu muc build-tools."
-    exit 1
-  fi
+  echo "LOI: Chua cau hinh bien moi truong ANDROID_SDK_ROOT/ANDROID_HOME hoac thieu thu muc build-tools."
+  exit 1
 fi
 BUILD_TOOLS="$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)"
 
@@ -77,8 +73,6 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ALIGNED_APK="$TMP_DIR/aligned.apk"
 KEYSTORE_FILE=""
-FIXED_KS_PATH="keystore/esmartpos-release.p12"
-FIXED_KS_B64="keystore/esmartpos-release.base64"
 
 if [ "$SIGNING_MODE" = "secrets" ]; then
   KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
@@ -98,39 +92,6 @@ if [ "$SIGNING_MODE" = "secrets" ]; then
     exit 1
   fi
   KEYSTORE_MODE_LABEL="secrets_pkcs12"
-elif [ "$SIGNING_MODE" = "fixed" ] || [ "$SIGNING_MODE" = "permanent" ]; then
-  KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-esmartpos@2026}}"
-  KEY_PASS="${ANDROID_KEY_PASSWORD:-${KEY_PASSWORD:-$KS_PASS}}"
-  KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos}}"
-
-  if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-    KEYSTORE_FILE="$TMP_DIR/release-from-secret.p12"
-    printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
-    chmod 600 "$KEYSTORE_FILE"
-  elif [ -f "$FIXED_KS_PATH" ]; then
-    KEYSTORE_FILE="$FIXED_KS_PATH"
-  elif [ -f "$FIXED_KS_B64" ]; then
-    KEYSTORE_FILE="$TMP_DIR/release-from-base64.p12"
-    cat "$FIXED_KS_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
-    chmod 600 "$KEYSTORE_FILE"
-  else
-    mkdir -p keystore
-    KEYSTORE_FILE="$FIXED_KS_PATH"
-    echo "0/4 Khoi tao Keystore co dinh (PKCS12, RSA 2048-bit, alias: $KEY_ALIAS)..."
-    keytool -genkeypair -noprompt \
-      -storetype PKCS12 \
-      -keystore "$KEYSTORE_FILE" \
-      -alias "$KEY_ALIAS" \
-      -storepass "$KS_PASS" \
-      -keypass "$KEY_PASS" \
-      -keyalg RSA \
-      -keysize 2048 \
-      -validity 10000 \
-      -dname "CN=${APP_NAME}, OU=Production, O=${APP_NAME}, L=My Duc, ST=Ha Noi, C=VN"
-    chmod 600 "$KEYSTORE_FILE"
-    base64 -w 0 "$KEYSTORE_FILE" > "$FIXED_KS_B64"
-  fi
-  KEYSTORE_MODE_LABEL="fixed_permanent_pkcs12"
 else
   KEYSTORE_FILE="$TMP_DIR/esmartpos-temp.p12"
   KEY_ALIAS="esmartpos-temp-$(date -u +%Y%m%d)"
@@ -226,26 +187,7 @@ PYEOF
 
 echo "3/4 Building unsigned Release APK with Gradle..."
 chmod +x android/gradlew
-PROXY_PROPS=""
-if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ]; then
-  PROXY_URL="${http_proxy:-$HTTP_PROXY}"
-  PROXY_PROPS="$(python3 - "$PROXY_URL" <<'PYEOF'
-import sys, urllib.parse
-raw = sys.argv[1]
-if not raw.startswith(('http://', 'https://')):
-    raw = 'http://' + raw
-u = urllib.parse.urlsplit(raw)
-host = u.hostname or '127.0.0.1'
-port = str(u.port or 80)
-print(f"-Dhttp.proxyHost={host} -Dhttp.proxyPort={port} -Dhttps.proxyHost={host} -Dhttps.proxyPort={port} -Dhttp.nonProxyHosts=\"localhost|127.0.0.1|::1\"")
-PYEOF
-)"
-fi
-echo "sdk.dir=$SDK_ROOT" > android/local.properties
-export ANDROID_HOME="$SDK_ROOT"
-export ANDROID_SDK_ROOT="$SDK_ROOT"
-
-(cd android && ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1536m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew assembleRelease --no-daemon -x lint -x lintVitalRelease)
+(cd android && GRADLE_OPTS="-Xmx1536m -Dorg.gradle.daemon=false" ./gradlew --version && ./gradlew assembleRelease --no-daemon)
 
 UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)"
 if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
@@ -270,7 +212,6 @@ echo "4/4 Zipalign & Sign APK (v1 + v2=$ENABLE_V2 + v3=$ENABLE_V3)..."
 VERIFY_OUTPUT="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK")"
 echo "$VERIFY_OUTPUT"
 ACTUAL_CERT="$(echo "$VERIFY_OUTPUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}')"
-ACTUAL_DN="$(echo "$VERIFY_OUTPUT" | grep -m1 'Signer #1 certificate DN:' | sed 's/.*Signer #1 certificate DN: //')"
 
 BADGING_OUT="$("$BUILD_TOOLS/aapt2" dump badging "$OUT_APK")"
 echo "$BADGING_OUT" | head -n 10
@@ -288,16 +229,9 @@ APK_SHA256="$(sha256sum "$OUT_APK" | awk '{print $1}')"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "${OUT_APK}.sha256"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "release-output/SHA256SUMS.txt"
 
-mkdir -p public/downloads
-cp -f "$OUT_APK" public/downloads/e-smart-pos-release.apk
-cp -f "${OUT_APK}.sha256" public/downloads/e-smart-pos-release.apk.sha256
-
-python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" "$KEYSTORE_MODE_LABEL" "$ACTUAL_DN" <<'PYEOF'
-import datetime, json, os, sys
-app_name, app_id, vn, vc, apk_sha, cert_sha, alias, prev_vc, ks_mode, signer_dn = sys.argv[1:11]
-apk_path = "release-output/e-smart-pos-release.apk"
-size_bytes = os.path.getsize(apk_path) if os.path.exists(apk_path) else 0
-size_mb = f"{size_bytes / (1024 * 1024):.2f} MB"
+python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" "$KEYSTORE_MODE_LABEL" <<'PYEOF'
+import datetime, json, sys
+app_name, app_id, vn, vc, apk_sha, cert_sha, alias, prev_vc, ks_mode = sys.argv[1:10]
 info = {
   "appName": app_name,
   "applicationId": app_id,
@@ -306,21 +240,14 @@ info = {
   "versionCode": int(vc),
   "previousVersionCode": int(prev_vc),
   "apkFile": "e-smart-pos-release.apk",
-  "apkSizeBytes": size_bytes,
-  "apkSizeLabel": size_mb,
   "apkSha256": apk_sha,
   "apkBuildStatus": "signed_release_built",
   "signingStatus": "signed_verified_v1_v2_v3",
-  "signingSchemes": ["v1", "v2", "v3"],
   "keystoreMode": ks_mode,
   "keystoreFormat": "PKCS12",
   "keyAlgorithm": "RSA 2048-bit (SHA256withRSA)",
   "keyAlias": alias,
   "certSha256": cert_sha,
-  "signerDn": signer_dn or "CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
-  "allowBackup": True,
-  "minSdkVersion": 22,
-  "targetSdkVersion": 34,
   "builtAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
 }
 with open("release-output/release-info.json", "w", encoding="utf-8") as f:
@@ -328,4 +255,4 @@ with open("release-output/release-info.json", "w", encoding="utf-8") as f:
   f.write("\n")
 PYEOF
 
-echo "Hoan tat! APK ($ACTUAL_PKG v$ACTUAL_VN Build $ACTUAL_VC, Cert SHA-256: $ACTUAL_CERT) nam tai: $OUT_APK va public/downloads/e-smart-pos-release.apk"
+echo "Hoan tat! APK ($ACTUAL_PKG v$ACTUAL_VN Build $ACTUAL_VC, Cert SHA-256: $ACTUAL_CERT) nam tai: $OUT_APK"

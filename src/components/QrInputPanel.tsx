@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   IconAiScan,
-  IconBrand,
   IconCamera,
   IconCameraOff,
   IconEdit,
@@ -527,26 +526,6 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
               onChange={(e) => onUpdateField('dropoff', e.target.value)}
               placeholder="72 Lê Thánh Tôn, Quận 1"
               className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
-            />
-          </div>
-
-          <div>
-            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 mb-1">
-              <IconBrand className="w-3.5 h-3.5 text-[#5856D6]" />
-              <span>Thông tin công ty (tùy chọn)</span>
-            </label>
-            <input
-              type="text"
-              value={receipt.companyName || ''}
-              onChange={(e) =>
-                onUpdateField(
-                  'companyName',
-                  e.target.value ? e.target.value : undefined
-                )
-              }
-              maxLength={120}
-              placeholder="VD: Công ty TNHH ABC (có thể để trống)"
-              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#5856D6]"
             />
           </div>
 
