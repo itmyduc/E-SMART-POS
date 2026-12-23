@@ -7,10 +7,24 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.1';
-export const CURRENT_APP_BUILD_NUMBER = 12;
+export const CURRENT_APP_VERSION_NAME = '2.5.2';
+export const CURRENT_APP_BUILD_NUMBER = 13;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.2',
+    buildNumber: 13,
+    releaseDate: '2026-12-23',
+    title: 'Thiết kế lại Danh bạ người đi Popup & nút Quay lại xem trước hóa đơn',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại trang Danh bạ người đi dạng Popup/Modal căn giữa màn hình theo phong cách Apple iOS 28, tối ưu cho điện thoại Android.',
+      'Hỗ trợ tìm kiếm theo tên, nút thêm người đi (+), chỉnh sửa/xóa bằng icon và chọn nhanh người đi trực tiếp.',
+      'Sắp xếp lại khu vực Người đi trong từng thẻ Lịch sử hóa đơn với ô nhập trực tiếp, gợi ý nhanh và nút mở Danh bạ ngay bên cạnh.',
+      'Bổ sung nút Quay lại (<) bo tròn ở góc trên bên trái giao diện Xem trước hóa đơn, quay về đúng màn hình trước và giữ nguyên dữ liệu đã nhập.',
+      'Giữ cố định mã gói com.esmartpos.app, chứng chỉ ký số và bảo toàn toàn bộ dữ liệu người dùng khi cập nhật đè.',
+    ],
+  },
   {
     versionName: '2.5.1',
     buildNumber: 12,

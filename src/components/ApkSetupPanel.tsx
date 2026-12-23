@@ -28,7 +28,7 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.5.1 (build 12)',
+  version: '2.5.2 (build 13)',
   sizeLabel: '4.4 MB',
   signerDn:
     'CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
@@ -55,8 +55,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.5.1');
-  const [pkgVersionCode, setPkgVersionCode] = useState('12');
+  const [pkgVersionName, setPkgVersionName] = useState('2.5.2');
+  const [pkgVersionCode, setPkgVersionCode] = useState('13');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
@@ -125,10 +125,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.5.1';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.5.2';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '12';
+    : '13';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
 
@@ -166,11 +166,11 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return false;
     }
     if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.1).');
+      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.2).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 11) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 11).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 12) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 12).');
       return false;
     }
     setPkgError(null);
@@ -193,13 +193,15 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     if (!validateReleaseInputs()) return;
     const script = `#!/usr/bin/env bash
 set -euo pipefail
-# Dong goi & ky so Release APK (v1/v2/v3) voi ten goi moi (${sanitizedAppId})
-# Mat khau duoc nhap truc tiep qua bien moi truong / terminal, KHONG luu trong ma nguon.
+# Dong goi & ky so Release APK (v1/v2/v3) voi Keystore co dinh (${sanitizedAppId})
+# Mat khau va Keystore duoc doc qua bien moi truong / GitHub Secrets, KHONG luu trong ma nguon.
+# Tuyet doi KHONG tu tao Keystore moi thay the Keystore goc.
 
 export APP_NAME="${sanitizedAppName}"
 export APP_ID="${sanitizedAppId}"
 export VERSION_NAME="${sanitizedVersionName}"
 export VERSION_CODE="${sanitizedVersionCode}"
+export SIGNING_MODE="secrets"
 export KEY_ALIAS="${sanitizedAlias}"
 export KEYSTORE_PATH="./android-upload.keystore"
 
@@ -589,14 +591,14 @@ keytool -genkeypair -v \\
                         type="text"
                         value={pkgVersionName}
                         onChange={(e) => setPkgVersionName(e.target.value)}
-                        placeholder="2.5.1"
+                        placeholder="2.5.2"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                       <input
                         type="text"
                         value={pkgVersionCode}
                         onChange={(e) => setPkgVersionCode(e.target.value)}
-                        placeholder="12"
+                        placeholder="13"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                     </div>

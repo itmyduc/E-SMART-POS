@@ -110,12 +110,12 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Chọn người đi cho hóa đơn"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-5 bg-black/45 backdrop-blur-md animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full sm:max-w-md rounded-t-[26px] sm:rounded-[26px] bg-[#F7F8FA] dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col max-h-[88dvh]">
+      <div className="relative w-full max-w-[440px] rounded-[28px] bg-[#F7F8FA] dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col max-h-[84dvh] animate-chart-reveal">
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">

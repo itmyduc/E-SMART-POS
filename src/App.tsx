@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IconBluetooth,
+  IconChevronLeft,
   IconClose,
   IconDownload,
   IconError,
@@ -140,6 +141,12 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('create');
+  const [tabHistory, setTabHistory] = useState<ActiveTab[]>([]);
+  const activeTabRef = useRef<ActiveTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const tabHistoryRef = useRef<ActiveTab[]>(tabHistory);
+  tabHistoryRef.current = tabHistory;
+  const scrollPositionsRef = useRef<Partial<Record<ActiveTab, number>>>({});
   const [aboutSection, setAboutSection] = useState<AboutSection>('overview');
   const [printMessage, setPrintMessage] = useState<string | null>(null);
   const [printError, setPrintError] = useState<string | null>(null);
@@ -551,6 +558,39 @@ export default function App() {
     []
   );
 
+  const navigateToTab = useCallback((nextTab: ActiveTab) => {
+    const currentTab = activeTabRef.current;
+    if (currentTab === nextTab) return;
+    if (typeof window !== 'undefined') {
+      scrollPositionsRef.current[currentTab] = window.scrollY;
+    }
+    setTabHistory((prev) => [...prev.slice(-19), currentTab]);
+    setActiveTab(nextTab);
+    if (nextTab === 'preview' && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  const handleBackFromPreview = useCallback(() => {
+    const stack = [...tabHistoryRef.current];
+    let target: ActiveTab = 'create';
+    while (stack.length > 0) {
+      const candidate = stack.pop();
+      if (candidate && candidate !== 'preview') {
+        target = candidate;
+        break;
+      }
+    }
+    setTabHistory(stack);
+    setActiveTab(target);
+    if (typeof window !== 'undefined') {
+      const savedY = scrollPositionsRef.current[target] ?? 0;
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: savedY, behavior: 'auto' });
+      });
+    }
+  }, []);
+
   const handleApplyReceipt = (next: ReceiptData, switchToPreview = false) => {
     setReceipt(next);
     saveToHistory(next);
@@ -561,7 +601,7 @@ export default function App() {
     setPrintError(null);
     setPrintMessage(null);
     if (switchToPreview) {
-      setActiveTab('preview');
+      navigateToTab('preview');
     }
   };
 
@@ -771,14 +811,27 @@ export default function App() {
     <div className="space-y-4">
       {/* Paper Width Selector & Title */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900 truncate">
-              Xem trước hóa đơn
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5 truncate">
-              {paperWidth === '58mm' ? 'Khổ K57 (58mm)' : 'Khổ K80 (80mm)'}
-            </p>
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={handleBackFromPreview}
+              aria-label="Quay lại trang trước"
+              title="Quay lại"
+              className={`${
+                activeTab === 'preview' ? 'inline-flex' : 'inline-flex md:hidden'
+              } w-10 h-10 rounded-full bg-slate-100/95 hover:bg-slate-200/85 active:scale-[0.94] border border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] items-center justify-center text-slate-800 transition-all shrink-0 print:hidden`}
+            >
+              <IconChevronLeft className="w-[18px] h-[18px]" strokeWidth={2.15} />
+            </button>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-slate-900 truncate">
+                Xem trước hóa đơn
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">
+                {paperWidth === '58mm' ? 'Khổ K57 (58mm)' : 'Khổ K80 (80mm)'}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
             {(['58mm', '80mm'] as PaperWidth[]).map((w) => (
@@ -971,7 +1024,7 @@ export default function App() {
             href="#top"
             onClick={(e) => {
               e.preventDefault();
-              setActiveTab('create');
+              navigateToTab('create');
             }}
             className="min-w-0 flex items-center gap-2 font-display text-sm sm:text-base lg:text-lg font-bold tracking-tight text-[#0A4D9E] shrink"
           >
@@ -983,7 +1036,7 @@ export default function App() {
           <nav className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium">
             <button
               type="button"
-              onClick={() => setActiveTab('create')}
+              onClick={() => navigateToTab('create')}
               className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 activeTab === 'create' || activeTab === 'preview'
                   ? 'border-[#008080] text-slate-900'
@@ -998,7 +1051,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('payment')}
+              onClick={() => navigateToTab('payment')}
               className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 activeTab === 'payment'
                   ? 'border-[#008080] text-slate-900'
@@ -1010,7 +1063,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('history')}
+              onClick={() => navigateToTab('history')}
               className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors tabular-nums ${
                 activeTab === 'history'
                   ? 'border-[#008080] text-slate-900'
@@ -1023,7 +1076,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setActiveTab('about');
+                navigateToTab('about');
                 setAboutSection('overview');
               }}
               className={`py-1 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
@@ -1078,7 +1131,7 @@ export default function App() {
             )}
             <PWAInstallButton
               onOpenInstallTab={() => {
-                setActiveTab('about');
+                navigateToTab('about');
                 setAboutSection('apk');
               }}
             />
@@ -1155,13 +1208,13 @@ export default function App() {
                 passengers={passengers}
                 onSelectReceipt={(item) => {
                   setReceipt(item);
-                  setActiveTab('create');
+                  navigateToTab('create');
                 }}
                 onDeleteReceipt={(id) =>
                   setHistory((prev) => prev.filter((item) => item.id !== id))
                 }
                 onClearHistory={() => setHistory([])}
-                onNavigateCreate={() => setActiveTab('create')}
+                onNavigateCreate={() => navigateToTab('create')}
                 onAddPassenger={handleAddPassenger}
                 onUpdatePassenger={handleUpdatePassenger}
                 onDeletePassenger={handleDeletePassenger}
@@ -1202,16 +1255,20 @@ export default function App() {
 
         {/* Mobile Single-Column Ergonomic Thumb Layout */}
         <div className="md:hidden">
-          {activeTab === 'create' && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <QrInputPanel
-                receipt={receipt}
-                profile={profile}
-                onApplyReceipt={handleApplyReceipt}
-                onUpdateField={handleUpdateField}
-              />
-            </div>
-          )}
+          <div
+            className={
+              activeTab === 'create'
+                ? 'rounded-2xl border border-slate-200 bg-white p-4'
+                : 'hidden'
+            }
+          >
+            <QrInputPanel
+              receipt={receipt}
+              profile={profile}
+              onApplyReceipt={handleApplyReceipt}
+              onUpdateField={handleUpdateField}
+            />
+          </div>
 
           {activeTab === 'preview' && renderPrinterPanel()}
 
@@ -1225,25 +1282,25 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'history' && (
+          <div className={activeTab === 'history' ? 'block' : 'hidden'}>
             <HistoryPanel
               history={history}
               passengers={passengers}
               onSelectReceipt={(item) => {
                 setReceipt(item);
-                setActiveTab('preview');
+                navigateToTab('preview');
               }}
               onDeleteReceipt={(id) =>
                 setHistory((prev) => prev.filter((item) => item.id !== id))
               }
               onClearHistory={() => setHistory([])}
-              onNavigateCreate={() => setActiveTab('create')}
+              onNavigateCreate={() => navigateToTab('create')}
               onAddPassenger={handleAddPassenger}
               onUpdatePassenger={handleUpdatePassenger}
               onDeletePassenger={handleDeletePassenger}
               onAssignReceiptPassenger={handleAssignReceiptPassenger}
             />
-          )}
+          </div>
 
           {activeTab === 'about' && (
             <DeveloperAboutPanel
@@ -1272,7 +1329,7 @@ export default function App() {
       >
         <button
           type="button"
-          onClick={() => setActiveTab('create')}
+          onClick={() => navigateToTab('create')}
           aria-label="Tạo mới"
           title="Tạo mới"
           className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
@@ -1287,7 +1344,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('preview')}
+          onClick={() => navigateToTab('preview')}
           aria-label="In hóa đơn"
           title="In hóa đơn"
           className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
@@ -1302,7 +1359,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('payment')}
+          onClick={() => navigateToTab('payment')}
           aria-label="VietQR"
           title="VietQR"
           className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
@@ -1317,7 +1374,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('history')}
+          onClick={() => navigateToTab('history')}
           aria-label="Lịch sử"
           title="Lịch sử"
           className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
@@ -1332,7 +1389,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('about')}
+          onClick={() => navigateToTab('about')}
           aria-label="Thông tin"
           title="Thông tin"
           className={`h-[58px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
