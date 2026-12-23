@@ -63,12 +63,114 @@
   }
 }
 
+@keyframes iosBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes iosBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes iosPopupCenterIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes iosPopupCenterOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+  }
+}
+
+@keyframes iosPopupSheetIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 36px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes iosPopupSheetOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0);
+  }
+}
+
 .animate-chart-reveal {
-  animation: chartReveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: chartReveal 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ios-backdrop-in {
+  animation: iosBackdropIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ios-backdrop-out {
+  animation: iosBackdropOut 160ms ease-in both;
+}
+
+.ios-popup-center-in {
+  animation: iosPopupCenterIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ios-popup-center-out {
+  animation: iosPopupCenterOut 160ms ease-in both;
+}
+
+.ios-popup-sheet-in {
+  animation: iosPopupSheetIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ios-popup-sheet-out {
+  animation: iosPopupSheetOut 170ms ease-in both;
+}
+
+@media (min-width: 640px) {
+  .ios-popup-sheet-in {
+    animation: iosPopupCenterIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .ios-popup-sheet-out {
+    animation: iosPopupCenterOut 160ms ease-in both;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-chart-reveal {
+  .animate-chart-reveal,
+  .ios-backdrop-in,
+  .ios-backdrop-out,
+  .ios-popup-center-in,
+  .ios-popup-center-out,
+  .ios-popup-sheet-in,
+  .ios-popup-sheet-out {
     animation: none !important;
   }
 }

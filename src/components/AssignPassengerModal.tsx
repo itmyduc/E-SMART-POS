@@ -1,15 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   IconCheck,
   IconClose,
   IconSearch,
-  IconTile,
   IconUser,
   IconUserPlus,
   IconUserRemove,
   IconUsers,
 } from './AppIcons';
+import { AppPopup } from './ui/AppPopup';
 import { PassengerEntry, ReceiptData } from '../types/receipt';
 import {
   getPassengerInitials,
@@ -45,13 +44,7 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
     if (!receipt) return;
     setNameInput(receipt.passengerName || '');
     setInputError(null);
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [receipt, onClose]);
+  }, [receipt]);
 
   const filteredPassengers = useMemo(() => {
     const key = normalizePassengerKey(nameInput);
@@ -66,10 +59,9 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
     );
   }, [passengers, nameInput]);
 
-  if (!receipt || typeof document === 'undefined') return null;
-
   const handleManualAssign = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!receipt) return;
     const check = validatePassengerName(nameInput);
     if (!check.ok) {
       setInputError(check.error);
@@ -96,66 +88,60 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
   };
 
   const handlePickExisting = (entry: PassengerEntry) => {
+    if (!receipt) return;
     onAssign(receipt.id, { id: entry.id, name: entry.name });
     onClose();
   };
 
   const handleClearAssignment = () => {
+    if (!receipt) return;
     onAssign(receipt.id, null);
     onClose();
   };
 
-  const modalContent = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Chọn người đi cho hóa đơn"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-5 bg-black/45 backdrop-blur-md animate-fade-in"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+  return (
+    <AppPopup
+      isOpen={Boolean(receipt)}
+      onClose={onClose}
+      variant="center"
+      size="md"
+      zIndexClass="z-50"
+      scrollableBody={false}
+      containerClassName="bg-[#F7F8FA]/95 dark:bg-[#1C1C1E]/95"
+      title="Gán người đi"
+      subtitle={
+        receipt
+          ? `${receipt.order_id || 'Biên lai'} · ${receipt.total_pay_display}`
+          : undefined
+      }
+      icon={<IconUserPlus className="w-4 h-4" />}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenDirectory();
+          }}
+          aria-label="Mở danh bạ người đi"
+          title="Quản lý danh bạ người đi"
+          className="min-h-[40px] min-w-[40px] rounded-full bg-teal-50 dark:bg-teal-500/15 hover:bg-teal-100 flex items-center justify-center text-[#007070] dark:text-teal-300 transition-colors"
+        >
+          <IconUsers className="w-4 h-4" />
+        </button>
+      }
+      footer={
+        receipt?.passengerName ? (
+          <button
+            type="button"
+            onClick={handleClearAssignment}
+            className="w-full min-h-[44px] rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50/60 dark:bg-red-500/10 hover:bg-red-50 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          >
+            <IconUserRemove className="w-4 h-4" />
+            <span>Bỏ gán người đi khỏi hóa đơn này</span>
+          </button>
+        ) : undefined
+      }
     >
-      <div className="relative w-full max-w-[440px] rounded-[28px] bg-[#F7F8FA] dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col max-h-[84dvh] animate-chart-reveal">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <IconTile tone="brand" size="md">
-              <IconUserPlus className="w-4 h-4" />
-            </IconTile>
-            <div className="min-w-0">
-              <h3 className="text-[16px] font-semibold text-slate-900 dark:text-white tracking-tight truncate">
-                Gán người đi
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                {receipt.order_id || 'Biên lai'} · {receipt.total_pay_display}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenDirectory();
-              }}
-              aria-label="Mở danh bạ người đi"
-              title="Quản lý danh bạ người đi"
-              className="min-h-[40px] min-w-[40px] rounded-full bg-teal-50 dark:bg-teal-500/15 hover:bg-teal-100 flex items-center justify-center text-[#007070] dark:text-teal-300 transition-colors"
-            >
-              <IconUsers className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Đóng"
-              title="Đóng"
-              className="min-h-[40px] min-w-[40px] rounded-full bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] flex items-center justify-center text-slate-600 dark:text-slate-300 transition-colors"
-            >
-              <IconClose className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
 
         {/* Manual Entry / Filter Input */}
         <form
@@ -218,7 +204,7 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
         </form>
 
         {/* Directory Suggestions */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-4 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-2">
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Danh bạ đã lưu ({filteredPassengers.length})
@@ -237,13 +223,13 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
           ) : (
             <div className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#242426] divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden">
               {filteredPassengers.map((entry) => {
-                const isSelected =
-                  receipt.passengerId === entry.id ||
-                  Boolean(
-                    receipt.passengerName &&
-                      normalizePassengerKey(receipt.passengerName) ===
-                        normalizePassengerKey(entry.name)
-                  );
+                const isSelected = Boolean(
+                  receipt &&
+                    (receipt.passengerId === entry.id ||
+                      (receipt.passengerName &&
+                        normalizePassengerKey(receipt.passengerName) ===
+                          normalizePassengerKey(entry.name)))
+                );
                 return (
                   <button
                     key={entry.id}
@@ -286,23 +272,6 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
             </div>
           )}
         </div>
-
-        {/* Footer: Unassign if currently linked */}
-        {receipt.passengerName && (
-          <div className="px-4 py-3 bg-white/95 dark:bg-[#1C1C1E]/95 border-t border-black/[0.06] dark:border-white/[0.08] shrink-0">
-            <button
-              type="button"
-              onClick={handleClearAssignment}
-              className="w-full min-h-[44px] rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50/60 dark:bg-red-500/10 hover:bg-red-50 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-            >
-              <IconUserRemove className="w-4 h-4" />
-              <span>Bỏ gán người đi khỏi hóa đơn này</span>
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    </AppPopup>
   );
-
-  return createPortal(modalContent, document.body);
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { IconDownload } from './AppIcons';
+import { IconDevice, IconDownload, IconShare } from './AppIcons';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { AppPopup } from './ui/AppPopup';
 
 interface PWAInstallButtonProps {
   onOpenInstallTab?: () => void;
@@ -41,27 +42,54 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <span className="hidden sm:inline">Cài APK</span>
       </button>
 
-      {showIOSGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-3">
-            <h3 className="text-base font-semibold text-slate-900">
-              Cài đặt trên iPhone / iPad
-            </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              1. Chạm vào nút <strong>Chia sẻ (Share)</strong> trên thanh công cụ Safari.
-              <br />
-              2. Cuộn xuống và chọn <strong>Thêm vào Màn hình chính</strong>.
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowIOSGuide(false)}
-              className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors"
-            >
-              Đóng
-            </button>
+      <AppPopup
+        isOpen={showIOSGuide}
+        onClose={() => setShowIOSGuide(false)}
+        variant="sheet"
+        size="sm"
+        title="Cài đặt trên iPhone / iPad"
+        subtitle="Ghim vào Màn hình chính (WebAPK)"
+        icon={<IconDevice className="w-4 h-4" />}
+        iconTone="brand"
+        footer={
+          <button
+            type="button"
+            onClick={() => setShowIOSGuide(false)}
+            className="w-full min-h-[46px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors active:scale-[0.98]"
+          >
+            Đã hiểu
+          </button>
+        }
+      >
+        <div className="p-5 space-y-3 text-sm text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
+          <div className="rounded-2xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.05] dark:border-white/[0.08] p-3.5 space-y-2.5">
+            <div className="flex items-start gap-2.5">
+              <span className="w-6 h-6 rounded-full bg-[#008080] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                1
+              </span>
+              <span>
+                Chạm vào nút{' '}
+                <strong className="inline-flex items-center gap-1 text-[#1C1C1E] dark:text-white">
+                  Chia sẻ <IconShare className="w-3.5 h-3.5 inline" />
+                </strong>{' '}
+                trên thanh công cụ Safari.
+              </span>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="w-6 h-6 rounded-full bg-[#008080] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                2
+              </span>
+              <span>
+                Cuộn xuống và chọn{' '}
+                <strong className="text-[#1C1C1E] dark:text-white">
+                  Thêm vào Màn hình chính
+                </strong>
+                .
+              </span>
+            </div>
           </div>
         </div>
-      )}
+      </AppPopup>
     </>
   );
 };

@@ -148,17 +148,17 @@ export const TermsOfServiceView: React.FC<TermsOfServiceViewProps> = ({
   return (
     <div className="flex flex-col min-h-0 flex-1 bg-[#F2F2F7] dark:bg-[#000000]">
       {/* Scrollable Apple iOS Settings Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-5">
         {/* Identity & Metadata Card */}
         <section
           aria-label="Thông tin điều khoản dịch vụ"
-          className="rounded-[20px] bg-white dark:bg-[#1C1C1E] p-5 border border-black/[0.04] dark:border-white/[0.08]"
+          className="rounded-[18px] bg-white dark:bg-[#1C1C1E] p-4 sm:p-5 border border-black/[0.06] dark:border-white/[0.08]"
         >
           <div className="flex items-center gap-3.5">
             <BrandMark
               size={52}
               label="Logo E-SMART POS"
-              className="w-[52px] h-[52px] rounded-[13px] shrink-0 shadow-[0_6px_18px_rgba(10,77,158,0.2)]"
+              className="w-[52px] h-[52px] rounded-[13px] shrink-0"
             />
             <div className="min-w-0">
               <h4 className="text-[17px] font-bold tracking-tight text-[#1C1C1E] dark:text-white text-balance">
@@ -192,7 +192,7 @@ export const TermsOfServiceView: React.FC<TermsOfServiceViewProps> = ({
             <h5 className="px-2 text-[13px] font-semibold text-[#0A4D9E] dark:text-[#38BDF8] tabular-nums">
               {section.index}. {section.title}
             </h5>
-            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/[0.08] px-4 py-3.5 space-y-2.5">
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] px-4 py-3.5 space-y-2.5">
               {section.summary && (
                 <div className="text-[13.5px] font-semibold text-[#1C1C1E] dark:text-white pb-2 border-b border-black/[0.06] dark:border-white/[0.08]">
                   {section.summary}
@@ -218,7 +218,7 @@ export const TermsOfServiceView: React.FC<TermsOfServiceViewProps> = ({
           <h5 className="px-2 text-[13px] font-semibold text-[#0A4D9E] dark:text-[#38BDF8] tabular-nums">
             07. Thông tin phát hành
           </h5>
-          <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+          <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
             {releaseRows.map((row) => (
               <div
                 key={row.label}
@@ -240,8 +240,8 @@ export const TermsOfServiceView: React.FC<TermsOfServiceViewProps> = ({
         </section>
       </div>
 
-      {/* Pinned Mobile-Ergonomic Bottom Confirmation Bar */}
-      <div className="shrink-0 bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-t border-black/[0.06] dark:border-white/[0.08] px-4 sm:px-5 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] space-y-2.5">
+      {/* Pinned Mobile-Ergonomic Flat Bottom Confirmation Bar */}
+      <div className="shrink-0 bg-white dark:bg-[#1C1C1E] border-t border-black/[0.07] dark:border-white/[0.08] px-4 sm:px-5 py-3.5 space-y-2.5">
         {isCurrentVersionAccepted && (
           <div className="flex items-center justify-center gap-1.5 text-[12px] font-medium text-[#0A4D9E] dark:text-[#38BDF8] tabular-nums text-center">
             <IconCheck className="w-3.5 h-3.5 shrink-0" />
@@ -256,7 +256,7 @@ export const TermsOfServiceView: React.FC<TermsOfServiceViewProps> = ({
         <button
           type="button"
           onClick={onConfirmAccept}
-          className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-[#0A4D9E] hover:bg-[#083E80] active:scale-[0.99] text-white text-[15px] font-semibold flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(10,77,158,0.24)] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] focus-visible:ring-offset-2"
+          className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-[#0A4D9E] hover:bg-[#083E80] active:scale-[0.98] text-white text-[15px] font-semibold flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] focus-visible:ring-offset-2"
         >
           <IconCheck className="w-4 h-4" />
           <span>Xác nhận và Đồng ý</span>

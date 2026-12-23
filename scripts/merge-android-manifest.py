@@ -104,6 +104,10 @@ def merge_manifest(source_path: str, target_path: str) -> None:
         tgt_app.set(f"{{{ANDROID_NS}}}allowBackup", "true")
         tgt_app.set(f"{{{ANDROID_NS}}}usesCleartextTraffic", "true")
         tgt_app.set(f"{{{ANDROID_NS}}}requestLegacyExternalStorage", "true")
+        for activity in tgt_app.findall("activity"):
+            act_name = activity.attrib.get(NAME_ATTR, "")
+            if act_name == ".MainActivity" or act_name.endswith(".MainActivity"):
+                activity.set(f"{{{ANDROID_NS}}}windowSoftInputMode", "adjustResize")
 
     ET.indent(tgt_tree, space="    ")
     tgt_tree.write(target_path, encoding="utf-8", xml_declaration=True)

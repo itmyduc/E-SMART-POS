@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  IconBluetooth,
   IconBrand,
   IconBug,
+  IconCamera,
   IconCheck,
   IconChevronRight,
-  IconClose,
   IconCode,
   IconCopy,
   IconDevice,
@@ -19,12 +20,15 @@ import {
   IconMessage,
   IconOffline,
   IconPhone,
+  IconPrinter,
+  IconQrCode,
   IconRefresh,
   IconShield,
   IconStar,
   IconStorage,
   IconTile,
   IconTileTone,
+  IconTrend,
   IconUser,
   StatusDot,
   type AppIconComponent,
@@ -50,6 +54,7 @@ import { PaymentQrProfile } from '../utils/vietqr';
 import { APK_META, ApkSetupPanel } from './ApkSetupPanel';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { BrandMark } from './BrandLogo';
+import { AppPopup } from './ui/AppPopup';
 import {
   TOS_EFFECTIVE_DATE,
   TOS_RELEASE_EDITION,
@@ -279,17 +284,6 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
   const officialWebsite = useMemo(() => getConfiguredWebsite(), []);
 
-  useEffect(() => {
-    if (!activeSheet) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setActiveSheet(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSheet]);
-
   const handleCopy = async (value: string, field: 'phone' | 'email') => {
     try {
       await navigator.clipboard.writeText(value);
@@ -383,41 +377,63 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
   const renderSheetContent = (sheet: InfoSheetId) => {
     switch (sheet) {
-      case 'about':
+      case 'about': {
+        const capabilityIcons = [
+          { icon: IconPrinter, tone: 'brand' as IconTileTone },
+          { icon: IconQrCode, tone: 'blue' as IconTileTone },
+          { icon: IconTrend, tone: 'emerald' as IconTileTone },
+          { icon: IconStorage, tone: 'indigo' as IconTileTone },
+        ];
         return (
           <div className="space-y-4">
-            <div className="flex items-center gap-3.5">
-              <BrandMark
-                size={56}
-                label="Logo E-SMART POS"
-                className="w-14 h-14 rounded-[14px] shrink-0 shadow-[0_4px_14px_rgba(10,77,158,0.18)]"
-              />
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[#1C1C1E] dark:text-white">
-                  E-SMART POS
-                </div>
-                <div className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] tabular-nums mt-0.5">
-                  Phiên bản {versionName} · Build {buildNumber} · {APK_META.targetPackageId}
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-4 space-y-3">
+              <div className="flex items-center gap-3.5">
+                <BrandMark
+                  size={54}
+                  label="Logo E-SMART POS"
+                  className="w-[54px] h-[54px] rounded-[14px] shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-[#1C1C1E] dark:text-white">
+                    E-SMART POS
+                  </div>
+                  <div className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] tabular-nums mt-0.5 truncate">
+                    Phiên bản {versionName} · Build {buildNumber}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#8E8E93] truncate">
+                    {APK_META.targetPackageId}
+                  </div>
                 </div>
               </div>
+              <p className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] text-xs sm:text-[13px] text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
+                {APP_DESCRIPTION}
+              </p>
             </div>
-            <p className="text-sm text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
-              {APP_DESCRIPTION}
-            </p>
-            <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08] border-t border-b border-black/[0.06] dark:border-white/[0.08]">
-              {APP_SOLUTIONS.map((item) => (
-                <div key={item.index} className="py-3">
-                  <div className="text-xs font-semibold text-[#007070] dark:text-[#5EEAD4] tabular-nums">
-                    {item.index}. {item.title}
+
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+              {APP_SOLUTIONS.map((item, idx) => {
+                const cap = capabilityIcons[idx] || capabilityIcons[0];
+                const CapIcon = cap.icon;
+                return (
+                  <div key={item.index} className="p-3.5 flex items-start gap-3">
+                    <IconTile tone={cap.tone} size="md" flat>
+                      <CapIcon className="w-4 h-4" />
+                    </IconTile>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#1C1C1E] dark:text-white">
+                        {item.title}
+                      </div>
+                      <p className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5 leading-relaxed">
+                        {item.description}
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] mt-1 leading-relaxed">
-                    {item.description}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
+      }
 
       case 'changelog': {
         const installedBuildNum =
@@ -425,9 +441,9 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
         const latestEntry = changelogState.entries[0];
 
         return (
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             {/* Sync Status & Reload Toolbar */}
-            <div className="rounded-2xl bg-[#F2F2F7] dark:bg-[#2C2C2E] px-3.5 py-2.5 flex items-center justify-between gap-2.5 border border-black/[0.05] dark:border-white/[0.08]">
+            <div className="rounded-[16px] bg-white dark:bg-[#1C1C1E] px-3.5 py-2.5 flex items-center justify-between gap-2.5 border border-black/[0.06] dark:border-white/[0.08]">
               <div className="min-w-0 flex items-center gap-2 text-xs">
                 {isLoadingChangelog ? (
                   <>
@@ -440,7 +456,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   <>
                     <IconOffline className="w-3.5 h-3.5 text-[#8E8E93]" />
                     <span className="text-[#6E6E73] dark:text-[#AEAEB2] truncate">
-                      Ngoại tuyến · Đang hiển thị dữ liệu lưu gần nhất
+                      Ngoại tuyến · Đang hiển thị bản lưu gần nhất
                     </span>
                   </>
                 ) : (
@@ -459,26 +475,28 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 type="button"
                 onClick={handleReloadChangelog}
                 disabled={isLoadingChangelog}
-                className="min-h-[34px] px-2.5 rounded-xl bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.1] text-xs font-semibold text-[#007070] dark:text-[#5EEAD4] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 hover:bg-black/[0.03] dark:hover:bg-white/[0.06] transition-colors"
+                aria-label="Tải lại lịch sử cập nhật"
+                title="Tải lại"
+                className="min-h-[38px] px-2.5 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-xs font-semibold text-[#007070] dark:text-[#5EEAD4] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all"
               >
                 <IconRefresh
                   className={`w-3.5 h-3.5 ${isLoadingChangelog ? 'animate-spin' : ''}`}
                 />
-                <span>Thử tải lại</span>
+                <span>Tải lại</span>
               </button>
             </div>
 
-            {/* Error Banner with Retry Notice (still displays cached entries below) */}
+            {/* Error Banner with Retry Notice */}
             {changelogState.errorMessage && (
-              <div className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-950 dark:text-amber-200 flex items-start justify-between gap-2.5">
+              <div className="rounded-[16px] border border-[#FF9500]/30 bg-[#FF9500]/12 px-3.5 py-2.5 text-xs text-[#8F4F00] dark:text-[#FFD699] flex items-start justify-between gap-2.5">
                 <div className="flex items-start gap-2 min-w-0">
-                  <IconError className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                  <IconError className="w-4 h-4 text-[#C26A00] dark:text-[#FFC062] mt-0.5 shrink-0" />
                   <div className="min-w-0 leading-relaxed">
                     <div className="font-semibold">
                       Không thể đồng bộ bản mới từ máy chủ
                     </div>
                     <div className="opacity-85">
-                      {changelogState.errorMessage} Đang hiển thị dữ liệu lịch sử đã lưu gần nhất trên thiết bị.
+                      {changelogState.errorMessage} Đang hiển thị dữ liệu lịch sử đã lưu gần nhất.
                     </div>
                   </div>
                 </div>
@@ -486,7 +504,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   type="button"
                   onClick={handleReloadChangelog}
                   disabled={isLoadingChangelog}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-white/90 dark:bg-white/10 border border-amber-300/70 dark:border-amber-400/30 text-[11px] font-semibold shrink-0"
+                  className="min-h-[34px] px-2.5 rounded-xl bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.12] text-[11px] font-semibold text-[#1C1C1E] dark:text-white shrink-0"
                 >
                   Thử lại
                 </button>
@@ -495,83 +513,82 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
             {/* Empty State Guard */}
             {changelogState.entries.length === 0 ? (
-              <div className="py-8 text-center space-y-2.5 text-xs text-[#6E6E73] dark:text-[#AEAEB2]">
+              <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] py-8 px-4 text-center space-y-3 text-xs text-[#6E6E73] dark:text-[#AEAEB2]">
                 <p>Chưa có dữ liệu lịch sử cập nhật phiên bản.</p>
                 <button
                   type="button"
                   onClick={handleReloadChangelog}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-[#008080] text-white font-semibold"
+                  className="min-h-[42px] px-4 rounded-xl bg-[#008080] text-white font-semibold"
                 >
                   Tải lịch sử cập nhật
                 </button>
               </div>
             ) : (
-              changelogState.entries.map((entry, idx) => {
-                const isCurrentInstalled = entry.buildNumber === installedBuildNum;
-                const isNewerAvailable =
-                  entry.buildNumber > installedBuildNum && idx === 0;
-                const dateLabel = formatChangelogDateVi(entry.releaseDate);
-                const isLast = idx === changelogState.entries.length - 1;
+              <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                {changelogState.entries.map((entry) => {
+                  const isCurrentInstalled =
+                    entry.buildNumber === installedBuildNum;
+                  const isNewerAvailable =
+                    entry.buildNumber > installedBuildNum &&
+                    latestEntry?.buildNumber === entry.buildNumber;
+                  const dateLabel = formatChangelogDateVi(entry.releaseDate);
 
-                return (
-                  <div
-                    key={`${entry.versionName}-${entry.buildNumber}`}
-                    className={
-                      isLast
-                        ? ''
-                        : 'pb-4 border-b border-black/[0.06] dark:border-white/[0.08]'
-                    }
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
-                        Phiên bản {entry.versionName} (Build {entry.buildNumber})
-                      </h4>
-                      <div className="flex items-center gap-2 text-xs">
-                        {dateLabel && (
-                          <span className="text-[#8E8E93] tabular-nums">
-                            {dateLabel}
-                          </span>
-                        )}
-                        {isNewerAvailable && (
-                          <span className="font-semibold text-[#0A4D9E] dark:text-[#38BDF8]">
-                            Bản mới
-                          </span>
-                        )}
-                        {isCurrentInstalled && (
-                          <span className="font-semibold text-[#007070] dark:text-[#5EEAD4]">
-                            Hiện tại
-                          </span>
-                        )}
-                        {!isCurrentInstalled &&
-                          !isNewerAvailable &&
-                          latestEntry?.buildNumber === entry.buildNumber && (
-                            <span className="font-semibold text-[#007070] dark:text-[#5EEAD4]">
-                              Mới nhất
+                  return (
+                    <div
+                      key={`${entry.versionName}-${entry.buildNumber}`}
+                      className="p-4"
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                          Phiên bản {entry.versionName} (Build {entry.buildNumber})
+                        </h4>
+                        <div className="flex items-center gap-2 text-xs">
+                          {dateLabel && (
+                            <span className="text-[#8E8E93] tabular-nums">
+                              {dateLabel}
                             </span>
                           )}
+                          {isNewerAvailable && (
+                            <span className="font-semibold text-[#0A4D9E] dark:text-[#38BDF8]">
+                              Bản mới
+                            </span>
+                          )}
+                          {isCurrentInstalled && (
+                            <span className="font-semibold text-[#007070] dark:text-[#5EEAD4]">
+                              Hiện tại
+                            </span>
+                          )}
+                          {!isCurrentInstalled &&
+                            !isNewerAvailable &&
+                            latestEntry?.buildNumber === entry.buildNumber && (
+                              <span className="font-semibold text-[#007070] dark:text-[#5EEAD4]">
+                                Mới nhất
+                              </span>
+                            )}
+                        </div>
                       </div>
+
+                      {entry.title && (
+                        <div className="mt-1 text-xs font-medium text-[#1C1C1E]/85 dark:text-white/85">
+                          {entry.title}
+                        </div>
+                      )}
+
+                      <ul
+                        className={`mt-2 space-y-1.5 text-xs leading-relaxed list-disc pl-4 ${
+                          isCurrentInstalled || isNewerAvailable
+                            ? 'text-[#3A3A3C] dark:text-[#D1D1D6]'
+                            : 'text-[#6E6E73] dark:text-[#AEAEB2]'
+                        }`}
+                      >
+                        {entry.highlights.map((line, lineIdx) => (
+                          <li key={lineIdx}>{line}</li>
+                        ))}
+                      </ul>
                     </div>
-
-                    {entry.title && (
-                      <div className="mt-1 text-xs font-medium text-[#1C1C1E]/85 dark:text-white/85">
-                        {entry.title}
-                      </div>
-                    )}
-
-                    <ul
-                      className={`mt-2 space-y-1.5 text-xs leading-relaxed list-disc pl-4 ${
-                        isCurrentInstalled || isNewerAvailable
-                          ? 'text-[#3A3A3C] dark:text-[#D1D1D6]'
-                          : 'text-[#6E6E73] dark:text-[#AEAEB2]'
-                      }`}
-                    >
-                      {entry.highlights.map((line, lineIdx) => (
-                        <li key={lineIdx}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
             )}
           </div>
         );
@@ -589,28 +606,49 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
       case 'privacy':
         return (
-          <div className="space-y-3 text-sm text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
-            <p>
-              Lịch sử biên lai, cấu hình tài xế và thông tin QR thanh toán được lưu trực tiếp trên thiết bị của bạn (lưu trữ cục bộ).
-            </p>
-            <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08] border-t border-b border-black/[0.06] dark:border-white/[0.08] text-xs">
-              <div className="py-2.5">
-                <div className="font-semibold text-[#1C1C1E] dark:text-white">Quyền Camera</div>
-                <p className="text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5">
-                  Chỉ sử dụng khi bạn chủ động quét mã QR chuyến đi trực tiếp.
-                </p>
+          <div className="space-y-3.5">
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-4 text-xs sm:text-[13px] text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
+              Lịch sử biên lai, cấu hình tài xế và thông tin QR thanh toán được lưu trực tiếp trên thiết bị của bạn (lưu trữ cục bộ, không tự động tải lên máy chủ bên thứ ba).
+            </div>
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+              <div className="p-3.5 flex items-start gap-3">
+                <IconTile tone="blue" size="md" flat>
+                  <IconCamera className="w-4 h-4" />
+                </IconTile>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#1C1C1E] dark:text-white">
+                    Quyền Camera
+                  </div>
+                  <p className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5 leading-relaxed">
+                    Chỉ sử dụng khi bạn chủ động quét mã QR chuyến đi trực tiếp.
+                  </p>
+                </div>
               </div>
-              <div className="py-2.5">
-                <div className="font-semibold text-[#1C1C1E] dark:text-white">Quyền Bộ nhớ</div>
-                <p className="text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5">
-                  Chỉ dùng để lưu ảnh hóa đơn và đọc/ghi tệp sao lưu JSON theo yêu cầu của bạn.
-                </p>
+              <div className="p-3.5 flex items-start gap-3">
+                <IconTile tone="brand" size="md" flat>
+                  <IconStorage className="w-4 h-4" />
+                </IconTile>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#1C1C1E] dark:text-white">
+                    Quyền Bộ nhớ
+                  </div>
+                  <p className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5 leading-relaxed">
+                    Chỉ dùng để lưu ảnh hóa đơn và đọc/ghi tệp sao lưu JSON theo yêu cầu của bạn.
+                  </p>
+                </div>
               </div>
-              <div className="py-2.5">
-                <div className="font-semibold text-[#1C1C1E] dark:text-white">Quyền Bluetooth</div>
-                <p className="text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5">
-                  Phục vụ kết nối và in biên lai trực tiếp đến máy in nhiệt K57/K80.
-                </p>
+              <div className="p-3.5 flex items-start gap-3">
+                <IconTile tone="indigo" size="md" flat>
+                  <IconBluetooth className="w-4 h-4" />
+                </IconTile>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#1C1C1E] dark:text-white">
+                    Quyền Bluetooth
+                  </div>
+                  <p className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5 leading-relaxed">
+                    Phục vụ kết nối và in biên lai trực tiếp đến máy in nhiệt K57/K80.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -618,11 +656,11 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
       case 'licenses':
         return (
-          <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+          <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
             {OPEN_SOURCE_PACKAGES.map((pkg) => (
               <div
                 key={pkg.name}
-                className="py-2.5 flex items-center justify-between gap-3"
+                className="px-4 py-3 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-[#1C1C1E] dark:text-white truncate">
@@ -642,99 +680,114 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
       case 'contact':
         return (
-          <div className="space-y-4">
-            <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08] border-t border-b border-black/[0.06] dark:border-white/[0.08]">
-              <div className="py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs text-[#6E6E73] dark:text-[#AEAEB2]">Người phụ trách</div>
-                  <div className="text-sm font-semibold text-[#1C1C1E] dark:text-white">
-                    {DEVELOPER_INFO.maintainer}
-                  </div>
-                  <div className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5">
-                    {DEVELOPER_INFO.address}
-                  </div>
+          <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+            <div className="p-3.5 flex items-center gap-3">
+              <IconTile tone="brand" size="md" flat>
+                <IconUser className="w-4 h-4" />
+              </IconTile>
+              <div className="min-w-0">
+                <div className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                  Người phụ trách
+                </div>
+                <div className="text-sm font-semibold text-[#1C1C1E] dark:text-white">
+                  {DEVELOPER_INFO.maintainer}
+                </div>
+                <div className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] mt-0.5">
+                  {DEVELOPER_INFO.address}
                 </div>
               </div>
-              <div className="py-3 flex items-center justify-between gap-3">
+            </div>
+
+            <div className="p-3.5 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <IconTile tone="blue" size="md" flat>
+                  <IconMail className="w-4 h-4" />
+                </IconTile>
                 <div className="min-w-0">
-                  <div className="text-xs text-[#6E6E73] dark:text-[#AEAEB2]">Email hỗ trợ</div>
+                  <div className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                    Email hỗ trợ
+                  </div>
                   <div className="text-sm font-medium text-[#1C1C1E] dark:text-white truncate">
                     {DEVELOPER_INFO.email}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(DEVELOPER_INFO.email, 'email')}
-                  className="min-h-[40px] px-3 rounded-xl bg-black/[0.05] dark:bg-white/[0.08] text-xs font-medium text-[#1C1C1E] dark:text-white flex items-center gap-1.5 shrink-0 transition-colors hover:bg-black/[0.08] dark:hover:bg-white/[0.14]"
-                >
-                  {copiedField === 'email' ? (
-                    <>
-                      <IconCheck className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
-                      <span>Đã chép</span>
-                    </>
-                  ) : (
-                    <>
-                      <IconCopy className="w-3.5 h-3.5" />
-                      <span>Sao chép</span>
-                    </>
-                  )}
-                </button>
               </div>
-              <div className="py-3 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => handleCopy(DEVELOPER_INFO.email, 'email')}
+                aria-label="Sao chép email hỗ trợ"
+                title="Sao chép email"
+                className="min-h-[40px] px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-95 text-xs font-semibold text-[#1C1C1E] dark:text-white flex items-center gap-1.5 shrink-0 transition-all"
+              >
+                {copiedField === 'email' ? (
+                  <>
+                    <IconCheck className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
+                    <span className="text-[#007070] dark:text-[#5EEAD4]">
+                      Đã chép
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <IconCopy className="w-3.5 h-3.5" />
+                    <span>Chép</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="p-3.5 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <IconTile tone="emerald" size="md" flat>
+                  <IconPhone className="w-4 h-4" />
+                </IconTile>
                 <div className="min-w-0">
-                  <div className="text-xs text-[#6E6E73] dark:text-[#AEAEB2]">Điện thoại / Zalo</div>
+                  <div className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                    Điện thoại / Zalo
+                  </div>
                   <div className="text-sm font-medium text-[#1C1C1E] dark:text-white tabular-nums">
                     {DEVELOPER_INFO.phoneDisplay}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(DEVELOPER_INFO.phoneRaw, 'phone')}
-                  className="min-h-[40px] px-3 rounded-xl bg-black/[0.05] dark:bg-white/[0.08] text-xs font-medium text-[#1C1C1E] dark:text-white flex items-center gap-1.5 shrink-0 transition-colors hover:bg-black/[0.08] dark:hover:bg-white/[0.14]"
-                >
-                  {copiedField === 'phone' ? (
-                    <>
-                      <IconCheck className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
-                      <span>Đã chép</span>
-                    </>
-                  ) : (
-                    <>
-                      <IconCopy className="w-3.5 h-3.5" />
-                      <span>Sao chép</span>
-                    </>
-                  )}
-                </button>
               </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <a
-                href={`tel:${DEVELOPER_INFO.phoneRaw}`}
-                className="min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
+              <button
+                type="button"
+                onClick={() => handleCopy(DEVELOPER_INFO.phoneRaw, 'phone')}
+                aria-label="Sao chép số điện thoại"
+                title="Sao chép số điện thoại"
+                className="min-h-[40px] px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-95 text-xs font-semibold text-[#1C1C1E] dark:text-white flex items-center gap-1.5 shrink-0 transition-all"
               >
-                <IconPhone className="w-4 h-4" />
-                <span>Gọi {DEVELOPER_INFO.phoneDisplay}</span>
-              </a>
-              <a
-                href={`mailto:${DEVELOPER_INFO.email}`}
-                className="min-h-[44px] px-4 rounded-xl bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.08] dark:hover:bg-white/[0.15] text-[#1C1C1E] dark:text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
-              >
-                <IconMail className="w-4 h-4 text-[#008080] dark:text-[#5EEAD4]" />
-                <span>Mở Email</span>
-              </a>
+                {copiedField === 'phone' ? (
+                  <>
+                    <IconCheck className="w-3.5 h-3.5 text-[#007070] dark:text-[#5EEAD4]" />
+                    <span className="text-[#007070] dark:text-[#5EEAD4]">
+                      Đã chép
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <IconCopy className="w-3.5 h-3.5" />
+                    <span>Chép</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         );
 
       case 'bug':
         return (
-          <div className="space-y-4">
-            <p className="text-xs text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed">
-              Thông tin phiên bản <strong className="tabular-nums">{versionName} (Build {buildNumber})</strong> và nền tảng Android sẽ tự động đính kèm vào email báo lỗi.
-            </p>
-            <div>
+          <div className="space-y-3.5">
+            <div className="rounded-[16px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-3.5 text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
+              Thông tin phiên bản{' '}
+              <strong className="font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                {versionName} (Build {buildNumber})
+              </strong>{' '}
+              và nền tảng Android sẽ tự động đính kèm vào email báo lỗi.
+            </div>
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-3.5 space-y-2">
               <label
                 htmlFor="bug-summary-input"
-                className="block text-xs font-medium text-[#3A3A3C] dark:text-[#D1D1D6] mb-1.5"
+                className="block text-xs font-semibold text-[#1C1C1E] dark:text-white"
               >
                 Mô tả vấn đề gặp phải
               </label>
@@ -744,24 +797,17 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 value={bugSummary}
                 onChange={(e) => setBugSummary(e.target.value)}
                 placeholder="Ví dụ: màn hình đang thao tác, thông báo lỗi hiển thị..."
-                className="w-full rounded-2xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/10 px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                className="w-full rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.1] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#008080]"
               />
             </div>
-            <a
-              href={bugReportHref}
-              className="w-full min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
-            >
-              <IconMail className="w-4 h-4" />
-              <span>Gửi báo cáo qua Email</span>
-            </a>
           </div>
         );
 
       case 'rate':
         return (
-          <div className="space-y-4">
-            <div className="text-center py-1">
-              <div className="text-sm font-medium text-[#1C1C1E] dark:text-white mb-2.5">
+          <div className="space-y-3.5">
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-4 text-center space-y-2.5">
+              <div className="text-sm font-semibold text-[#1C1C1E] dark:text-white">
                 Mức độ hài lòng với E-SMART POS
               </div>
               <div className="inline-flex items-center gap-1.5">
@@ -785,10 +831,11 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 ))}
               </div>
             </div>
-            <div>
+
+            <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-3.5 space-y-2">
               <label
                 htmlFor="rating-note-input"
-                className="block text-xs font-medium text-[#3A3A3C] dark:text-[#D1D1D6] mb-1.5"
+                className="block text-xs font-semibold text-[#1C1C1E] dark:text-white"
               >
                 Góp ý thêm (tùy chọn)
               </label>
@@ -798,18 +845,78 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 value={ratingNote}
                 onChange={(e) => setRatingNote(e.target.value)}
                 placeholder="Chia sẻ điều bạn thích hoặc muốn cải thiện..."
-                className="w-full rounded-2xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/10 px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                className="w-full rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.1] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#008080]"
               />
             </div>
-            <a
-              href={ratingFeedbackHref}
-              className="w-full min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
+          </div>
+        );
+    }
+  };
+
+  const renderSheetFooter = (sheet: InfoSheetId | null): React.ReactNode => {
+    switch (sheet) {
+      case 'about':
+        return (
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveSheet('terms')}
+              className="min-h-[44px] px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] border border-black/[0.08] dark:border-white/[0.12] text-xs sm:text-sm font-semibold text-[#1C1C1E] dark:text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
             >
-              <IconMail className="w-4 h-4" />
-              <span>Gửi đánh giá qua Email</span>
+              <IconFileText className="w-4 h-4 text-[#0A4D9E] dark:text-[#38BDF8]" />
+              <span>Điều khoản</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSheet('contact')}
+              className="min-h-[44px] px-3 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+            >
+              <IconMessage className="w-4 h-4" />
+              <span>Liên hệ</span>
+            </button>
+          </div>
+        );
+      case 'contact':
+        return (
+          <div className="grid grid-cols-2 gap-2.5">
+            <a
+              href={`tel:${DEVELOPER_INFO.phoneRaw}`}
+              className="min-h-[44px] px-3 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+            >
+              <IconPhone className="w-4 h-4" />
+              <span className="truncate">Gọi {DEVELOPER_INFO.phoneDisplay}</span>
+            </a>
+            <a
+              href={`mailto:${DEVELOPER_INFO.email}`}
+              className="min-h-[44px] px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] border border-black/[0.08] dark:border-white/[0.12] text-[#1C1C1E] dark:text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+            >
+              <IconMail className="w-4 h-4 text-[#008080] dark:text-[#5EEAD4]" />
+              <span>Mở Email</span>
             </a>
           </div>
         );
+      case 'bug':
+        return (
+          <a
+            href={bugReportHref}
+            className="w-full min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+          >
+            <IconMail className="w-4 h-4" />
+            <span>Gửi báo cáo qua Email</span>
+          </a>
+        );
+      case 'rate':
+        return (
+          <a
+            href={ratingFeedbackHref}
+            className="w-full min-h-[44px] px-4 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+          >
+            <IconMail className="w-4 h-4" />
+            <span>Gửi đánh giá qua Email</span>
+          </a>
+        );
+      default:
+        return undefined;
     }
   };
 
@@ -897,18 +1004,18 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Be Vietnam Pro", system-ui, sans-serif',
           }}
         >
-          <div className="rounded-[28px] bg-[#F2F2F7] dark:bg-[#000000] p-4 sm:p-6 space-y-6 transition-colors duration-200">
-            {/* 1. Apple Developer App Identity Header */}
+          <div className="rounded-[24px] bg-[#F2F2F7] dark:bg-[#000000] p-4 sm:p-5 space-y-5 transition-colors duration-200">
+            {/* 1. Apple Developer App Identity Header (Flat UI) */}
             <section
               aria-label="Thông tin ứng dụng"
-              className="rounded-[24px] bg-white/80 dark:bg-[#1C1C1E]/80 backdrop-blur-xl p-6 text-center shadow-[0_2px_16px_rgba(0,0,0,0.04)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.08]"
+              className="rounded-[20px] bg-white dark:bg-[#1C1C1E] p-5 sm:p-6 text-center border border-black/[0.06] dark:border-white/[0.08]"
             >
               <BrandMark
-                size={80}
+                size={76}
                 label="Logo E-SMART POS"
-                className="w-20 h-20 mx-auto rounded-[20px] shadow-[0_10px_28px_rgba(10,77,158,0.22)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.48)]"
+                className="w-[76px] h-[76px] mx-auto rounded-[18px]"
               />
-              <h2 className="mt-4 text-[22px] sm:text-2xl font-bold tracking-tight text-[#1C1C1E] dark:text-white text-balance">
+              <h2 className="mt-3.5 text-[22px] sm:text-2xl font-bold tracking-tight text-[#1C1C1E] dark:text-white text-balance">
                 E-SMART POS
               </h2>
               <p className="mt-1.5 max-w-md mx-auto text-[13px] sm:text-sm text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed">
@@ -945,15 +1052,15 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               </div>
             </section>
 
-            {/* Quick Shortcuts to Existing App Sections */}
+            {/* Quick Shortcuts to Existing App Sections (Flat UI) */}
             <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onChangeSection('backup')}
-                className="min-h-[60px] rounded-[20px] bg-white/90 dark:bg-[#1C1C1E] px-4 py-3 flex items-center justify-between gap-3 text-left border border-black/[0.04] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
+                className="min-h-[60px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3 flex items-center justify-between gap-3 text-left border border-black/[0.06] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <IconTile tone="brand" size="lg">
+                  <IconTile tone="brand" size="lg" flat>
                     <IconStorage className="w-[18px] h-[18px]" />
                   </IconTile>
                   <div className="min-w-0">
@@ -974,10 +1081,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeSection('apk')}
-                className="min-h-[60px] rounded-[20px] bg-white/90 dark:bg-[#1C1C1E] px-4 py-3 flex items-center justify-between gap-3 text-left border border-black/[0.04] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
+                className="min-h-[60px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3 flex items-center justify-between gap-3 text-left border border-black/[0.06] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <IconTile tone="blue" size="lg">
+                  <IconTile tone="blue" size="lg" flat>
                     <IconDevice className="w-[18px] h-[18px]" />
                   </IconTile>
                   <div className="min-w-0">
@@ -993,15 +1100,15 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               </button>
             </section>
 
-            {/* 2. Thông tin nhà phát triển (Individual iOS Info Cards) */}
+            {/* 2. Thông tin nhà phát triển (Flat iOS Cards) */}
             <section className="space-y-2.5">
               <h3 className="px-2 text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
                 Thông tin nhà phát triển
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <IconTile tone="brand" size="lg">
+                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.06] dark:border-white/[0.08]">
+                  <IconTile tone="brand" size="lg" flat>
                     <IconUser className="w-[18px] h-[18px]" />
                   </IconTile>
                   <div className="min-w-0">
@@ -1017,8 +1124,8 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <IconTile tone="indigo" size="lg">
+                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.06] dark:border-white/[0.08]">
+                  <IconTile tone="indigo" size="lg" flat>
                     <IconBrand className="w-[18px] h-[18px]" />
                   </IconTile>
                   <div className="min-w-0">
@@ -1031,8 +1138,8 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <IconTile tone="emerald" size="lg">
+                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.06] dark:border-white/[0.08]">
+                  <IconTile tone="emerald" size="lg" flat>
                     <IconDevice className="w-[18px] h-[18px]" />
                   </IconTile>
                   <div className="min-w-0">
@@ -1045,8 +1152,8 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.04] dark:border-white/[0.08]">
-                  <IconTile tone="neutral" size="lg">
+                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center gap-3 border border-black/[0.06] dark:border-white/[0.08]">
+                  <IconTile tone="neutral" size="lg" flat>
                     <IconLocation className="w-[18px] h-[18px]" />
                   </IconTile>
                   <div className="min-w-0">
@@ -1062,10 +1169,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 {/* Email hỗ trợ (opens mail app) */}
                 <a
                   href={`mailto:${DEVELOPER_INFO.email}`}
-                  className="min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.04] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
+                  className="min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.06] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <IconTile tone="blue" size="lg">
+                    <IconTile tone="blue" size="lg" flat>
                       <IconMail className="w-[18px] h-[18px]" />
                     </IconTile>
                     <div className="min-w-0">
@@ -1083,10 +1190,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 {/* Kênh hỗ trợ (configured phone / Zalo) */}
                 <a
                   href={`tel:${DEVELOPER_INFO.phoneRaw}`}
-                  className="min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.04] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
+                  className="min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.06] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <IconTile tone="brand" size="lg">
+                    <IconTile tone="brand" size="lg" flat>
                       <IconPhone className="w-[18px] h-[18px]" />
                     </IconTile>
                     <div className="min-w-0">
@@ -1107,10 +1214,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     href={officialWebsite}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="sm:col-span-2 min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.04] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
+                    className="sm:col-span-2 min-h-[64px] rounded-[18px] bg-white dark:bg-[#1C1C1E] px-4 py-3.5 flex items-center justify-between gap-3 border border-black/[0.06] dark:border-white/[0.08] hover:bg-[#FAFAFC] dark:hover:bg-[#242426] active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <IconTile tone="sky" size="lg">
+                      <IconTile tone="sky" size="lg" flat>
                         <IconGlobe className="w-[18px] h-[18px]" />
                       </IconTile>
                       <div className="min-w-0">
@@ -1128,13 +1235,13 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               </div>
             </section>
 
-            {/* 3. Apple Settings-Style Functional Menu List */}
+            {/* 3. Apple Settings-Style Functional Menu List (Flat UI) */}
             <section className="space-y-2.5">
               <h3 className="px-2 text-[13px] font-semibold text-[#6E6E73] dark:text-[#8E8E93]">
                 Thông tin &amp; Hỗ trợ
               </h3>
 
-              <div className="rounded-[22px] bg-white dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/[0.08] overflow-hidden divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+              <div className="rounded-[20px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] overflow-hidden divide-y divide-black/[0.06] dark:divide-white/[0.08]">
                 {settingsMenuItems.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -1145,7 +1252,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       className="w-full min-h-[58px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-black/[0.025] dark:hover:bg-white/[0.04] active:bg-black/[0.05] dark:active:bg-white/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#008080]"
                     >
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <IconTile tone={item.tone} size="md">
+                        <IconTile tone={item.tone} size="md" flat>
                           <Icon className="w-[17px] h-[17px]" />
                         </IconTile>
                         <div className="min-w-0">
@@ -1181,56 +1288,28 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
             </footer>
           </div>
 
-          {/* iOS-Style Detail Modal Sheet */}
-          {activeSheet && activeSheetMeta && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="developer-sheet-title"
-              onClick={() => setActiveSheet(null)}
-              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 sm:p-4"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className={`w-full ${
-                  activeSheet === 'terms' ? 'sm:max-w-2xl max-h-[90dvh]' : 'sm:max-w-lg max-h-[85dvh]'
-                } flex flex-col rounded-t-[26px] sm:rounded-[26px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.1] shadow-2xl overflow-hidden animate-chart-reveal`}
-              >
-                <div
-                  aria-hidden="true"
-                  className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20 mx-auto mt-2.5 sm:hidden shrink-0"
-                />
-                <div className="px-5 py-3.5 sm:py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <IconTile tone={activeSheetMeta.tone} size="md">
-                      <activeSheetMeta.icon className="w-[17px] h-[17px]" />
-                    </IconTile>
-                    <h3
-                      id="developer-sheet-title"
-                      className="text-[16px] font-semibold text-[#1C1C1E] dark:text-white truncate"
-                    >
-                      {activeSheetMeta.title}
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSheet(null)}
-                    aria-label="Đóng cửa sổ"
-                    className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center hover:bg-black/[0.1] dark:hover:bg-white/[0.16] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A4D9E]"
-                  >
-                    <IconClose className="w-4 h-4" />
-                  </button>
-                </div>
-                {activeSheet === 'terms' ? (
-                  renderSheetContent('terms')
-                ) : (
-                  <div className="p-5 overflow-y-auto pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-                    {renderSheetContent(activeSheet)}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          {/* Apple iOS Flat Centered Detail Popup */}
+          <AppPopup
+            isOpen={Boolean(activeSheet && activeSheetMeta)}
+            onClose={() => setActiveSheet(null)}
+            variant="center"
+            surface="flat"
+            size={activeSheet === 'terms' ? '2xl' : 'lg'}
+            zIndexClass="z-50"
+            title={activeSheetMeta?.title}
+            subtitle={activeSheetMeta?.subtitle}
+            icon={
+              activeSheetMeta ? (
+                <activeSheetMeta.icon className="w-[17px] h-[17px]" />
+              ) : undefined
+            }
+            iconTone={activeSheetMeta?.tone || 'brand'}
+            scrollableBody={activeSheet !== 'terms'}
+            bodyClassName="bg-[#F2F2F7] dark:bg-[#000000] p-4 sm:p-5"
+            footer={renderSheetFooter(activeSheet)}
+          >
+            {activeSheet ? renderSheetContent(activeSheet) : null}
+          </AppPopup>
         </div>
       )}
     </div>

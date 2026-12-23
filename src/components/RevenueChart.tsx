@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   IconBarChart,
   IconCalendar,
@@ -14,6 +14,7 @@ import {
   IconUser,
   IconUsers,
 } from './AppIcons';
+import { AppPopup } from './ui/AppPopup';
 import {
   BarChartDayItem,
   BarChartMode,
@@ -93,31 +94,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!exportMenuOpen) return;
-    const handleOutside = (e: MouseEvent | TouchEvent) => {
-      if (
-        menuContainerRef.current &&
-        !menuContainerRef.current.contains(e.target as Node)
-      ) {
-        setExportMenuOpen(false);
-      }
-    };
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExportMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('touchstart', handleOutside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('touchstart', handleOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [exportMenuOpen]);
 
   // Sort chronological for chart (oldest to newest left-to-right)
   const sortedData = [...dailyGroups].sort((a, b) =>
@@ -253,15 +229,15 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
             </button>
           )}
 
-          <div className="relative shrink-0" ref={menuContainerRef}>
+          <div className="relative shrink-0">
             <button
               type="button"
               disabled={sortedData.length === 0 || exportingFormat !== null}
-              onClick={() => setExportMenuOpen((prev) => !prev)}
+              onClick={() => setExportMenuOpen(true)}
               aria-label="Xuất báo cáo"
               title="Xuất báo cáo PNG / PDF"
               aria-expanded={exportMenuOpen}
-              aria-haspopup="menu"
+              aria-haspopup="dialog"
               className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#007070] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-all"
             >
               {exportingFormat ? (
@@ -271,51 +247,61 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
               )}
             </button>
 
-          {exportMenuOpen && (
-            <div
-              role="menu"
-              aria-label="Tùy chọn xuất báo cáo"
-              className="absolute right-0 mt-1.5 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-30"
+            <AppPopup
+              isOpen={exportMenuOpen}
+              onClose={() => setExportMenuOpen(false)}
+              variant="sheet"
+              size="sm"
+              title="Xuất báo cáo"
+              subtitle={`${subtitleText} · ${periodLabel}`}
+              icon={<IconDownload className="w-4 h-4" />}
+              bodyClassName="p-4 space-y-2.5"
+              footer={
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen(false)}
+                  className="w-full min-h-[46px] rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#2C2C2E] hover:bg-slate-50 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  Hủy
+                </button>
+              }
             >
               <button
                 type="button"
-                role="menuitem"
                 onClick={() => void handleExport('png')}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-2.5 hover:bg-slate-50 transition-colors"
+                className="w-full min-h-[56px] px-3.5 py-3 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-slate-50/75 dark:bg-white/[0.05] hover:bg-teal-50/60 dark:hover:bg-teal-500/10 text-left flex items-center gap-3 transition-colors active:scale-[0.99]"
               >
-                <IconTile tone="brand" size="sm">
+                <IconTile tone="brand" size="md">
                   <IconFileImage className="w-4 h-4" />
                 </IconTile>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     Xuất ảnh PNG
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    Hình ảnh sắc nét
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Hình ảnh biểu đồ sắc nét để lưu hoặc chia sẻ
                   </div>
                 </div>
               </button>
 
               <button
                 type="button"
-                role="menuitem"
                 onClick={() => void handleExport('pdf')}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-2.5 hover:bg-slate-50 transition-colors mt-0.5"
+                className="w-full min-h-[56px] px-3.5 py-3 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-slate-50/75 dark:bg-white/[0.05] hover:bg-sky-50/70 dark:hover:bg-sky-500/10 text-left flex items-center gap-3 transition-colors active:scale-[0.99]"
               >
-                <IconTile tone="sky" size="sm">
+                <IconTile tone="sky" size="md">
                   <IconFileText className="w-4 h-4" />
                 </IconTile>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     Xuất file PDF
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    Tài liệu A4 chuyên nghiệp
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Tài liệu A4 tổng hợp biểu đồ & số liệu
                   </div>
                 </div>
               </button>
-            </div>
-          )}
+            </AppPopup>
           </div>
         </div>
       </div>

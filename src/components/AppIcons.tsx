@@ -357,22 +357,28 @@ const TILE_SIZE_CLASSES: Record<IconTileSize, string> = {
 interface IconTileProps {
   tone?: IconTileTone;
   size?: IconTileSize;
+  flat?: boolean;
   className?: string;
   children: React.ReactNode;
 }
 
 /**
- * Frosted Liquid Glass icon badge with subtle specular inner highlight.
+ * Apple iOS squircle icon badge (supports Flat UI or Liquid Glass style).
  * Adapts automatically between Light Mode and Dark Mode.
  */
 export const IconTile: React.FC<IconTileProps> = ({
   tone = 'neutral',
   size = 'md',
+  flat = false,
   className = '',
   children,
 }) => (
   <span
-    className={`inline-flex items-center justify-center shrink-0 border backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors ${TILE_SIZE_CLASSES[size]} ${TILE_TONE_CLASSES[tone]} ${className}`}
+    className={`inline-flex items-center justify-center shrink-0 border transition-colors ${
+      flat
+        ? ''
+        : 'backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+    } ${TILE_SIZE_CLASSES[size]} ${TILE_TONE_CLASSES[tone]} ${className}`}
   >
     {children}
   </span>

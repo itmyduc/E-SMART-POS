@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { BackupImagePreviewModal } from './BackupImagePreviewModal';
+import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
 import {
   IconCheck,
   IconCheckSquare,
@@ -15,6 +15,7 @@ import {
   IconFileImage,
   IconFileJson,
   IconFolder,
+  IconInfo,
   IconLoading,
   IconLock,
   IconRefresh,
@@ -134,6 +135,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     rawText: string;
   } | null>(null);
   const [restorePassword, setRestorePassword] = useState('');
+  const [showRestorePassword, setShowRestorePassword] = useState(false);
   const [restorePasswordError, setRestorePasswordError] = useState<string | null>(
     null
   );
@@ -145,6 +147,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   );
   const [infoJsonPreview, setInfoJsonPreview] =
     useState<BackupInfoJson | null>(null);
+  const [copiedInfoJson, setCopiedInfoJson] = useState(false);
   const [previewImageRecord, setPreviewImageRecord] =
     useState<StoredImageRecord | null>(null);
   const [selectedImagePaths, setSelectedImagePaths] = useState<string[]>([]);
@@ -178,6 +181,18 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     jsonText: string;
   } | null>(null);
   const [copiedJsonModal, setCopiedJsonModal] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: React.ReactNode;
+    details?: React.ReactNode;
+    note?: string;
+    confirmLabel: string;
+    cancelLabel?: string;
+    tone?: 'brand' | 'danger' | 'amber';
+    icon?: React.ReactNode;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [isConfirmRunning, setIsConfirmRunning] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dirPickerSupported = isDirectoryPickerSupported();
@@ -489,32 +504,60 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     }
   };
 
-  const handleMigrateLegacyFolder = async () => {
+  const handleMigrateLegacyFolder = () => {
     if (!legacyDetected) return;
-    const confirmed = window.confirm(
-      `Sao chép dữ liệu từ thư mục cũ "${LEGACY_STORAGE_FOLDER}" sang "${APP_STORAGE_FOLDER}"?\n\n(${legacyDetected.backupCount} file JSON, ${legacyDetected.imageCount} ảnh)\n\nCác tệp đã tồn tại sẽ được bỏ qua để tránh trùng lặp. Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" sẽ KHÔNG bị xóa hoặc ghi đè.`
-    );
-    if (!confirmed) return;
-
-    setError(null);
-    setNotice(null);
-    setIsMigratingLegacy(true);
-    try {
-      const res = await migrateLegacyBackupFolderToNew();
-      await refreshVault();
-      setLegacyDetected(null);
-      setNotice(
-        `Đã sao chép an toàn sang "${APP_STORAGE_FOLDER}": ${res.copiedBackups} bản sao lưu, ${res.copiedImages} ảnh (bỏ qua ${res.skippedBackups} JSON, ${res.skippedImages} ảnh đã có). Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" được giữ nguyên.`
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : `Không thể sao chép dữ liệu từ "${LEGACY_STORAGE_FOLDER}" sang "${APP_STORAGE_FOLDER}".`
-      );
-    } finally {
-      setIsMigratingLegacy(false);
-    }
+    setConfirmDialog({
+      title: 'Sao chép từ thư mục cũ?',
+      description: (
+        <>
+          Sao chép dữ liệu từ{' '}
+          <span className="font-semibold text-slate-900 dark:text-white">
+            {LEGACY_STORAGE_FOLDER}
+          </span>{' '}
+          sang{' '}
+          <span className="font-semibold text-[#007070] dark:text-teal-300">
+            {APP_STORAGE_FOLDER}
+          </span>
+          .
+        </>
+      ),
+      details: (
+        <div className="text-xs text-slate-700 dark:text-slate-200 tabular-nums space-y-0.5">
+          <div className="font-semibold">
+            {legacyDetected.backupCount} file JSON · {legacyDetected.imageCount} ảnh hóa đơn
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Các tệp đã tồn tại sẽ được bỏ qua để tránh trùng lặp.
+          </div>
+        </div>
+      ),
+      note: `Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" sẽ KHÔNG bị xóa hoặc ghi đè.`,
+      confirmLabel: 'Sao chép ngay',
+      cancelLabel: 'Hủy',
+      tone: 'brand',
+      icon: <IconFolder className="w-5 h-5" />,
+      onConfirm: async () => {
+        setError(null);
+        setNotice(null);
+        setIsMigratingLegacy(true);
+        try {
+          const res = await migrateLegacyBackupFolderToNew();
+          await refreshVault();
+          setLegacyDetected(null);
+          setNotice(
+            `Đã sao chép an toàn sang "${APP_STORAGE_FOLDER}": ${res.copiedBackups} bản sao lưu, ${res.copiedImages} ảnh (bỏ qua ${res.skippedBackups} JSON, ${res.skippedImages} ảnh đã có). Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" được giữ nguyên.`
+          );
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : `Không thể sao chép dữ liệu từ "${LEGACY_STORAGE_FOLDER}" sang "${APP_STORAGE_FOLDER}".`
+          );
+        } finally {
+          setIsMigratingLegacy(false);
+        }
+      },
+    });
   };
 
   const handleManualBackupClick = async () => {
@@ -685,21 +728,49 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     password?: string
   ) => {
     const result = await parseAndValidateBackupJson(rawText, password);
-    const confirmed = window.confirm(
-      `Xác nhận khôi phục ${result.history.length} biên lai từ "${sourceLabel}" (Chuẩn dữ liệu v${result.schemaVersion})?\n\nDữ liệu hiện có trên máy sẽ được giữ nguyên và gộp chống trùng lặp.`
-    );
-    if (!confirmed) return false;
+    setPendingEncryptedRaw(null);
+    setRestorePassword('');
+    setRestorePasswordError(null);
 
-    onRestoreBackup({
-      history: result.history,
-      passengerDirectory: result.passengerDirectory,
-      profile: result.driverProfile,
-      paymentProfile: result.paymentProfile,
-      paperWidth: result.paperWidth,
+    setConfirmDialog({
+      title: 'Xác nhận khôi phục dữ liệu?',
+      description: (
+        <>
+          Khôi phục{' '}
+          <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+            {result.history.length} biên lai
+          </span>{' '}
+          từ bản sao lưu này.
+        </>
+      ),
+      details: (
+        <div className="space-y-1 text-xs">
+          <div className="font-mono font-semibold text-slate-900 dark:text-white truncate">
+            {sourceLabel}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            Chuẩn dữ liệu v{result.schemaVersion} · {result.history.length} hóa đơn
+          </div>
+        </div>
+      ),
+      note: 'Dữ liệu hiện có trên máy sẽ được giữ nguyên và gộp tự động chống trùng lặp.',
+      confirmLabel: 'Khôi phục ngay',
+      cancelLabel: 'Hủy',
+      tone: 'brand',
+      icon: <IconRestore className="w-5 h-5" />,
+      onConfirm: () => {
+        onRestoreBackup({
+          history: result.history,
+          passengerDirectory: result.passengerDirectory,
+          profile: result.driverProfile,
+          paymentProfile: result.paymentProfile,
+          paperWidth: result.paperWidth,
+        });
+        setNotice(
+          `Đã kiểm tra toàn vẹn và khôi phục thành công ${result.history.length} biên lai từ "${sourceLabel}".`
+        );
+      },
     });
-    setNotice(
-      `Đã kiểm tra toàn vẹn và khôi phục thành công ${result.history.length} biên lai từ "${sourceLabel}".`
-    );
     return true;
   };
 
@@ -768,15 +839,11 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     if (!pendingEncryptedRaw) return;
     setRestorePasswordError(null);
     try {
-      const ok = await performValidatedRestore(
+      await performValidatedRestore(
         pendingEncryptedRaw.rawText,
         pendingEncryptedRaw.fileName,
         restorePassword
       );
-      if (ok) {
-        setPendingEncryptedRaw(null);
-        setRestorePassword('');
-      }
     } catch (err) {
       setRestorePasswordError(
         err instanceof Error ? err.message : 'Mật khẩu không chính xác.'
@@ -784,31 +851,72 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     }
   };
 
-  const handleDeleteRecord = async (record: BackupRecord) => {
-    const confirmed = window.confirm(
-      `Bạn có chắc chắn muốn xóa bản sao lưu "${record.fileName}" không? Dữ liệu biên lai đang sử dụng trên máy vẫn được giữ nguyên.`
-    );
-    if (!confirmed) return;
-
-    await deleteBackupRecord(record);
-    await refreshVault();
-    setNotice(`Đã xóa bản sao lưu "${record.fileName}".`);
+  const handleDeleteRecord = (record: BackupRecord) => {
+    setConfirmDialog({
+      title: 'Xóa bản sao lưu?',
+      description: 'Bản sao lưu này sẽ bị xóa khỏi danh sách lưu trữ.',
+      details: (
+        <div className="space-y-0.5 text-xs">
+          <div className="font-mono font-semibold text-slate-900 dark:text-white truncate">
+            {record.fileName}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {record.receiptCount} biên lai · {formatBytes(record.byteSize)}
+          </div>
+        </div>
+      ),
+      note: 'Dữ liệu biên lai đang sử dụng trên máy vẫn được giữ nguyên.',
+      confirmLabel: 'Xóa bản lưu',
+      cancelLabel: 'Giữ lại',
+      tone: 'danger',
+      icon: <IconDelete className="w-5 h-5" />,
+      onConfirm: async () => {
+        await deleteBackupRecord(record);
+        await refreshVault();
+        setNotice(`Đã xóa bản sao lưu "${record.fileName}".`);
+      },
+    });
   };
 
-  const handlePruneOldRecords = async () => {
+  const handlePruneOldRecords = () => {
     if (records.length <= 1) return;
     const older = records.slice(1);
-    const confirmed = window.confirm(
-      `Xóa ${older.length} bản sao lưu cũ hơn và chỉ giữ lại bản mới nhất "${records[0].fileName}"?\n\nDữ liệu biên lai hiện có trong ứng dụng hoàn toàn không bị ảnh hưởng.`
-    );
-    if (!confirmed) return;
-
-    await deleteBackupRecords(older);
-    await refreshVault();
-    setShowAllRecords(false);
-    setNotice(
-      `Đã dọn sạch ${older.length} bản sao lưu cũ và giữ lại bản mới nhất.`
-    );
+    const newest = records[0];
+    setConfirmDialog({
+      title: 'Dọn dẹp bản sao lưu cũ?',
+      description: (
+        <>
+          Xóa{' '}
+          <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+            {older.length} bản sao lưu cũ hơn
+          </span>{' '}
+          và chỉ giữ lại bản mới nhất.
+        </>
+      ),
+      details: (
+        <div className="space-y-0.5 text-xs">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Bản được giữ lại:
+          </div>
+          <div className="font-mono font-semibold text-slate-900 dark:text-white truncate">
+            {newest.fileName}
+          </div>
+        </div>
+      ),
+      note: 'Dữ liệu biên lai hiện có trong ứng dụng hoàn toàn không bị ảnh hưởng.',
+      confirmLabel: 'Xóa bản cũ',
+      cancelLabel: 'Hủy',
+      tone: 'danger',
+      icon: <IconDelete className="w-5 h-5" />,
+      onConfirm: async () => {
+        await deleteBackupRecords(older);
+        await refreshVault();
+        setShowAllRecords(false);
+        setNotice(
+          `Đã dọn sạch ${older.length} bản sao lưu cũ và giữ lại bản mới nhất.`
+        );
+      },
+    });
   };
 
   const handleCopyChecksum = async (record: BackupRecord) => {
@@ -1576,359 +1684,536 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         )}
       </section>
 
-      {/* Modal nhập mật khẩu khi khôi phục tệp mã hóa */}
-      {pendingEncryptedRaw && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-          <form
-            onSubmit={handleSubmitRestorePassword}
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <IconShield className="w-5 h-5 text-[#008080]" />
-                <h4 className="text-base font-bold text-slate-900">
-                  Nhập mật khẩu giải mã
-                </h4>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPendingEncryptedRaw(null)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-100"
-              >
-                <IconClose className="w-4 h-4" />
-              </button>
+      {/* Modal nhập mật khẩu khi khôi phục tệp mã hóa (Flat iOS Centered Popup) */}
+      <AppPopup
+        isOpen={Boolean(pendingEncryptedRaw)}
+        onClose={() => {
+          setPendingEncryptedRaw(null);
+          setShowRestorePassword(false);
+        }}
+        variant="center"
+        surface="flat"
+        size="sm"
+        zIndexClass="z-[82]"
+        title="Nhập mật khẩu giải mã"
+        subtitle={pendingEncryptedRaw?.fileName}
+        icon={<IconShield className="w-4 h-4" />}
+        bodyClassName="p-4 sm:p-5"
+        footer={
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPendingEncryptedRaw(null);
+                setShowRestorePassword(false);
+              }}
+              className="min-h-[44px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs sm:text-sm font-semibold text-[#1C1C1E] dark:text-white hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-[0.98] transition-all"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="decrypt-backup-form"
+              className="min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+            >
+              <IconRestore className="w-4 h-4" />
+              <span>Giải mã</span>
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="decrypt-backup-form"
+          onSubmit={handleSubmitRestorePassword}
+          className="space-y-3.5"
+        >
+          <p className="text-xs text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
+            Tệp <strong className="font-mono text-[#1C1C1E] dark:text-white">{pendingEncryptedRaw?.fileName}</strong> đã được mã hóa AES-256. Nhập mật khẩu để xác thực và khôi phục dữ liệu.
+          </p>
+
+          {restorePasswordError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FF3B30]/25 bg-[#FF3B30]/10 p-2.5 text-xs text-[#D70015] dark:text-[#FF857D] flex items-start gap-2"
+            >
+              <IconError className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{restorePasswordError}</span>
             </div>
+          )}
 
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Tệp <strong className="font-mono">{pendingEncryptedRaw.fileName}</strong> đã được mã hóa AES-256. Nhập mật khẩu để kiểm tra toàn vẹn và khôi phục dữ liệu.
-            </p>
-
-            {restorePasswordError && (
-              <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
-                {restorePasswordError}
-              </div>
-            )}
-
+          <div className="relative">
             <input
-              type="password"
+              type={showRestorePassword ? 'text' : 'password'}
               value={restorePassword}
               onChange={(e) => setRestorePassword(e.target.value)}
               placeholder="Nhập mật khẩu giải mã..."
               autoFocus
-              className="w-full min-h-[44px] rounded-xl border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+              className="w-full min-h-[46px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] pl-3.5 pr-11 text-sm text-[#1C1C1E] dark:text-white placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-[#008080]"
             />
+            <button
+              type="button"
+              onClick={() => setShowRestorePassword((v) => !v)}
+              aria-label={showRestorePassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-[#6E6E73] dark:text-[#AEAEB2] hover:text-[#1C1C1E] dark:hover:text-white transition-colors"
+            >
+              {showRestorePassword ? (
+                <IconEyeOff className="w-4 h-4" />
+              ) : (
+                <IconEye className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+        </form>
+      </AppPopup>
 
-            <div className="grid grid-cols-2 gap-2">
+      {/* Modal Sao lưu → Quản lý (Apple iOS Flat Centered Popup) */}
+      <AppPopup
+        isOpen={showFolderModal}
+        onClose={() => {
+          setShowFolderModal(false);
+          setPreviewImageRecord(null);
+          setPendingImageDelete(null);
+          setSelectedImagePaths([]);
+          setFolderNotice(null);
+          setFolderError(null);
+          setCopiedInfoJson(false);
+        }}
+        variant="center"
+        surface="flat"
+        size="xl"
+        zIndexClass="z-50"
+        pauseDismiss={Boolean(
+          previewImageRecord ||
+            jsonModalRecord ||
+            pendingEncryptedRaw ||
+            confirmDialog ||
+            (pendingImageDelete && pendingImageDelete.length > 0)
+        )}
+        scrollableBody={false}
+        title={`Quản lý sao lưu (${backupSettings.folderLabel})`}
+        subtitle="Backup/Database, Backup/Images và Backup_Info.json"
+        icon={<IconFolder className="w-4 h-4" />}
+        footer={
+          folderTab === 'info' && infoJsonPreview ? (
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setPendingEncryptedRaw(null)}
-                className="min-h-[44px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold"
-              >
-                Giải mã &amp; Khôi phục
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal Mở thư mục sao lưu (Backup/Database, Backup/Images, Backup_Info.json) */}
-      {showFolderModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl max-h-[85dvh] flex flex-col rounded-2xl bg-white shadow-xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h4 className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                  Thư mục sao lưu ({backupSettings.folderLabel})
-                </h4>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Cấu trúc Backup/Database, Backup/Images và Backup_Info.json
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowFolderModal(false);
-                  setPreviewImageRecord(null);
-                  setPendingImageDelete(null);
-                  setSelectedImagePaths([]);
-                  setFolderNotice(null);
-                  setFolderError(null);
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      JSON.stringify(infoJsonPreview, null, 2)
+                    );
+                    setCopiedInfoJson(true);
+                    window.setTimeout(() => setCopiedInfoJson(false), 1800);
+                  } catch {
+                    // Ignore clipboard permission errors
+                  }
                 }}
-                title="Đóng"
-                aria-label="Đóng"
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 shrink-0"
+                className="min-h-[44px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-xs sm:text-sm font-semibold text-[#1C1C1E] dark:text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
               >
-                <IconClose className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1 p-1.5 bg-slate-100 border-b border-slate-200">
-              <button
-                type="button"
-                onClick={() => setFolderTab('database')}
-                title="Thư mục Database"
-                className={`min-h-[38px] min-w-0 px-1.5 rounded-lg text-xs font-semibold truncate ${
-                  folderTab === 'database'
-                    ? 'bg-white text-[#007070] shadow-sm'
-                    : 'text-slate-600'
-                }`}
-              >
-                Dữ liệu ({records.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFolderTab('images')}
-                title="Thư mục Images"
-                className={`min-h-[38px] min-w-0 px-1.5 rounded-lg text-xs font-semibold truncate ${
-                  folderTab === 'images'
-                    ? 'bg-white text-[#007070] shadow-sm'
-                    : 'text-slate-600'
-                }`}
-              >
-                Ảnh ({images.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFolderTab('info')}
-                title="Backup_Info.json"
-                className={`min-h-[38px] min-w-0 px-1.5 rounded-lg text-xs font-semibold truncate ${
-                  folderTab === 'info'
-                    ? 'bg-white text-[#007070] shadow-sm'
-                    : 'text-slate-600'
-                }`}
-              >
-                Thông tin
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
-              {folderNotice && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2.5 text-xs text-emerald-800 flex items-start gap-2">
-                  <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
-                  <span className="flex-1 leading-relaxed">{folderNotice}</span>
-                </div>
-              )}
-
-              {folderError && (
-                <div className="rounded-xl border border-red-200 bg-red-50/90 px-3 py-2.5 text-xs text-red-800 flex items-start gap-2">
-                  <IconError className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
-                  <span className="flex-1 leading-relaxed">{folderError}</span>
-                </div>
-              )}
-
-              {folderTab === 'database' &&
-                (records.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
-                    Thư mục Database/ hiện đang trống.
-                  </div>
+                {copiedInfoJson ? (
+                  <>
+                    <IconCheck className="w-4 h-4 text-[#007070] dark:text-[#5EEAD4]" />
+                    <span className="text-[#007070] dark:text-[#5EEAD4]">
+                      Đã sao chép
+                    </span>
+                  </>
                 ) : (
-                  records.map((rec) => (
+                  <>
+                    <IconCopy className="w-4 h-4" />
+                    <span>Sao chép</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  downloadJsonText(
+                    JSON.stringify(infoJsonPreview, null, 2),
+                    'Backup_Info.json'
+                  )
+                }
+                className="min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+              >
+                <IconDownload className="w-4 h-4" />
+                <span>Tải về JSON</span>
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {/* Apple iOS Flat Segmented Control */}
+        <div className="px-3.5 sm:px-4 py-2.5 bg-white dark:bg-[#1C1C1E] border-b border-black/[0.07] dark:border-white/[0.08] shrink-0">
+          <div
+            role="tablist"
+            aria-label="Thư mục sao lưu"
+            className="grid grid-cols-3 gap-1 p-1 rounded-[14px] bg-[#F2F2F7] dark:bg-[#2C2C2E]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={folderTab === 'database'}
+              onClick={() => setFolderTab('database')}
+              title="Thư mục Database"
+              className={`min-h-[38px] min-w-0 px-2 rounded-[10px] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                folderTab === 'database'
+                  ? 'bg-white dark:bg-[#1C1C1E] text-[#007070] dark:text-[#5EEAD4]'
+                  : 'text-[#6E6E73] dark:text-[#AEAEB2] hover:text-[#1C1C1E] dark:hover:text-white'
+              }`}
+            >
+              <IconFileJson className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate tabular-nums">
+                Dữ liệu ({records.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={folderTab === 'images'}
+              onClick={() => setFolderTab('images')}
+              title="Thư mục Images"
+              className={`min-h-[38px] min-w-0 px-2 rounded-[10px] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                folderTab === 'images'
+                  ? 'bg-white dark:bg-[#1C1C1E] text-[#007070] dark:text-[#5EEAD4]'
+                  : 'text-[#6E6E73] dark:text-[#AEAEB2] hover:text-[#1C1C1E] dark:hover:text-white'
+              }`}
+            >
+              <IconFileImage className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate tabular-nums">
+                Ảnh ({images.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={folderTab === 'info'}
+              onClick={() => setFolderTab('info')}
+              title="Backup_Info.json"
+              className={`min-h-[38px] min-w-0 px-2 rounded-[10px] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                folderTab === 'info'
+                  ? 'bg-white dark:bg-[#1C1C1E] text-[#007070] dark:text-[#5EEAD4]'
+                  : 'text-[#6E6E73] dark:text-[#AEAEB2] hover:text-[#1C1C1E] dark:hover:text-white'
+              }`}
+            >
+              <IconInfo className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Thông tin</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Dedicated Internal Scrollable Flat Canvas */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F2F2F7] dark:bg-[#000000] p-3.5 sm:p-4 space-y-3">
+          {folderNotice && (
+            <div className="rounded-[14px] border border-[#34C759]/25 bg-[#34C759]/10 px-3.5 py-2.5 text-xs text-[#1E8E3E] dark:text-[#6EE792] flex items-start gap-2">
+              <IconSuccess className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="flex-1 leading-relaxed">{folderNotice}</span>
+            </div>
+          )}
+
+          {folderError && (
+            <div className="rounded-[14px] border border-[#FF3B30]/25 bg-[#FF3B30]/10 px-3.5 py-2.5 text-xs text-[#D70015] dark:text-[#FF857D] flex items-start gap-2">
+              <IconError className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="flex-1 leading-relaxed">{folderError}</span>
+            </div>
+          )}
+
+          {folderTab === 'database' &&
+            (records.length === 0 ? (
+              <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-8 text-center space-y-2">
+                <IconFileJson className="w-7 h-7 mx-auto text-[#8E8E93]" />
+                <div className="text-xs font-medium text-[#6E6E73] dark:text-[#AEAEB2]">
+                  Thư mục Database/ hiện đang trống.
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08] overflow-hidden">
+                {records.map((rec) => {
+                  const createdText = new Date(rec.createdAt).toLocaleString(
+                    'vi-VN',
+                    {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }
+                  );
+
+                  return (
                     <div
                       key={rec.id}
-                      className="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2"
+                      className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <IconFileJson className="w-4 h-4 text-[#008080]" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 font-mono truncate">
-                            Database/{rec.fileName}
+                      <div className="flex items-start gap-3 min-w-0">
+                        <IconTile tone="brand" size="md" flat>
+                          <IconFileJson className="w-4 h-4" />
+                        </IconTile>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-semibold text-[#1C1C1E] dark:text-white font-mono truncate">
+                              Database/{rec.fileName}
+                            </span>
+                            {rec.encrypted && (
+                              <IconLock
+                                aria-label="Đã mã hóa AES-256"
+                                className="w-3.5 h-3.5 text-[#C26A00] dark:text-[#FFC062] shrink-0"
+                              />
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums">
-                            {formatBytes(rec.byteSize)} · SHA-256:{' '}
-                            {rec.checksumSha256.slice(0, 12)}…
+                          <div className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2] tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span>{createdText}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{rec.receiptCount} biên lai</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatBytes(rec.byteSize)}</span>
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadJsonText(rec.jsonText, rec.fileName)
-                        }
-                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
-                      >
-                        Tải về
-                      </button>
-                    </div>
-                  ))
-                ))}
 
-              {folderTab === 'images' && (
-                <div className="space-y-2.5">
-                  {((permState?.androidBridgeAvailable &&
-                    permState.androidStorageGranted === false) ||
-                    (permState?.folderLinked &&
-                      permState.folderPermission !== 'granted')) && (
-                    <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 flex items-center justify-between gap-2.5">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <IconWarning className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
-                        <p className="text-[11px] text-amber-900 leading-relaxed">
-                          Cần quyền ghi/xoá thư mục thiết bị để đồng bộ xoá bản
-                          sao ảnh trên bộ nhớ ngoài.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRequestReadWritePermission}
-                        className="min-h-[40px] px-3 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 text-[11px] font-semibold text-amber-900 shrink-0"
-                      >
-                        Cấp quyền
-                      </button>
-                    </div>
-                  )}
-
-                  {images.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-slate-500">
-                      Thư mục Images/ hiện chưa có ảnh hóa đơn nào.
-                    </div>
-                  ) : (
-                    <>
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/85 p-2.5 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center justify-end gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={handleToggleSelectAllImages}
-                          className="min-h-[44px] px-2.5 rounded-lg hover:bg-white flex items-center gap-2 text-xs font-semibold text-slate-800 transition-colors"
+                          onClick={() => {
+                            setCopiedJsonModal(false);
+                            setJsonModalRecord({
+                              fileName: rec.fileName,
+                              jsonText: rec.jsonText,
+                            });
+                          }}
+                          aria-label={`Xem JSON ${rec.fileName}`}
+                          title="Xem nội dung JSON"
+                          className="min-h-[42px] min-w-[42px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-95 text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center transition-all"
                         >
-                          {allImagesSelected ? (
-                            <IconCheckSquare className="w-4 h-4 text-red-600" />
-                          ) : (
-                            <IconSquare className="w-4 h-4 text-slate-400" />
-                          )}
-                          <span>
-                            {allImagesSelected
-                              ? 'Bỏ chọn tất cả'
-                              : 'Chọn tất cả'}
-                          </span>
-                          <span className="text-[11px] font-normal text-slate-500 tabular-nums">
-                            ({selectedImages.length}/{images.length}
-                            {selectedImages.length > 0
-                              ? ` · ${formatBytes(selectedImagesBytes)}`
-                              : ''}
-                            )
-                          </span>
+                          <IconEye className="w-4 h-4" />
                         </button>
 
                         <button
                           type="button"
-                          disabled={
-                            selectedImages.length === 0 || isDeletingImages
+                          onClick={() => handleRestoreFromRecord(rec)}
+                          aria-label={`Khôi phục ${rec.fileName}`}
+                          title="Khôi phục bản sao lưu này"
+                          className="min-h-[42px] min-w-[42px] rounded-xl bg-[#008080]/12 hover:bg-[#008080]/20 active:scale-95 text-[#007070] dark:text-[#5EEAD4] flex items-center justify-center transition-all"
+                        >
+                          <IconRestore className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => shareJsonRecord(rec)}
+                          aria-label={`Chia sẻ ${rec.fileName}`}
+                          title="Chia sẻ qua Drive / Zalo"
+                          className="min-h-[42px] min-w-[42px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-95 text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center transition-all"
+                        >
+                          <IconShare className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadJsonText(rec.jsonText, rec.fileName)
                           }
-                          onClick={() => setPendingImageDelete(selectedImages)}
-                          className="min-h-[44px] px-3.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                          aria-label={`Tải về ${rec.fileName}`}
+                          title="Tải tệp JSON"
+                          className="min-h-[42px] min-w-[42px] rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-95 text-white flex items-center justify-center transition-all"
                         >
-                          <IconDelete className="w-4 h-4" />
-                          <span>
-                            {selectedImages.length > 0
-                              ? `Xoá ảnh đã chọn (${selectedImages.length})`
-                              : 'Xoá ảnh đã chọn'}
-                          </span>
+                          <IconDownload className="w-4 h-4" />
                         </button>
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
 
-                      <div className="space-y-2">
-                        {images.map((img) => {
-                          const isSelected = selectedImagePathSet.has(img.path);
-                          return (
-                            <div
-                              key={img.path}
-                              className={`rounded-xl border p-2.5 sm:p-3 flex items-center justify-between gap-2 transition-colors ${
-                                isSelected
-                                  ? 'border-red-300 bg-red-50/40'
-                                  : 'border-slate-200 bg-white'
-                              }`}
-                            >
-                              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleToggleSelectImage(img.path)
-                                  }
-                                  aria-label={`Chọn ${img.path}`}
-                                  aria-pressed={isSelected}
-                                  className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center hover:bg-slate-100 shrink-0 transition-colors"
-                                >
-                                  {isSelected ? (
-                                    <IconCheckSquare className="w-5 h-5 text-red-600" />
-                                  ) : (
-                                    <IconSquare className="w-5 h-5 text-slate-400" />
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewImageRecord(img)}
-                                  title="Nhấn để xem ảnh"
-                                  className="min-w-0 flex-1 min-h-[44px] px-1.5 rounded-lg hover:bg-slate-50/90 flex items-center gap-2 text-left transition-colors"
-                                >
-                                  <IconFileImage className="w-4 h-4 text-[#008080] shrink-0" />
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-slate-900 font-mono truncate">
-                                      {img.path}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500 tabular-nums">
-                                      {formatBytes(img.byteSize)} · JPEG
-                                    </div>
-                                  </div>
-                                </button>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewImageRecord(img)}
-                                  className="min-h-[44px] px-2.5 sm:px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
-                                >
-                                  Xem ảnh
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingImageDelete([img])}
-                                  title="Xoá ảnh này"
-                                  aria-label={`Xoá ${img.path}`}
-                                  className="min-h-[44px] min-w-[44px] rounded-lg border border-red-200 bg-red-50/60 hover:bg-red-100 text-red-600 flex items-center justify-center transition-colors shrink-0"
-                                >
-                                  <IconDelete className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {folderTab === 'info' && infoJsonPreview && (
-                <div className="space-y-2.5">
-                  <pre className="rounded-xl bg-slate-900 text-slate-100 p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
-                    {JSON.stringify(infoJsonPreview, null, 2)}
-                  </pre>
+          {folderTab === 'images' && (
+            <div className="space-y-3">
+              {((permState?.androidBridgeAvailable &&
+                permState.androidStorageGranted === false) ||
+                (permState?.folderLinked &&
+                  permState.folderPermission !== 'granted')) && (
+                <div className="rounded-[16px] border border-[#FF9500]/30 bg-[#FF9500]/12 px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <IconWarning className="w-4 h-4 text-[#C26A00] dark:text-[#FFC062] mt-0.5 shrink-0" />
+                    <p className="text-[11px] text-[#8F4F00] dark:text-[#FFD699] leading-relaxed">
+                      Cần quyền ghi/xoá thư mục thiết bị để đồng bộ xoá bản sao
+                      ảnh trên bộ nhớ ngoài.
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      downloadJsonText(
-                        JSON.stringify(infoJsonPreview, null, 2),
-                        'Backup_Info.json'
-                      )
-                    }
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                    onClick={handleRequestReadWritePermission}
+                    className="min-h-[40px] px-3 rounded-xl bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.12] text-[11px] font-semibold text-[#1C1C1E] dark:text-white active:scale-95 shrink-0 transition-all"
                   >
-                    Tải xuống Backup_Info.json
+                    Cấp quyền
                   </button>
                 </div>
               )}
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* Popup / Lightbox xem ảnh hóa đơn căn giữa toàn màn hình */}
+              {images.length === 0 ? (
+                <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-8 text-center space-y-2">
+                  <IconFileImage className="w-7 h-7 mx-auto text-[#8E8E93]" />
+                  <div className="text-xs font-medium text-[#6E6E73] dark:text-[#AEAEB2]">
+                    Thư mục Images/ hiện chưa có ảnh hóa đơn nào.
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Flat Selection Action Toolbar */}
+                  <div className="rounded-[16px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-2 flex items-center justify-between gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleToggleSelectAllImages}
+                      className="min-h-[42px] px-2.5 rounded-xl hover:bg-[#F2F2F7] dark:hover:bg-[#2C2C2E] flex items-center gap-2 text-xs font-semibold text-[#1C1C1E] dark:text-white transition-colors"
+                    >
+                      {allImagesSelected ? (
+                        <IconCheckSquare className="w-4 h-4 text-[#FF3B30]" />
+                      ) : (
+                        <IconSquare className="w-4 h-4 text-[#8E8E93]" />
+                      )}
+                      <span>
+                        {allImagesSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                      </span>
+                      <span className="text-[11px] font-normal text-[#6E6E73] dark:text-[#AEAEB2] tabular-nums">
+                        ({selectedImages.length}/{images.length}
+                        {selectedImages.length > 0
+                          ? ` · ${formatBytes(selectedImagesBytes)}`
+                          : ''}
+                        )
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={selectedImages.length === 0 || isDeletingImages}
+                      onClick={() => setPendingImageDelete(selectedImages)}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-[#FF3B30] hover:bg-[#D70015] disabled:bg-[#E5E5EA] dark:disabled:bg-[#2C2C2E] disabled:text-[#8E8E93] text-white text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all shrink-0"
+                    >
+                      <IconDelete className="w-4 h-4" />
+                      <span>
+                        {selectedImages.length > 0
+                          ? `Xoá (${selectedImages.length})`
+                          : 'Xoá đã chọn'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Flat Grouped Image List */}
+                  <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08] overflow-hidden">
+                    {images.map((img) => {
+                      const isSelected = selectedImagePathSet.has(img.path);
+                      return (
+                        <div
+                          key={img.path}
+                          className={`p-2.5 sm:px-3.5 flex items-center justify-between gap-2 transition-colors ${
+                            isSelected ? 'bg-[#FF3B30]/[0.06]' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSelectImage(img.path)}
+                              aria-label={`Chọn ${img.path}`}
+                              aria-pressed={isSelected}
+                              className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-[#F2F2F7] dark:hover:bg-[#2C2C2E] shrink-0 transition-colors"
+                            >
+                              {isSelected ? (
+                                <IconCheckSquare className="w-5 h-5 text-[#FF3B30]" />
+                              ) : (
+                                <IconSquare className="w-5 h-5 text-[#8E8E93]" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setPreviewImageRecord(img)}
+                              title="Nhấn để xem ảnh"
+                              className="min-w-0 flex-1 min-h-[44px] px-1.5 rounded-xl hover:bg-[#F2F2F7] dark:hover:bg-[#2C2C2E] flex items-center gap-2.5 text-left transition-colors"
+                            >
+                              <IconTile tone="brand" size="sm" flat>
+                                <IconFileImage className="w-3.5 h-3.5" />
+                              </IconTile>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-[#1C1C1E] dark:text-white font-mono truncate">
+                                  {img.path}
+                                </div>
+                                <div className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2] tabular-nums">
+                                  {formatBytes(img.byteSize)} · JPEG
+                                </div>
+                              </div>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewImageRecord(img)}
+                              aria-label={`Xem ${img.path}`}
+                              title="Xem ảnh"
+                              className="min-h-[42px] min-w-[42px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-95 text-[#3A3A3C] dark:text-[#D1D1D6] flex items-center justify-center transition-all shrink-0"
+                            >
+                              <IconEye className="w-4 h-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setPendingImageDelete([img])}
+                              title="Xoá ảnh này"
+                              aria-label={`Xoá ${img.path}`}
+                              className="min-h-[42px] min-w-[42px] rounded-xl bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 active:scale-95 text-[#D70015] dark:text-[#FF857D] flex items-center justify-center transition-all shrink-0"
+                            >
+                              <IconDelete className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {folderTab === 'info' && infoJsonPreview && (
+            <div className="space-y-3">
+              {/* Apple iOS Key-Value Summary Table */}
+              <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-xs text-[#6E6E73] dark:text-[#AEAEB2]">
+                    Thư mục lưu trữ
+                  </span>
+                  <span className="text-xs font-semibold text-[#1C1C1E] dark:text-white font-mono truncate">
+                    {backupSettings.folderLabel}
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-xs text-[#6E6E73] dark:text-[#AEAEB2]">
+                    Số bản sao lưu JSON
+                  </span>
+                  <span className="text-xs font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                    {records.length} tệp ({formatBytes(databaseTotalBytes)})
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-xs text-[#6E6E73] dark:text-[#AEAEB2]">
+                    Tổng ảnh hóa đơn
+                  </span>
+                  <span className="text-xs font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                    {images.length} ảnh ({formatBytes(totalUsedBytes - databaseTotalBytes)})
+                  </span>
+                </div>
+              </div>
+
+              {/* Raw Metadata JSON */}
+              <pre className="rounded-[18px] bg-[#1C1C1E] dark:bg-[#141416] border border-black/[0.08] dark:border-white/[0.1] text-slate-100 p-3.5 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                {JSON.stringify(infoJsonPreview, null, 2)}
+              </pre>
+            </div>
+          )}
+        </div>
+      </AppPopup>
+
+      {/* Popup xem ảnh hóa đơn căn giữa */}
       <BackupImagePreviewModal
         imageRecord={previewImageRecord}
         images={images}
@@ -1940,122 +2225,69 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         )}
       />
 
-      {/* Modal Xác nhận xoá ảnh hóa đơn trong thư mục sao lưu */}
-      {pendingImageDelete &&
-        pendingImageDelete.length > 0 &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-backup-images-title"
-          >
-            <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-slate-200/80 overflow-hidden">
-              <div className="p-5 text-center space-y-3">
-                <div className="w-11 h-11 mx-auto rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center">
-                  <IconDelete className="w-5 h-5" />
-                </div>
-
-                <div className="space-y-1.5">
-                  <h4
-                    id="delete-backup-images-title"
-                    className="text-base font-bold text-slate-900"
+      {/* Modal Xác nhận xoá ảnh hóa đơn (Flat iOS Centered Popup) */}
+      <AppConfirmPopup
+        isOpen={Boolean(pendingImageDelete && pendingImageDelete.length > 0)}
+        onCancel={() => setPendingImageDelete(null)}
+        onConfirm={handleConfirmDeleteImages}
+        zIndexClass="z-[80]"
+        tone="danger"
+        surface="flat"
+        icon={<IconDelete className="w-5 h-5" />}
+        title="Xoá ảnh hóa đơn"
+        description="Bạn có chắc chắn muốn xoá ảnh hóa đơn đã chọn không?"
+        details={
+          pendingImageDelete && (
+            <div className="space-y-1 text-left">
+              <div className="text-xs font-semibold text-[#1C1C1E] dark:text-white tabular-nums">
+                {pendingImageDelete.length} ảnh · {formatBytes(pendingDeleteBytes)}
+              </div>
+              <div className="space-y-0.5">
+                {pendingImageDelete.slice(0, 3).map((item) => (
+                  <div
+                    key={item.path}
+                    className="text-[11px] font-mono text-[#6E6E73] dark:text-[#AEAEB2] truncate"
                   >
-                    Xoá ảnh hóa đơn
-                  </h4>
-                  <p className="text-sm text-slate-700 leading-relaxed">
-                    Bạn có chắc chắn muốn xoá ảnh hóa đơn đã chọn không?
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-left space-y-1">
-                  <div className="text-xs font-semibold text-slate-800 tabular-nums">
-                    {pendingImageDelete.length} ảnh ·{' '}
-                    {formatBytes(pendingDeleteBytes)}
+                    {item.path}
                   </div>
-                  <div className="space-y-0.5">
-                    {pendingImageDelete.slice(0, 3).map((item) => (
-                      <div
-                        key={item.path}
-                        className="text-[11px] font-mono text-slate-500 truncate"
-                      >
-                        {item.path}
-                      </div>
-                    ))}
-                    {pendingImageDelete.length > 3 && (
-                      <div className="text-[11px] text-slate-500">
-                        …và {pendingImageDelete.length - 3} ảnh khác
-                      </div>
-                    )}
+                ))}
+                {pendingImageDelete.length > 3 && (
+                  <div className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+                    …và {pendingImageDelete.length - 3} ảnh khác
                   </div>
-                </div>
-
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Chỉ xoá tệp ảnh trong thư mục sao lưu. Hóa đơn gốc, lịch sử
-                  chuyến đi và các bản sao lưu JSON vẫn được giữ nguyên.
-                </p>
-              </div>
-
-              <div className="p-3.5 border-t border-slate-100 bg-slate-50/70 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={isDeletingImages}
-                  onClick={() => setPendingImageDelete(null)}
-                  className="min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 transition-colors disabled:opacity-50"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingImages}
-                  onClick={handleConfirmDeleteImages}
-                  className="min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-                >
-                  {isDeletingImages ? (
-                    <>
-                      <IconLoading className="w-4 h-4 animate-spin" />
-                      <span>Đang xoá...</span>
-                    </>
-                  ) : (
-                    <span>Xoá ảnh</span>
-                  )}
-                </button>
+                )}
               </div>
             </div>
-          </div>,
-          document.body
-        )}
+          )
+        }
+        note="Chỉ xoá tệp ảnh trong thư mục sao lưu. Hóa đơn gốc, lịch sử chuyến đi và các bản sao lưu JSON vẫn được giữ nguyên."
+        confirmLabel="Xoá ảnh"
+        cancelLabel="Hủy"
+        isLoading={isDeletingImages}
+        loadingLabel="Đang xoá..."
+      />
 
-      {/* Modal Xem & Sao chép trực tiếp nội dung JSON */}
-      {jsonModalRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl max-h-[85dvh] flex flex-col rounded-2xl bg-white shadow-xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h4 className="text-sm sm:text-base font-bold text-slate-900 font-mono truncate">
-                  {jsonModalRecord.fileName}
-                </h4>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Sao chép toàn bộ nội dung hoặc lưu về thiết bị
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setJsonModalRecord(null)}
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 shrink-0"
-              >
-                <IconClose className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-3 sm:p-4">
-              <pre className="rounded-xl bg-slate-900 text-slate-100 p-3 text-[11px] font-mono overflow-x-auto leading-relaxed max-h-[50dvh]">
-                {jsonModalRecord.jsonText}
-              </pre>
-            </div>
-
-            <div className="p-3 sm:p-4 border-t border-slate-100 bg-slate-50/70 grid grid-cols-2 gap-2">
+      {/* Modal Xem & Sao chép trực tiếp nội dung JSON (Flat iOS Centered Popup) */}
+      <AppPopup
+        isOpen={Boolean(jsonModalRecord)}
+        onClose={() => setJsonModalRecord(null)}
+        variant="center"
+        surface="flat"
+        size="xl"
+        zIndexClass="z-[72]"
+        title={
+          jsonModalRecord ? (
+            <span className="font-mono text-sm">{jsonModalRecord.fileName}</span>
+          ) : (
+            'Nội dung JSON'
+          )
+        }
+        subtitle="Sao chép toàn bộ nội dung hoặc lưu về thiết bị"
+        icon={<IconFileJson className="w-4 h-4" />}
+        bodyClassName="bg-[#F2F2F7] dark:bg-[#000000] p-3.5 sm:p-4"
+        footer={
+          jsonModalRecord && (
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={async () => {
@@ -2069,12 +2301,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                     // Ignore clipboard errors
                   }
                 }}
-                className="min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5"
+                className="min-h-[44px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-xs sm:text-sm font-semibold text-[#1C1C1E] dark:text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
               >
                 {copiedJsonModal ? (
                   <>
-                    <IconCheck className="w-4 h-4 text-[#007070]" />
-                    <span className="text-[#007070]">Đã chép JSON</span>
+                    <IconCheck className="w-4 h-4 text-[#007070] dark:text-[#5EEAD4]" />
+                    <span className="text-[#007070] dark:text-[#5EEAD4]">
+                      Đã chép JSON
+                    </span>
                   </>
                 ) : (
                   <>
@@ -2092,15 +2326,51 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                     jsonModalRecord.fileName
                   )
                 }
-                className="min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                className="min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
               >
                 <IconDownload className="w-4 h-4" />
                 <span>Lưu tệp về máy</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          )
+        }
+      >
+        {jsonModalRecord && (
+          <pre className="rounded-[18px] bg-[#1C1C1E] dark:bg-[#141416] border border-black/[0.08] dark:border-white/[0.1] text-slate-100 p-3.5 text-[11px] font-mono overflow-x-auto leading-relaxed">
+            {jsonModalRecord.jsonText}
+          </pre>
+        )}
+      </AppPopup>
+
+      {/* Unified Flat iOS Confirmation Popup for Restore / Delete / Migrate */}
+      <AppConfirmPopup
+        isOpen={Boolean(confirmDialog)}
+        onCancel={() => {
+          if (!isConfirmRunning) setConfirmDialog(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmDialog || isConfirmRunning) return;
+          setIsConfirmRunning(true);
+          try {
+            await confirmDialog.onConfirm();
+          } finally {
+            setIsConfirmRunning(false);
+            setConfirmDialog(null);
+          }
+        }}
+        zIndexClass="z-[85]"
+        tone={confirmDialog?.tone || 'brand'}
+        surface="flat"
+        icon={confirmDialog?.icon}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description || ''}
+        details={confirmDialog?.details}
+        note={confirmDialog?.note}
+        confirmLabel={confirmDialog?.confirmLabel || 'Đồng ý'}
+        cancelLabel={confirmDialog?.cancelLabel || 'Hủy'}
+        isLoading={isConfirmRunning}
+        loadingLabel="Đang thực hiện..."
+      />
     </div>
   );
 };

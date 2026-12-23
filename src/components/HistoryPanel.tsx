@@ -28,6 +28,7 @@ import {
 } from '../utils/passengerDirectory';
 import { PassengerDirectoryModal } from './PassengerDirectoryModal';
 import { DaySummary, RevenueChart } from './RevenueChart';
+import { AppConfirmPopup } from './ui/AppPopup';
 
 interface HistoryPanelProps {
   history: ReceiptData[];
@@ -159,6 +160,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     id?: string;
     name: string;
   } | null>(null);
+  const [pendingDeleteReceipt, setPendingDeleteReceipt] =
+    useState<ReceiptData | null>(null);
+  const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
 
   const syncedPassengerFilter = useMemo(() => {
     if (!activePassengerFilter) return null;
@@ -393,7 +397,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         {history.length > 0 && (
           <button
             type="button"
-            onClick={onClearHistory}
+            onClick={() => setShowClearAllConfirm(true)}
             title="Xóa tất cả"
             aria-label="Xóa tất cả"
             className="min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-slate-200 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -747,7 +751,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteReceipt(item.id)}
+                            onClick={() => setPendingDeleteReceipt(item)}
                             aria-label="Xóa"
                             title="Xóa"
                             className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
@@ -977,6 +981,60 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             entry ? { id: entry.id, name: entry.name } : null
           )
         }
+      />
+
+      <AppConfirmPopup
+        isOpen={Boolean(pendingDeleteReceipt)}
+        onCancel={() => setPendingDeleteReceipt(null)}
+        onConfirm={() => {
+          if (pendingDeleteReceipt) {
+            onDeleteReceipt(pendingDeleteReceipt.id);
+          }
+          setPendingDeleteReceipt(null);
+        }}
+        tone="danger"
+        icon={<IconDelete className="w-5 h-5" />}
+        title="Xóa biên lai này?"
+        description="Biên lai sẽ bị xóa khỏi lịch sử trên thiết bị. Thao tác này không xóa dữ liệu đã sao lưu."
+        details={
+          pendingDeleteReceipt && (
+            <div className="space-y-1 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-white truncate">
+                  {pendingDeleteReceipt.order_id || 'Chưa có mã chuyến'}
+                </span>
+                <span className="font-bold text-[#007070] dark:text-teal-300 tabular-nums shrink-0">
+                  {pendingDeleteReceipt.total_pay_display}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {pendingDeleteReceipt.printed_at}
+              </div>
+            </div>
+          )
+        }
+        confirmLabel="Xóa biên lai"
+        cancelLabel="Giữ lại"
+      />
+
+      <AppConfirmPopup
+        isOpen={showClearAllConfirm}
+        onCancel={() => setShowClearAllConfirm(false)}
+        onConfirm={() => {
+          onClearHistory();
+          setShowClearAllConfirm(false);
+        }}
+        tone="danger"
+        icon={<IconDelete className="w-5 h-5" />}
+        title="Xóa toàn bộ lịch sử?"
+        description={
+          <>
+            Toàn bộ <span className="font-semibold text-slate-900 dark:text-white tabular-nums">{history.length} biên lai</span> hiện có trên máy sẽ bị xóa.
+          </>
+        }
+        note="Thao tác này không thể hoàn tác. Bạn nên sao lưu JSON trước khi xóa toàn bộ."
+        confirmLabel="Xóa tất cả"
+        cancelLabel="Hủy"
       />
     </div>
   );

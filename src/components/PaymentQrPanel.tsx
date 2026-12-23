@@ -22,6 +22,7 @@ import {
   parseVndAmount,
 } from '../utils/vietqr';
 import { launchRawBTIntent } from '../utils/thermalPrinter';
+import { AppPopup } from './ui/AppPopup';
 
 interface PaymentQrPanelProps {
   paymentProfile: PaymentQrProfile;
@@ -487,55 +488,48 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
       </div>
 
       {/* Fullscreen High-Contrast Scan Modal for Passengers */}
-      {isFullscreen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-5 text-center space-y-3 shadow-2xl relative">
-            <button
-              type="button"
-              onClick={() => setIsFullscreen(false)}
-              aria-label="Đóng màn hình phóng to"
-              className="absolute right-3 top-3 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
-            >
-              <IconClose className="w-5 h-5" />
-            </button>
-
-            <div className="pt-1">
-              <div className="text-xs text-slate-500">
-                {paymentProfile.bankName} · VietQR 24/7
-              </div>
-              <div className="text-lg font-bold text-slate-900 mt-0.5">
-                {paymentProfile.accountHolder}
-              </div>
-              <div className="text-sm font-semibold text-[#007070] tabular-nums">
-                {formatAccountDisplay(paymentProfile.accountNumber)}
-              </div>
-            </div>
-
-            {activeQrSrc && (
+      <AppPopup
+        isOpen={isFullscreen}
+        onClose={() => setIsFullscreen(false)}
+        variant="center"
+        size="sm"
+        title={paymentProfile.accountHolder}
+        subtitle={`${paymentProfile.bankName} · ${formatAccountDisplay(paymentProfile.accountNumber)}`}
+        icon={<IconQrCode className="w-4 h-4" />}
+        iconTone="brand"
+        footer={
+          <button
+            type="button"
+            onClick={() => setIsFullscreen(false)}
+            className="w-full min-h-[46px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold hover:bg-slate-800 dark:hover:bg-slate-100 transition-colors active:scale-[0.98]"
+          >
+            Đóng
+          </button>
+        }
+      >
+        <div className="p-5 text-center space-y-3">
+          {activeQrSrc && (
+            <div className="rounded-2xl bg-white p-3 border border-black/[0.06] shadow-xs inline-block w-full">
               <img
                 src={activeQrSrc}
                 alt="QR thanh toán toàn màn hình"
                 referrerPolicy="no-referrer"
-                className="w-full max-h-[60vh] object-contain rounded-xl mx-auto"
+                className="w-full max-h-[56dvh] object-contain rounded-xl mx-auto"
               />
-            )}
+            </div>
+          )}
 
-            {viewMode === 'dynamic-amount' && numericAmount > 0 && (
-              <div className="text-base font-bold text-slate-900 tabular-nums">
-                Số tiền: {formattedAmount}
-              </div>
-            )}
+          {viewMode === 'dynamic-amount' && numericAmount > 0 && (
+            <div className="rounded-xl bg-teal-50/90 dark:bg-teal-500/15 border border-teal-200/80 dark:border-teal-500/30 py-2 px-3 text-base font-bold text-[#007070] dark:text-[#5EEAD4] tabular-nums">
+              Số tiền: {formattedAmount}
+            </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() => setIsFullscreen(false)}
-              className="w-full min-h-[48px] rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors"
-            >
-              Đóng
-            </button>
-          </div>
+          <p className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2]">
+            Đưa mã VietQR này cho hành khách quét thanh toán 24/7
+          </p>
         </div>
-      )}
+      </AppPopup>
     </div>
   );
 };

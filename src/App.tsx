@@ -23,6 +23,7 @@ import {
 } from './components/AppIcons';
 import { BrandMark } from './components/BrandLogo';
 import { ServiceNotificationModal } from './components/ServiceNotificationModal';
+import { AppPopup } from './components/ui/AppPopup';
 import {
   TermsOfServiceView,
   loadTosAcceptance,
@@ -1412,37 +1413,31 @@ export default function App() {
         onAgree={handleAgreeTerms}
       />
 
-      {/* Full Terms of Service Modal */}
-      {showFullTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/50 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-2xl rounded-[24px] bg-white dark:bg-[#1C1C1E] shadow-[0_24px_64px_rgba(0,0,0,0.28)] border border-black/[0.08] dark:border-white/[0.12] overflow-hidden flex flex-col max-h-[92vh]">
-            <div className="px-5 py-4 bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between shrink-0">
-              <h3 className="text-[17px] font-bold text-[#1C1C1E] dark:text-white tracking-tight">
-                Điều khoản dịch vụ E-SMART POS
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowFullTermsModal(false);
-                  if (!tosAcceptance || tosAcceptance.version !== TOS_VERSION) {
-                    setShowServiceModal(true);
-                  }
-                }}
-                className="w-8 h-8 rounded-full bg-black/5 dark:bg-white/10 flex items-center justify-center text-[#3A3A3C] dark:text-[#D1D1D6]"
-              >
-                <IconClose className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto">
-              <TermsOfServiceView
-                developerName="Phạm Văn Thông"
-                acceptance={tosAcceptance}
-                onConfirmAccept={handleAgreeTerms}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Full Terms of Service Modal (Centered Flat Apple iOS Popup) */}
+      <AppPopup
+        isOpen={showFullTermsModal}
+        onClose={() => {
+          setShowFullTermsModal(false);
+          if (!tosAcceptance || tosAcceptance.version !== TOS_VERSION) {
+            setShowServiceModal(true);
+          }
+        }}
+        variant="center"
+        surface="flat"
+        size="2xl"
+        zIndexClass="z-50"
+        title="Điều khoản dịch vụ E-SMART POS"
+        subtitle={`Phiên bản ${TOS_VERSION}`}
+        icon={<IconShield className="w-4 h-4" />}
+        iconTone="blue"
+        scrollableBody={false}
+      >
+        <TermsOfServiceView
+          developerName="Phạm Văn Thông"
+          acceptance={tosAcceptance}
+          onConfirmAccept={handleAgreeTerms}
+        />
+      </AppPopup>
     </div>
   );
 }
