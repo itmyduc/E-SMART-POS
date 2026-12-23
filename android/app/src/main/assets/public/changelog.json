@@ -1,10 +1,23 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "latestVersion": "2.5.0",
-  "latestBuildNumber": 11,
-  "updatedAt": "2026-12-22T08:00:00.000Z",
+  "latestVersion": "2.5.1",
+  "latestBuildNumber": 12,
+  "updatedAt": "2026-12-23T04:50:00.000Z",
   "entries": [
+    {
+      "versionName": "2.5.1",
+      "buildNumber": 12,
+      "releaseDate": "2026-12-23",
+      "title": "Nâng cấp Danh bạ người đi trong Lịch sử hóa đơn → Biểu đồ cột",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Bổ sung tính năng Danh bạ người đi ngay trong mục Lịch sử hóa đơn → Biểu đồ cột với nút biểu tượng gọn nhẹ theo phong cách Apple iOS 28.",
+        "Cho phép thêm nhanh, tìm kiếm, chỉnh sửa đổi tên, ghi chú và xóa tên người đi bằng hộp thoại hiện đại (tuyệt đối không xóa dữ liệu hóa đơn cũ).",
+        "Hỗ trợ gán hoặc chọn nhanh tên người đi trực tiếp cho từng hóa đơn, tự động đồng bộ tên khi cập nhật danh bạ và lọc biểu đồ/lịch sử theo từng người đi.",
+        "Lưu trữ danh bạ người đi lâu dài và tích hợp đồng bộ vào hệ thống Sao lưu/Khôi phục JSON (giữ nguyên toàn bộ lịch sử hóa đơn và cấu hình khi cập nhật đè)."
+      ]
+    },
     {
       "versionName": "2.5.0",
       "buildNumber": 11,

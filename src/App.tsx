@@ -53,11 +53,20 @@ import {
   DEFAULT_DRIVER_PROFILE,
   DriverProfile,
   PaperWidth,
+  PassengerEntry,
   ReceiptData,
   SAMPLE_XANH_SM_JSON,
   createEmptyReceipt,
   parseXanhSMJson,
 } from './types/receipt';
+import {
+  cleanPassengerName,
+  createPassengerEntry,
+  loadPassengerDirectory,
+  mergePassengerDirectories,
+  normalizePassengerKey,
+  savePassengerDirectory,
+} from './utils/passengerDirectory';
 import {
   ShareTargetChannel,
   downloadReceiptPNG,
@@ -114,6 +123,9 @@ export default function App() {
     loadPaymentProfile()
   );
   const [history, setHistory] = useState<ReceiptData[]>(() => loadHistory());
+  const [passengers, setPassengers] = useState<PassengerEntry[]>(() =>
+    loadPassengerDirectory()
+  );
   const [paperWidth, setPaperWidth] = useState<PaperWidth>(
     () => loadProfile().defaultPaperWidth || '58mm'
   );
@@ -171,6 +183,7 @@ export default function App() {
   const passwordWarnedRef = useRef(false);
   const latestStateRef = useRef({
     history,
+    passengers,
     profile,
     paymentProfile,
     paperWidth,
@@ -179,6 +192,7 @@ export default function App() {
 
   latestStateRef.current = {
     history,
+    passengers,
     profile,
     paymentProfile,
     paperWidth,
@@ -200,6 +214,10 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [history]);
+
+  useEffect(() => {
+    savePassengerDirectory(passengers);
+  }, [passengers]);
 
   useEffect(() => {
     try {
@@ -261,6 +279,7 @@ export default function App() {
       try {
         const result = await createBackupSnapshot({
           history: snapshot.history,
+          passengerDirectory: snapshot.passengers,
           driverProfile: snapshot.profile,
           paymentProfile: snapshot.paymentProfile,
           paperWidth: snapshot.paperWidth,
@@ -379,14 +398,158 @@ export default function App() {
     }, 4500);
 
     return () => window.clearTimeout(timer);
-  }, [history, profile, paymentProfile, paperWidth, runBackup]);
+  }, [history, passengers, profile, paymentProfile, paperWidth, runBackup]);
 
   const saveToHistory = (item: ReceiptData) => {
     setHistory((prev) => {
+      const existing = prev.find((x) => x.id === item.id);
+      const mergedItem =
+        existing && !item.passengerName && !item.passengerId
+          ? {
+              ...item,
+              passengerId: existing.passengerId,
+              passengerName: existing.passengerName,
+            }
+          : item;
       const deduped = prev.filter((x) => x.id !== item.id);
-      return [item, ...deduped].slice(0, 200);
+      return [mergedItem, ...deduped].slice(0, 200);
     });
   };
+
+  const handleAddPassenger = useCallback(
+    (name: string, note?: string): PassengerEntry => {
+      const cleaned = cleanPassengerName(name);
+      const key = normalizePassengerKey(cleaned);
+      const existing = latestStateRef.current.passengers.find(
+        (p) => normalizePassengerKey(p.name) === key
+      );
+      if (existing) return existing;
+
+      const created = createPassengerEntry(cleaned, note);
+      setPassengers((prev) => {
+        if (prev.some((p) => normalizePassengerKey(p.name) === key)) {
+          return prev;
+        }
+        return [created, ...prev];
+      });
+      appendActivityLog(
+        'passenger_updated',
+        `Thêm người đi mới vào danh bạ (${created.name})`
+      );
+      return created;
+    },
+    []
+  );
+
+  const handleUpdatePassenger = useCallback(
+    (id: string, name: string, note?: string) => {
+      const cleaned = cleanPassengerName(name);
+      const cleanedNote = note?.trim() ? note.trim().slice(0, 120) : undefined;
+      const prevEntry = latestStateRef.current.passengers.find((p) => p.id === id);
+      const prevKey = prevEntry ? normalizePassengerKey(prevEntry.name) : '';
+
+      setPassengers((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                name: cleaned,
+                note: cleanedNote,
+                updatedAt: new Date().toISOString(),
+              }
+            : p
+        )
+      );
+
+      setHistory((prev) =>
+        prev.map((item) => {
+          const matchedById = item.passengerId === id;
+          const matchedByLegacyName =
+            !item.passengerId &&
+            prevKey &&
+            item.passengerName &&
+            normalizePassengerKey(item.passengerName) === prevKey;
+          if (!matchedById && !matchedByLegacyName) return item;
+          return {
+            ...item,
+            passengerId: id,
+            passengerName: cleaned,
+          };
+        })
+      );
+
+      setReceipt((prev) => {
+        const matchedById = prev.passengerId === id;
+        const matchedByLegacyName =
+          !prev.passengerId &&
+          prevKey &&
+          prev.passengerName &&
+          normalizePassengerKey(prev.passengerName) === prevKey;
+        if (!matchedById && !matchedByLegacyName) return prev;
+        return {
+          ...prev,
+          passengerId: id,
+          passengerName: cleaned,
+        };
+      });
+
+      appendActivityLog(
+        'passenger_updated',
+        `Cập nhật người đi (${cleaned})`
+      );
+    },
+    []
+  );
+
+  const handleDeletePassenger = useCallback((id: string) => {
+    const target = latestStateRef.current.passengers.find((p) => p.id === id);
+    setPassengers((prev) => prev.filter((p) => p.id !== id));
+    setHistory((prev) =>
+      prev.map((item) =>
+        item.passengerId === id
+          ? {
+              ...item,
+              passengerId: undefined,
+            }
+          : item
+      )
+    );
+    if (target) {
+      appendActivityLog(
+        'passenger_updated',
+        `Xóa "${target.name}" khỏi danh bạ (giữ nguyên hóa đơn)`
+      );
+    }
+  }, []);
+
+  const handleAssignReceiptPassenger = useCallback(
+    (receiptId: string, passenger: { id?: string; name?: string } | null) => {
+      const cleanedName = passenger?.name
+        ? cleanPassengerName(passenger.name)
+        : undefined;
+      setHistory((prev) =>
+        prev.map((item) =>
+          item.id === receiptId
+            ? {
+                ...item,
+                passengerId: cleanedName ? passenger?.id : undefined,
+                passengerName: cleanedName,
+              }
+            : item
+        )
+      );
+      setReceipt((prev) =>
+        prev.id === receiptId
+          ? {
+              ...prev,
+              passengerId: cleanedName ? passenger?.id : undefined,
+              passengerName: cleanedName,
+            }
+          : prev
+      );
+    },
+    []
+  );
 
   const handleApplyReceipt = (next: ReceiptData, switchToPreview = false) => {
     setReceipt(next);
@@ -435,6 +598,7 @@ export default function App() {
 
   const handleRestoreBackup = (payload: {
     history: ReceiptData[];
+    passengerDirectory?: PassengerEntry[];
     profile?: DriverProfile;
     paymentProfile?: PaymentQrProfile;
     paperWidth?: PaperWidth;
@@ -465,6 +629,15 @@ export default function App() {
 
       return merged.slice(0, 200);
     });
+
+    if (
+      Array.isArray(payload.passengerDirectory) &&
+      payload.passengerDirectory.length > 0
+    ) {
+      setPassengers((prev) =>
+        mergePassengerDirectories(payload.passengerDirectory || [], prev)
+      );
+    }
 
     if (payload.profile) {
       const nextProfile = { ...DEFAULT_DRIVER_PROFILE, ...payload.profile };
@@ -979,6 +1152,7 @@ export default function App() {
             ) : activeTab === 'history' ? (
               <HistoryPanel
                 history={history}
+                passengers={passengers}
                 onSelectReceipt={(item) => {
                   setReceipt(item);
                   setActiveTab('create');
@@ -988,6 +1162,10 @@ export default function App() {
                 }
                 onClearHistory={() => setHistory([])}
                 onNavigateCreate={() => setActiveTab('create')}
+                onAddPassenger={handleAddPassenger}
+                onUpdatePassenger={handleUpdatePassenger}
+                onDeletePassenger={handleDeletePassenger}
+                onAssignReceiptPassenger={handleAssignReceiptPassenger}
               />
             ) : activeTab === 'about' ? (
               <DeveloperAboutPanel
@@ -1050,6 +1228,7 @@ export default function App() {
           {activeTab === 'history' && (
             <HistoryPanel
               history={history}
+              passengers={passengers}
               onSelectReceipt={(item) => {
                 setReceipt(item);
                 setActiveTab('preview');
@@ -1059,6 +1238,10 @@ export default function App() {
               }
               onClearHistory={() => setHistory([])}
               onNavigateCreate={() => setActiveTab('create')}
+              onAddPassenger={handleAddPassenger}
+              onUpdatePassenger={handleUpdatePassenger}
+              onDeletePassenger={handleDeletePassenger}
+              onAssignReceiptPassenger={handleAssignReceiptPassenger}
             />
           )}
 

@@ -11,8 +11,8 @@ FIXED_APP_ID="com.esmartpos.app"
 
 APP_NAME="${APP_NAME:-$FIXED_APP_NAME}"
 APP_ID="${APP_ID:-$FIXED_APP_ID}"
-VERSION_NAME="${VERSION_NAME:-2.5.0}"
-VERSION_CODE="${VERSION_CODE:-11}"
+VERSION_NAME="${VERSION_NAME:-2.5.1}"
+VERSION_CODE="${VERSION_CODE:-12}"
 SIGNING_MODE="${SIGNING_MODE:-temporary}"
 KEY_ALIAS="${KEY_ALIAS:-${ANDROID_KEY_ALIAS:-esmartpos-temp}}"
 ENABLE_V2="${ENABLE_V2:-true}"
@@ -220,7 +220,7 @@ fi
 echo "sdk.dir=$SDK_ROOT" > android/local.properties
 export ANDROID_HOME="$SDK_ROOT"
 export ANDROID_SDK_ROOT="$SDK_ROOT"
-(cd android && ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1536m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew --version && ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1536m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew assembleRelease --no-daemon -x lint -x lintVitalRelease)
+(cd android && ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1024m -XX:MaxMetaspaceSize=384m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew --version && ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1024m -XX:MaxMetaspaceSize=384m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew assembleRelease --no-daemon --max-workers=2 -x lint -x lintVitalRelease)
 
 UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)"
 if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then

@@ -1,0 +1,29 @@
+{
+  "appName": "E-SMART POS",
+  "applicationId": "com.esmartpos.app",
+  "packageName": "com.esmartpos.app",
+  "versionName": "2.5.0",
+  "versionCode": 11,
+  "previousVersionCode": 10,
+  "apkFile": "e-smart-pos-release.apk",
+  "apkSizeBytes": 4595730,
+  "apkSizeLabel": "4.38 MB",
+  "apkSha256": "684a4197ffad302c3d08d06a2c8233a248acca52c88d09ca03499d8b42ad42dd",
+  "apkBuildStatus": "signed_release_built",
+  "signingStatus": "signed_verified_v1_v2_v3",
+  "signingSchemes": [
+    "v1",
+    "v2",
+    "v3"
+  ],
+  "keystoreMode": "ephemeral_temporary_pkcs12",
+  "keystoreFormat": "PKCS12",
+  "keyAlgorithm": "RSA 2048-bit (SHA256withRSA)",
+  "keyAlias": "esmartpos-temp-20261222",
+  "certSha256": "8fb7e4dca87f4144391bc740308ec39207c0d6ccad1dbf064b5fcface671b4b2",
+  "signerDn": "CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
+  "allowBackup": true,
+  "minSdkVersion": 22,
+  "targetSdkVersion": 34,
+  "builtAtUtc": "2026-12-22T09:05:16.681664+00:00"
+}

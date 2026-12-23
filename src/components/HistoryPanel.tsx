@@ -6,22 +6,36 @@ import {
   IconPrinter,
   IconSearch,
   IconTrips,
+  IconUser,
+  IconUserCheck,
+  IconUserPlus,
 } from './AppIcons';
-import { ReceiptData } from '../types/receipt';
+import { PassengerEntry, ReceiptData } from '../types/receipt';
 import { parseVndAmount } from '../utils/vietqr';
 import {
   BarChartPeriod,
   filterByBarChartPeriod,
   parseDistanceKm,
 } from '../utils/analyticsEngine';
+import { receiptMatchesPassenger } from '../utils/passengerDirectory';
+import { AssignPassengerModal } from './AssignPassengerModal';
+import { PassengerDirectoryModal } from './PassengerDirectoryModal';
 import { DaySummary, RevenueChart } from './RevenueChart';
 
 interface HistoryPanelProps {
   history: ReceiptData[];
+  passengers: PassengerEntry[];
   onSelectReceipt: (item: ReceiptData) => void;
   onDeleteReceipt: (id: string) => void;
   onClearHistory: () => void;
   onNavigateCreate?: () => void;
+  onAddPassenger: (name: string, note?: string) => PassengerEntry;
+  onUpdatePassenger: (id: string, name: string, note?: string) => void;
+  onDeletePassenger: (id: string) => void;
+  onAssignReceiptPassenger: (
+    receiptId: string,
+    passenger: { id?: string; name?: string } | null
+  ) => void;
 }
 
 const WEEKDAYS_VI = [
@@ -113,27 +127,63 @@ function formatDayTitle(date: Date | null, dateDisplay: string): string {
 
 export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   history,
+  passengers,
   onSelectReceipt,
   onDeleteReceipt,
   onClearHistory,
+  onAddPassenger,
+  onUpdatePassenger,
+  onDeletePassenger,
+  onAssignReceiptPassenger,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [barPeriod, setBarPeriod] = useState<BarChartPeriod>('all');
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [assignReceiptId, setAssignReceiptId] = useState<string | null>(null);
+  const [activePassengerFilter, setActivePassengerFilter] = useState<{
+    id?: string;
+    name: string;
+  } | null>(null);
+
+  const syncedPassengerFilter = useMemo(() => {
+    if (!activePassengerFilter) return null;
+    if (activePassengerFilter.id) {
+      const latest = passengers.find((p) => p.id === activePassengerFilter.id);
+      if (latest) return { id: latest.id, name: latest.name };
+    }
+    return activePassengerFilter;
+  }, [activePassengerFilter, passengers]);
+
+  const assignTargetReceipt = useMemo(
+    () =>
+      assignReceiptId
+        ? history.find((item) => item.id === assignReceiptId) || null
+        : null,
+    [assignReceiptId, history]
+  );
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return history;
-    return history.filter(
-      (item) =>
+    return history.filter((item) => {
+      if (
+        syncedPassengerFilter &&
+        !receiptMatchesPassenger(item, syncedPassengerFilter)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         item.order_id.toLowerCase().includes(q) ||
         item.driver_name.toLowerCase().includes(q) ||
+        (item.passengerName || '').toLowerCase().includes(q) ||
         item.pickup.toLowerCase().includes(q) ||
         item.dropoff.toLowerCase().includes(q) ||
         item.total_pay_display.toLowerCase().includes(q) ||
         item.printed_at.toLowerCase().includes(q)
-    );
-  }, [history, query]);
+      );
+    });
+  }, [history, query, syncedPassengerFilter]);
 
   const periodScoped = useMemo(
     () => filterByBarChartPeriod(searched, barPeriod),
@@ -278,14 +328,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm mã, tài xế, địa chỉ..."
+            placeholder="Tìm mã, người đi, tài xế, địa chỉ..."
             aria-label="Tìm kiếm biên lai"
             className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
           />
         </div>
       )}
 
-      {history.length > 0 && searched.length > 0 && (
+      {history.length > 0 && (searched.length > 0 || syncedPassengerFilter !== null) && (
         <>
           <RevenueChart
             dailyGroups={dailyGroups}
@@ -300,6 +350,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             }}
             periodLabel={periodScoped.periodLabel}
             totalSummary={periodSummary}
+            passengerCount={passengers.length}
+            activePassengerFilter={syncedPassengerFilter}
+            onOpenPassengerDirectory={() => setDirectoryOpen(true)}
+            onClearPassengerFilter={() => setActivePassengerFilter(null)}
           />
 
           {/* Tổng quan theo phạm vi đang chọn */}
@@ -440,15 +494,28 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               ? 'Chưa có biên lai'
               : searched.length > 0
                 ? 'Không có biên lai trong khoảng thời gian này'
-                : 'Không tìm thấy'}
+                : syncedPassengerFilter
+                  ? `Chưa có biên lai gắn với "${syncedPassengerFilter.name}"`
+                  : 'Không tìm thấy'}
           </div>
           <p className="text-xs text-slate-500 mt-1">
             {history.length === 0
               ? 'Biên lai đã quét hoặc in sẽ tự lưu tại đây.'
               : searched.length > 0
                 ? 'Thử chọn Tuần, Tháng hoặc Tất cả trên biểu đồ cột.'
-                : 'Thử từ khóa khác để tìm kiếm biên lai.'}
+                : syncedPassengerFilter
+                  ? 'Chạm biểu tượng người đi ở từng hóa đơn để gán hoặc bỏ lọc.'
+                  : 'Thử từ khóa khác để tìm kiếm biên lai.'}
           </p>
+          {syncedPassengerFilter && searched.length === 0 && (
+            <button
+              type="button"
+              onClick={() => setActivePassengerFilter(null)}
+              className="mt-3 min-h-[38px] px-3.5 rounded-xl border border-teal-200 bg-teal-50 text-xs font-semibold text-[#007070] hover:bg-teal-100 transition-colors"
+            >
+              Bỏ lọc người đi
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
@@ -517,12 +584,43 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                         <div className="text-sm font-medium text-slate-900 truncate mt-1">
                           {item.order_id || 'Chưa có mã chuyến'}
                         </div>
+                        {item.passengerName && (
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-[#007070] truncate mt-0.5">
+                            <IconUser className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{item.passengerName}</span>
+                          </div>
+                        )}
                         <div className="text-xs text-slate-500 truncate mt-0.5">
                           {item.pickup} → {item.dropoff}
                         </div>
                       </button>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAssignReceiptId(item.id)}
+                          aria-label={
+                            item.passengerName
+                              ? `Đổi người đi (${item.passengerName})`
+                              : 'Gán người đi'
+                          }
+                          title={
+                            item.passengerName
+                              ? `Người đi: ${item.passengerName}`
+                              : 'Gán người đi'
+                          }
+                          className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors ${
+                            item.passengerName
+                              ? 'text-[#007070] bg-teal-50/70 hover:bg-teal-100/80'
+                              : 'text-slate-400 hover:text-[#008080] hover:bg-teal-50'
+                          }`}
+                        >
+                          {item.passengerName ? (
+                            <IconUserCheck className="w-4 h-4" />
+                          ) : (
+                            <IconUserPlus className="w-4 h-4" />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => onSelectReceipt(item)}
@@ -550,6 +648,32 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           ))}
         </div>
       )}
+
+      <PassengerDirectoryModal
+        isOpen={directoryOpen}
+        onClose={() => setDirectoryOpen(false)}
+        passengers={passengers}
+        history={history}
+        activePassengerFilterId={syncedPassengerFilter?.id}
+        activePassengerFilterName={syncedPassengerFilter?.name}
+        onAddPassenger={onAddPassenger}
+        onUpdatePassenger={onUpdatePassenger}
+        onDeletePassenger={onDeletePassenger}
+        onSelectFilterPassenger={(entry) =>
+          setActivePassengerFilter(
+            entry ? { id: entry.id, name: entry.name } : null
+          )
+        }
+      />
+
+      <AssignPassengerModal
+        receipt={assignTargetReceipt}
+        passengers={passengers}
+        onClose={() => setAssignReceiptId(null)}
+        onAddPassenger={onAddPassenger}
+        onAssign={onAssignReceiptPassenger}
+        onOpenDirectory={() => setDirectoryOpen(true)}
+      />
     </div>
   );
 };

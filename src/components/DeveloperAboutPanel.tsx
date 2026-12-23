@@ -39,7 +39,12 @@ import {
   getImmediateChangelogSnapshot,
   refreshChangelogHistory,
 } from '../utils/changelogManager';
-import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
+import {
+  DriverProfile,
+  PaperWidth,
+  PassengerEntry,
+  ReceiptData,
+} from '../types/receipt';
 import { BackupRecord, BackupSettings } from '../utils/backupManager';
 import { PaymentQrProfile } from '../utils/vietqr';
 import { APK_META, ApkSetupPanel } from './ApkSetupPanel';
@@ -82,6 +87,7 @@ interface DeveloperAboutPanelProps {
   onUpdateProfile: (next: DriverProfile) => void;
   onRestoreBackup: (payload: {
     history: ReceiptData[];
+    passengerDirectory?: PassengerEntry[];
     profile?: DriverProfile;
     paymentProfile?: PaymentQrProfile;
     paperWidth?: PaperWidth;

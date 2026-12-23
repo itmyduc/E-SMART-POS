@@ -1,4 +1,10 @@
-import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
+import {
+  DriverProfile,
+  PaperWidth,
+  PassengerEntry,
+  ReceiptData,
+} from '../types/receipt';
+import { sanitizePassengerDirectory } from './passengerDirectory';
 import {
   APP_STORAGE_FOLDER,
   BACKUP_DATABASE_SUBFOLDER,
@@ -29,6 +35,7 @@ export interface ActivityLogEntry {
     | 'receipt_printed'
     | 'profile_updated'
     | 'payment_updated'
+    | 'passenger_updated'
     | 'backup_manual'
     | 'backup_auto'
     | 'restore';
@@ -63,6 +70,7 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
 
 export interface BackupDataBody {
   history: ReceiptData[];
+  passengerDirectory?: PassengerEntry[];
   driverProfile: DriverProfile;
   paymentProfile: PaymentQrProfile;
   activityLog: ActivityLogEntry[];
@@ -829,6 +837,7 @@ async function writeBlobFileIfMissing(
 
 export async function createBackupSnapshot(params: {
   history: ReceiptData[];
+  passengerDirectory?: PassengerEntry[];
   driverProfile: DriverProfile;
   paymentProfile: PaymentQrProfile;
   paperWidth: PaperWidth;
@@ -842,6 +851,7 @@ export async function createBackupSnapshot(params: {
 }> {
   const {
     history,
+    passengerDirectory,
     driverProfile,
     paymentProfile,
     paperWidth,
@@ -904,6 +914,9 @@ export async function createBackupSnapshot(params: {
   // 3. Assemble JSON data body (NO base64 images inside JSON!)
   const dataBody: BackupDataBody = {
     history,
+    ...(Array.isArray(passengerDirectory) && passengerDirectory.length > 0
+      ? { passengerDirectory }
+      : {}),
     driverProfile,
     paymentProfile,
     activityLog,
@@ -1271,6 +1284,7 @@ export interface ValidatedRestoreResult {
   schemaVersion: number;
   createdAt?: string;
   history: ReceiptData[];
+  passengerDirectory?: PassengerEntry[];
   driverProfile?: DriverProfile;
   paymentProfile?: PaymentQrProfile;
   paperWidth?: PaperWidth;
@@ -1390,6 +1404,9 @@ function validateDataBody(
     schemaVersion,
     createdAt,
     history: sanitizeReceiptArray(body.history),
+    passengerDirectory: Array.isArray(body.passengerDirectory)
+      ? sanitizePassengerDirectory(body.passengerDirectory)
+      : undefined,
     driverProfile: body.driverProfile,
     paymentProfile: body.paymentProfile,
     paperWidth: body.extraSettings?.paperWidth,

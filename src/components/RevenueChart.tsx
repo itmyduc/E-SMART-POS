@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   IconBarChart,
   IconCalendar,
+  IconClose,
   IconDownload,
   IconFileImage,
   IconFileText,
@@ -10,6 +11,8 @@ import {
   IconTile,
   IconTrend,
   IconTrips,
+  IconUser,
+  IconUsers,
 } from './AppIcons';
 import {
   BarChartDayItem,
@@ -43,6 +46,10 @@ interface RevenueChartProps {
     tripCount: number;
     totalDistanceKm: number;
   };
+  passengerCount?: number;
+  activePassengerFilter?: { id?: string; name: string } | null;
+  onOpenPassengerDirectory?: () => void;
+  onClearPassengerFilter?: () => void;
 }
 
 const PERIOD_OPTIONS: { id: BarChartPeriod; label: string }[] = [
@@ -73,6 +80,10 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
   onChangePeriod,
   periodLabel,
   totalSummary,
+  passengerCount = 0,
+  activePassengerFilter = null,
+  onOpenPassengerDirectory,
+  onClearPassengerFilter,
 }) => {
   const [chartMode, setChartMode] = useState<BarChartMode>('revenue');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -215,24 +226,50 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
           </div>
         </div>
 
-        {/* Icon-Only Export Menu Trigger */}
-        <div className="relative shrink-0" ref={menuContainerRef}>
-          <button
-            type="button"
-            disabled={sortedData.length === 0 || exportingFormat !== null}
-            onClick={() => setExportMenuOpen((prev) => !prev)}
-            aria-label="Xuất báo cáo"
-            title="Xuất báo cáo PNG / PDF"
-            aria-expanded={exportMenuOpen}
-            aria-haspopup="menu"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#007070] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-all"
-          >
-            {exportingFormat ? (
-              <IconLoading className="w-4 h-4 animate-spin text-[#008080]" />
-            ) : (
-              <IconDownload className="w-4 h-4" />
-            )}
-          </button>
+        {/* Header Actions: Passenger Directory + Export Menu */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenPassengerDirectory && (
+            <button
+              type="button"
+              onClick={onOpenPassengerDirectory}
+              aria-label="Danh bạ người đi"
+              title={
+                passengerCount > 0
+                  ? `Danh bạ người đi (${passengerCount})`
+                  : 'Danh bạ người đi'
+              }
+              className={`relative min-h-[40px] min-w-[40px] px-2 flex items-center justify-center gap-1 rounded-xl border active:scale-[0.98] transition-all ${
+                activePassengerFilter
+                  ? 'border-[#008080]/40 bg-teal-50 text-[#007070]'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#007070]'
+              }`}
+            >
+              <IconUsers className="w-4 h-4" />
+              {passengerCount > 0 && (
+                <span className="text-[11px] font-semibold tabular-nums leading-none">
+                  {passengerCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          <div className="relative shrink-0" ref={menuContainerRef}>
+            <button
+              type="button"
+              disabled={sortedData.length === 0 || exportingFormat !== null}
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-label="Xuất báo cáo"
+              title="Xuất báo cáo PNG / PDF"
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="menu"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#007070] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-all"
+            >
+              {exportingFormat ? (
+                <IconLoading className="w-4 h-4 animate-spin text-[#008080]" />
+              ) : (
+                <IconDownload className="w-4 h-4" />
+              )}
+            </button>
 
           {exportMenuOpen && (
             <div
@@ -279,8 +316,32 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
               </button>
             </div>
           )}
+          </div>
         </div>
       </div>
+
+      {/* Active Passenger Filter Strip */}
+      {activePassengerFilter && (
+        <div className="rounded-xl bg-teal-50/80 border border-teal-200/80 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 min-w-0 text-[#007070]">
+            <IconUser className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate font-semibold">
+              Người đi: {activePassengerFilter.name}
+            </span>
+          </div>
+          {onClearPassengerFilter && (
+            <button
+              type="button"
+              onClick={onClearPassengerFilter}
+              aria-label="Bỏ lọc người đi"
+              title="Bỏ lọc người đi"
+              className="w-7 h-7 rounded-lg hover:bg-teal-100/80 text-[#007070] flex items-center justify-center shrink-0 transition-colors"
+            >
+              <IconClose className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Export Confirmation / Error Feedback */}
       {exportFeedback && (

@@ -25,6 +25,7 @@ import {
   FileImage,
   FileJson,
   FileText,
+  Filter,
   FolderOpen,
   Globe,
   HardDrive,
@@ -39,6 +40,7 @@ import {
   MessageCircle,
   Phone,
   PieChart,
+  Plus,
   Printer,
   QrCode,
   Receipt,
@@ -57,6 +59,10 @@ import {
   TrendingUp,
   Upload,
   User,
+  UserCheck,
+  UserPlus,
+  UserX,
+  Users,
   Wallet,
   Wifi,
   WifiOff,
@@ -207,6 +213,8 @@ export const IconRefresh = createAppIcon(RefreshCw, ICON_STROKE.default, 'IconRe
 export const IconRestore = createAppIcon(RotateCcw, ICON_STROKE.default, 'IconRestore');
 export const IconEdit = createAppIcon(SquarePen, ICON_STROKE.default, 'IconEdit');
 export const IconDelete = createAppIcon(Trash2, ICON_STROKE.default, 'IconDelete');
+export const IconPlus = createAppIcon(Plus, ICON_STROKE.emphasis, 'IconPlus');
+export const IconFilter = createAppIcon(Filter, ICON_STROKE.default, 'IconFilter');
 export const IconCopy = createAppIcon(Copy, ICON_STROKE.default, 'IconCopy');
 export const IconCheck = createAppIcon(Check, ICON_STROKE.emphasis, 'IconCheck');
 export const IconCheckSquare = createAppIcon(
@@ -276,6 +284,22 @@ export const IconError = createAppIcon(AlertCircle, ICON_STROKE.default, 'IconEr
 // Developer Info, Support & Feedback
 // ---------------------------------------------------------------------------
 export const IconUser = createAppIcon(User, ICON_STROKE.default, 'IconUser');
+export const IconUsers = createAppIcon(Users, ICON_STROKE.default, 'IconUsers');
+export const IconUserPlus = createAppIcon(
+  UserPlus,
+  ICON_STROKE.default,
+  'IconUserPlus'
+);
+export const IconUserCheck = createAppIcon(
+  UserCheck,
+  ICON_STROKE.default,
+  'IconUserCheck'
+);
+export const IconUserRemove = createAppIcon(
+  UserX,
+  ICON_STROKE.default,
+  'IconUserRemove'
+);
 export const IconBrand = createAppIcon(Building2, ICON_STROKE.default, 'IconBrand');
 export const IconLocation = createAppIcon(MapPin, ICON_STROKE.default, 'IconLocation');
 export const IconMail = createAppIcon(Mail, ICON_STROKE.default, 'IconMail');

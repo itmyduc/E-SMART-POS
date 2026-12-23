@@ -30,7 +30,12 @@ import {
   IconWarning,
   StatusDot,
 } from './AppIcons';
-import { DriverProfile, PaperWidth, ReceiptData } from '../types/receipt';
+import {
+  DriverProfile,
+  PaperWidth,
+  PassengerEntry,
+  ReceiptData,
+} from '../types/receipt';
 import {
   BackupInfoJson,
   BackupIntervalDays,
@@ -79,6 +84,7 @@ interface BackupRestorePanelProps {
   onRunManualBackup: () => Promise<BackupRecord | null>;
   onRestoreBackup: (payload: {
     history: ReceiptData[];
+    passengerDirectory?: PassengerEntry[];
     profile?: DriverProfile;
     paymentProfile?: PaymentQrProfile;
     paperWidth?: PaperWidth;
@@ -686,6 +692,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
 
     onRestoreBackup({
       history: result.history,
+      passengerDirectory: result.passengerDirectory,
       profile: result.driverProfile,
       paymentProfile: result.paymentProfile,
       paperWidth: result.paperWidth,

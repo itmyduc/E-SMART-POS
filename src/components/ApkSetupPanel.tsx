@@ -28,7 +28,7 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.5.0 (build 11)',
+  version: '2.5.1 (build 12)',
   sizeLabel: '4.4 MB',
   signerDn:
     'CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
@@ -55,8 +55,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.5.0');
-  const [pkgVersionCode, setPkgVersionCode] = useState('11');
+  const [pkgVersionName, setPkgVersionName] = useState('2.5.1');
+  const [pkgVersionCode, setPkgVersionCode] = useState('12');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
@@ -125,10 +125,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.5.0';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.5.1';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '11';
+    : '12';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
 
@@ -166,11 +166,11 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return false;
     }
     if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.0).');
+      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.1).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 10) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 10).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 11) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 11).');
       return false;
     }
     setPkgError(null);
@@ -589,14 +589,14 @@ keytool -genkeypair -v \\
                         type="text"
                         value={pkgVersionName}
                         onChange={(e) => setPkgVersionName(e.target.value)}
-                        placeholder="2.5.0"
+                        placeholder="2.5.1"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                       <input
                         type="text"
                         value={pkgVersionCode}
                         onChange={(e) => setPkgVersionCode(e.target.value)}
-                        placeholder="11"
+                        placeholder="12"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                     </div>
