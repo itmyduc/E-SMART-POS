@@ -54,12 +54,22 @@ fi
 BUILD_TOOLS="$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)"
 
 PREV_VERSION_CODE=0
+PREV_KS_MODE=""
+if [ -f "$PREV_INFO_PATH" ]; then
+  PREV_KS_MODE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('keystoreMode',''))" "$PREV_INFO_PATH" 2>/dev/null || true)"
+fi
 if [ -f "$PREV_APK_PATH" ]; then
-  PREV_BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$PREV_APK_PATH" 2>/dev/null || true)"
-  PREV_VC="$(echo "$PREV_BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
-  if [ -n "$PREV_VC" ]; then
-    PREV_VERSION_CODE="$PREV_VC"
-  fi
+  PREV_BADGING_FILE="$(mktemp)"
+  "$BUILD_TOOLS/aapt2" dump badging "$PREV_APK_PATH" >"$PREV_BADGING_FILE" 2>/dev/null || true
+  PREV_VC="$(python3 - "$PREV_BADGING_FILE" <<'PYEOF'
+import re, sys
+txt = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+m = re.search(r"versionCode='([0-9]+)'", txt)
+print(m.group(1) if m else '0')
+PYEOF
+)"
+  rm -f "$PREV_BADGING_FILE"
+  PREV_VERSION_CODE="${PREV_VC:-0}"
 fi
 
 if [ "$VERSION_CODE" -le "$PREV_VERSION_CODE" ]; then
@@ -86,12 +96,11 @@ fi
 
 KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
 KEY_PASS="${ANDROID_KEY_PASSWORD:-${KEY_PASSWORD:-$KS_PASS}}"
+DECODED_MAGIC_FORMAT=""
 if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
   KEYSTORE_FILE="$TMP_DIR/release-from-secret.keystore"
-  if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE" 2>/dev/null; then
-    echo "LOI: Giai ma ANDROID_KEYSTORE_BASE64 that bai."
-    exit 1
-  fi
+  DECODE_OUT="$(python3 scripts/decode-keystore.py "$KEYSTORE_FILE" ANDROID_KEYSTORE_BASE64)"
+  DECODED_MAGIC_FORMAT="$(printf '%s\n' "$DECODE_OUT" | sed -n 's/^FORMAT=//p' | head -n 1)"
   chmod 600 "$KEYSTORE_FILE"
 elif [ -n "${KEYSTORE_PATH:-}" ] && [ -f "$KEYSTORE_PATH" ]; then
   KEYSTORE_FILE="$KEYSTORE_PATH"
@@ -107,8 +116,34 @@ fi
 
 export KS_PASS KEY_PASS
 
-KS_LIST_OUT="$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS 2>&1 || true)"
-KS_CERT_SHA256="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)"
+KS_LIST_FILE="$TMP_DIR/keytool-list.txt"
+KT_RC=0
+keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS >"$KS_LIST_FILE" 2>&1 || KT_RC=$?
+if [ "$KT_RC" -ne 0 ]; then
+  echo "LOI: keytool khong mo duoc Keystore/alias '$KEY_ALIAS' (exit code: $KT_RC). Kiem tra ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS va dinh dang Keystore." >&2
+  exit 1
+fi
+
+KS_META_OUT="$(python3 - "$KS_LIST_FILE" "$DECODED_MAGIC_FORMAT" <<'PYEOF'
+import re, shlex, sys
+txt = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+magic_fmt = (sys.argv[2] or '').upper()
+cert_m = re.search(r'SHA256:\s*([0-9A-Fa-f:]+)', txt)
+cert = re.sub(r'[:\s]+', '', cert_m.group(1)).lower() if cert_m else ''
+fmt_m = re.search(r'Keystore type:\s*(\S+)', txt)
+fmt = (fmt_m.group(1) if fmt_m else magic_fmt or 'JKS').upper()
+key_m = re.search(r'Subject Public Key Algorithm:\s*(.+)', txt)
+sig_m = re.search(r'Signature algorithm name:\s*(.+)', txt)
+key_info = key_m.group(1).strip() if key_m else 'RSA 4096-bit'
+sig_alg = sig_m.group(1).strip() if sig_m else 'SHA256withRSA'
+print(f"KS_CERT_SHA256={shlex.quote(cert)}")
+print(f"KS_FORMAT_UPPER={shlex.quote(fmt)}")
+print(f"KEY_ALG_LABEL={shlex.quote(f'{key_info} ({sig_alg})')}")
+PYEOF
+)"
+# shellcheck disable=SC1090
+eval "$KS_META_OUT"
+
 if [ -z "$KS_CERT_SHA256" ]; then
   keytool -exportcert -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS -file "$TMP_DIR/ks-cert.der" 2>/dev/null || true
   if [ -s "$TMP_DIR/ks-cert.der" ]; then
@@ -120,8 +155,6 @@ if [ -z "$KS_CERT_SHA256" ]; then
   exit 1
 fi
 
-KS_FORMAT_RAW="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Keystore type:' | sed 's/.*Keystore type: //' | tr -d '[:space:]' || true)"
-KS_FORMAT_UPPER="$(printf '%s' "${KS_FORMAT_RAW:-JKS}" | tr '[:lower:]' '[:upper:]')"
 if [ "$KS_FORMAT_UPPER" = "PKCS12" ]; then
   KEYSTORE_FORMAT_LABEL="PKCS12"
   KEYSTORE_MODE_LABEL="secrets_pkcs12"
@@ -129,10 +162,6 @@ else
   KEYSTORE_FORMAT_LABEL="JKS"
   KEYSTORE_MODE_LABEL="secrets_jks"
 fi
-
-KS_KEY_INFO="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Subject Public Key Algorithm:' | sed 's/.*Subject Public Key Algorithm: //' || true)"
-KS_SIG_ALG="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Signature algorithm name:' | sed 's/.*Signature algorithm name: //' || true)"
-KEY_ALG_LABEL="${KS_KEY_INFO:-RSA 4096-bit} (${KS_SIG_ALG:-SHA256withRSA})"
 
 if [ -n "$EXPECTED_CERT_SHA256" ]; then
   NORM_EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
@@ -142,11 +171,16 @@ if [ -n "$EXPECTED_CERT_SHA256" ]; then
   fi
 fi
 
-if [ -f "$PREV_APK_PATH" ] && [ -f "$PREV_INFO_PATH" ]; then
-  PREV_KS_MODE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('keystoreMode',''))" "$PREV_INFO_PATH" 2>/dev/null || true)"
-  if [[ "$PREV_KS_MODE" == secrets_* ]]; then
-    PREV_CERT_SHA256="$("$BUILD_TOOLS/apksigner" verify --print-certs "$PREV_APK_PATH" 2>/dev/null \
-      | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}' || true)"
+if [ -f "$PREV_APK_PATH" ] && [[ "$PREV_KS_MODE" == secrets_* ]]; then
+  PREV_CERT_FILE="$TMP_DIR/prev-cert.txt"
+  if "$BUILD_TOOLS/apksigner" verify --print-certs "$PREV_APK_PATH" >"$PREV_CERT_FILE" 2>/dev/null; then
+    PREV_CERT_SHA256="$(python3 - "$PREV_CERT_FILE" <<'PYEOF'
+import re, sys
+txt = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+m = re.search(r'Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)', txt)
+print(m.group(1).replace(':', '').lower() if m else '')
+PYEOF
+)"
     if [ -n "$PREV_CERT_SHA256" ] && [ "$KS_CERT_SHA256" != "$PREV_CERT_SHA256" ]; then
       echo "LOI: Chung chi SHA-256 moi ($KS_CERT_SHA256) KHONG KHOP voi APK phien ban truoc ($PREV_CERT_SHA256). Dung phat hanh!"
       exit 1
@@ -249,19 +283,24 @@ fi
 echo "sdk.dir=$SDK_ROOT" > android/local.properties
 export ANDROID_HOME="$SDK_ROOT"
 export ANDROID_SDK_ROOT="$SDK_ROOT"
-(cd android && ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1024m -XX:MaxMetaspaceSize=384m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew --version && ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1024m -XX:MaxMetaspaceSize=384m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew assembleRelease --no-daemon --max-workers=2 -x lint -x lintVitalRelease)
+(cd android && env -u ANDROID_KEYSTORE_PATH -u RELEASE_KEYSTORE_PATH ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1024m -XX:MaxMetaspaceSize=384m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew --version && env -u ANDROID_KEYSTORE_PATH -u RELEASE_KEYSTORE_PATH ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT" GRADLE_OPTS="-Xmx1024m -XX:MaxMetaspaceSize=384m -Dorg.gradle.daemon=false $PROXY_PROPS" ./gradlew assembleRelease --no-daemon --max-workers=2 -x lint -x lintVitalRelease)
 
-UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)"
+UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*unsigned*.apk" | sort | head -n 1)"
+if [ -z "$UNSIGNED_APK" ]; then
+  UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)"
+fi
 if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
   echo "LOI: Khong tim thay file APK Release chua ky sau khi chay Gradle."
   exit 1
 fi
 
 mkdir -p release-output
-echo "4/4 Zipalign & Sign APK (v1 + v2=$ENABLE_V2 + v3=$ENABLE_V3)..."
+echo "4/4 Zipalign & Sign APK (type=$KEYSTORE_FORMAT_LABEL, v1 + v2=$ENABLE_V2 + v3=$ENABLE_V3)..."
 "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+SIGN_RC=0
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE_FILE" \
+  --ks-type "$KEYSTORE_FORMAT_LABEL" \
   --ks-pass env:KS_PASS \
   --key-pass env:KEY_PASS \
   --ks-key-alias "$KEY_ALIAS" \
@@ -269,52 +308,36 @@ echo "4/4 Zipalign & Sign APK (v1 + v2=$ENABLE_V2 + v3=$ENABLE_V3)..."
   --v2-signing-enabled "$ENABLE_V2" \
   --v3-signing-enabled "$ENABLE_V3" \
   --out "$OUT_APK" \
-  "$ALIGNED_APK"
-
-VERIFY_OUTPUT="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK")"
-echo "$VERIFY_OUTPUT"
-ACTUAL_CERT="$(echo "$VERIFY_OUTPUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}')"
-ACTUAL_DN="$(echo "$VERIFY_OUTPUT" | grep -m1 'Signer #1 certificate DN:' | sed 's/.*Signer #1 certificate DN: //')"
-
-BADGING_OUT="$("$BUILD_TOOLS/aapt2" dump badging "$OUT_APK")"
-echo "$BADGING_OUT" | head -n 10
-ACTUAL_PKG="$(echo "$BADGING_OUT" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p" | head -n 1)"
-ACTUAL_VC="$(echo "$BADGING_OUT" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
-ACTUAL_VN="$(echo "$BADGING_OUT" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
-
-if [ "$ACTUAL_PKG" != "$FIXED_APP_ID" ] || [ "$ACTUAL_VC" != "$VERSION_CODE" ] || [ "$ACTUAL_VN" != "$VERSION_NAME" ]; then
+  "$ALIGNED_APK" 2>"$TMP_DIR/apksigner-sign.err" || SIGN_RC=$?
+if [ "$SIGN_RC" -ne 0 ]; then
+  cat "$TMP_DIR/apksigner-sign.err" >&2 || true
   rm -f "$OUT_APK"
-  echo "LOI: Thong tin APK ($ACTUAL_PKG / $ACTUAL_VN / $ACTUAL_VC) khong khop yeu cau ($FIXED_APP_ID / $VERSION_NAME / $VERSION_CODE)."
+  echo "LOI: apksigner sign that bai (exit code: $SIGN_RC)." >&2
   exit 1
 fi
 
-if echo "$BADGING_OUT" | grep -q 'android.permission.READ_CONTACTS'; then
+echo "=== Muc 7.8: Xac minh chu ky & cau truc APK ==="
+VERIFY_ENV="$TMP_DIR/verified.env"
+if ! BUILD_TOOLS="$BUILD_TOOLS" \
+  EXPECTED_APP_ID="$FIXED_APP_ID" \
+  EXPECTED_VN="$VERSION_NAME" \
+  EXPECTED_VC="$VERSION_CODE" \
+  PREV_VC="$PREV_VERSION_CODE" \
+  ENABLE_V2="$ENABLE_V2" \
+  ENABLE_V3="$ENABLE_V3" \
+  EXPECTED_KEYSTORE_CERT_SHA256="$KS_CERT_SHA256" \
+  EXPECTED_CERT_SHA256="$EXPECTED_CERT_SHA256" \
+  PREV_APK_PATH="$PREV_APK_PATH" \
+  PREV_KS_MODE="$PREV_KS_MODE" \
+  WRITE_ENV_FILE="$VERIFY_ENV" \
+  bash scripts/verify-apk-signature.sh "$OUT_APK"; then
   rm -f "$OUT_APK"
-  echo "LOI: Phat hien quyen READ_CONTACTS khong con duoc phep trong APK!"
+  echo "LOI: Muc 7.8 kiem tra chu ky APK that bai! Da huy file APK chua dat chuan." >&2
   exit 1
 fi
-echo "Xac nhan APK khong chua quyen READ_CONTACTS."
+# shellcheck disable=SC1090
+source "$VERIFY_ENV"
 
-python3 - "$OUT_APK" "$BUILD_TOOLS/aapt2" <<'PYEOF'
-import subprocess, sys, zipfile
-apk_path, aapt2 = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(apk_path, 'r') as zf:
-    names = set(zf.namelist())
-    dex_blob = b''.join(zf.read(n) for n in names if n.endswith('.dex'))
-    for sym in (b'AndroidPosBridge', b'saveFileToDevice', b'shareFileWithStatus', b'FileProvider'):
-        if sym not in dex_blob:
-            raise SystemExit(f'LOI: APK thieu native symbol {sym.decode()} trong DEX.')
-res_out = subprocess.check_output([aapt2, 'dump', 'resources', apk_path], text=True, errors='ignore')
-if 'xml/file_paths' not in res_out and 'res/xml/file_paths.xml' not in names:
-    raise SystemExit('LOI: APK thieu resource xml/file_paths cho FileProvider.')
-manifest_out = subprocess.check_output([aapt2, 'dump', 'xmltree', apk_path, '--file', 'AndroidManifest.xml'], text=True, errors='ignore')
-if 'com.esmartpos.app.fileprovider' not in manifest_out or 'androidx.core.content.FileProvider' not in manifest_out:
-    raise SystemExit('LOI: AndroidManifest.xml thieu cau hinh FileProvider com.esmartpos.app.fileprovider.')
-print('Xac nhan AndroidPosBridge, saveFileToDevice, shareFileWithStatus, FileProvider va xml/file_paths co mat trong APK.')
-PYEOF
-
-APK_SHA256="$(sha256sum "$OUT_APK" | awk '{print $1}')"
-APK_SIZE_BYTES="$(wc -c < "$OUT_APK" | tr -d '[:space:]')"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "${OUT_APK}.sha256"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "release-output/SHA256SUMS.txt"
 
@@ -355,5 +378,6 @@ mkdir -p public/downloads
 cp -f "$OUT_APK" public/downloads/e-smart-pos-release.apk
 cp -f "${OUT_APK}.sha256" public/downloads/e-smart-pos-release.apk.sha256
 cp -f release-output/release-info.json public/release-info.json
+(cd public/downloads && sha256sum -c e-smart-pos-release.apk.sha256)
 
 echo "Hoan tat! APK ($ACTUAL_PKG v$ACTUAL_VN Build $ACTUAL_VC, Cert SHA-256: $ACTUAL_CERT) nam tai: $OUT_APK, public/downloads/e-smart-pos-release.apk va public/release-info.json"

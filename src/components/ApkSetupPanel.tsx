@@ -31,7 +31,7 @@ export const APK_META = {
   version: '2.5.4 (build 15)',
   sizeLabel: '4.4 MB',
   signerDn:
-    'CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
+    'CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
   sha256: '',
   fileSha256: '',
 };
@@ -43,7 +43,9 @@ interface ReleaseInfoPayload {
   certSha256?: string;
   apkSizeBytes?: number;
   keystoreMode?: string;
+  keyAlgorithm?: string;
   keyAlias?: string;
+  signerDn?: string;
 }
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
@@ -57,7 +59,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
   const [pkgVersionName, setPkgVersionName] = useState('2.5.4');
   const [pkgVersionCode, setPkgVersionCode] = useState('15');
-  const [pkgAlias, setPkgAlias] = useState('esmartpos');
+  const [pkgAlias, setPkgAlias] = useState('E-SMART-POS');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
   const bridge = getAndroidBridge();
@@ -130,7 +132,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     ? pkgVersionCode.trim()
     : '15';
   const sanitizedAlias =
-    pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
+    pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'E-SMART-POS';
 
   const displayVersionLabel =
     liveMeta?.versionName && liveMeta?.versionCode
@@ -169,8 +171,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.3).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 13) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 13).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 14) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 14).');
       return false;
     }
     setPkgError(null);
@@ -277,7 +279,7 @@ keytool -genkeypair -v \\
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 shrink-0">Chuẩn chữ ký</span>
               <span className="font-medium text-[#007070] text-right">
-                Đã ký V1/V2/V3 (RSA 2048-bit)
+                Đã ký V1/V2/V3 ({liveMeta?.keyAlgorithm || 'RSA 4096-bit'})
               </span>
             </div>
             <div className="pt-1.5 border-t border-slate-200/70 space-y-0.5">
@@ -285,7 +287,7 @@ keytool -genkeypair -v \\
                 Chứng thư số &amp; SHA-256
               </div>
               <div className="text-[11px] text-slate-700 break-all">
-                {APK_META.signerDn}
+                {liveMeta?.signerDn || APK_META.signerDn}
               </div>
               <div className="font-mono text-[10px] text-slate-500 break-all tabular-nums">
                 Cert SHA-256: {displayCertSha256}
@@ -605,13 +607,13 @@ keytool -genkeypair -v \\
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Keystore Alias (RSA 2048-bit)
+                      Keystore Alias (RSA 4096-bit)
                     </label>
                     <input
                       type="text"
                       value={pkgAlias}
                       onChange={(e) => setPkgAlias(e.target.value)}
-                      placeholder="esmartpos"
+                      placeholder="E-SMART-POS"
                       className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
                     />
                   </div>
