@@ -462,6 +462,7 @@ keytool -genkeypair -v \\
         return 'Máy chủ chưa được cấu hình';
       case 'REPO_NOT_FOUND':
       case 'REPO_NOT_FOUND_OR_PRIVATE':
+      case 'REPO_OR_RELEASE_NOT_FOUND':
       case 'INVALID_REPO_FORMAT':
       case 'REPO_NOT_CONFIGURED':
         return 'Repository không tồn tại';

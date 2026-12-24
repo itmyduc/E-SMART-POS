@@ -1,10 +1,22 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "latestVersion": "2.5.6",
-  "latestBuildNumber": 17,
-  "updatedAt": "2026-12-24T17:40:00.000Z",
+  "latestVersion": "2.5.13",
+  "latestBuildNumber": 24,
+  "updatedAt": "2026-12-24T19:12:00.000Z",
   "entries": [
+    {
+      "versionName": "2.5.13",
+      "buildNumber": 24,
+      "releaseDate": "2026-12-24",
+      "title": "Fix toàn diện GitHub Private API trung gian cho Web & APK (v2.5.13)",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Chuẩn hóa kiến trúc API trung gian phía máy chủ (/api/github/*) dùng chung cho cả Web và Android APK, xác thực Private Repository itmyduc/E-SMART-POS hoàn toàn qua GITHUB_TOKEN phía server (tối đa 5.000 lượt/giờ) và không đóng gói token vào APK.",
+        "Hiển thị rõ 8 trạng thái đồng bộ GitHub Releases (Đang kết nối, Xác thực thành công, Repository không tồn tại, Không có quyền truy cập, Chưa có Release/Draft, Không tìm thấy APK, Hết hạn mức API, Máy chủ chưa được cấu hình) kèm cấu hình URL máy chủ HTTPS cho APK.",
+        "Khắc phục mã trả về quyền cài đặt APK Android (INSTALL_PERMISSION_REQUIRED), cập nhật pipeline truyền VITE_API_BASE_URL và đồng bộ WebAPK cùng Android APK lên v2.5.13 (Build 24), giữ nguyên 100% dữ liệu người dùng."
+      ]
+    },
     {
       "versionName": "2.5.6",
       "buildNumber": 17,
