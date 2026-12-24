@@ -2,39 +2,120 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+function readBuildVersionMetadata() {
+  let versionName = '2.5.5';
+  let buildNumber = 16;
+  let githubRepo: string | null =
+    (process.env.VITE_GITHUB_REPOSITORY || process.env.GITHUB_REPOSITORY || '').trim() ||
+    null;
+
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
+    ) as { version?: string };
+    if (typeof pkg.version === 'string' && pkg.version.trim()) {
+      versionName = pkg.version.trim();
+    }
+  } catch {
+    // Keep default versionName
+  }
+
+  try {
+    const changelogTs = fs.readFileSync(
+      path.resolve(__dirname, 'src/data/changelog.ts'),
+      'utf-8'
+    );
+    const vnMatch = changelogTs.match(
+      /CURRENT_APP_VERSION_NAME\s*=\s*['"]([^'"]+)['"]/
+    );
+    const vcMatch = changelogTs.match(/CURRENT_APP_BUILD_NUMBER\s*=\s*(\d+)/);
+    if (vnMatch?.[1]) versionName = vnMatch[1].trim();
+    if (vcMatch?.[1]) buildNumber = Number.parseInt(vcMatch[1], 10) || buildNumber;
+  } catch {
+    // Keep fallback metadata
+  }
+
+  if (!githubRepo) {
+    try {
+      const relInfo = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, 'public/release-info.json'), 'utf-8')
+      ) as { githubRepo?: unknown };
+      if (typeof relInfo.githubRepo === 'string' && relInfo.githubRepo.trim()) {
+        githubRepo = relInfo.githubRepo.trim();
+      }
+    } catch {
+      // Ignore missing githubRepo
+    }
+  }
+
+  const builtAt = new Date().toISOString();
+  const buildId = `v${versionName}-b${buildNumber}-${builtAt.replace(/[-:.TZ]/g, '').slice(0, 14)}`;
+
   return {
+    appName: 'E-SMART POS',
+    versionName,
+    buildNumber,
+    buildId,
+    builtAt,
+    githubRepo,
+  };
+}
+
+function esmartVersionManifestPlugin(
+  buildInfo: ReturnType<typeof readBuildVersionMetadata>
+): Plugin {
+  const payload = JSON.stringify(buildInfo, null, 2) + '\n';
+  return {
+    name: 'esmart-version-manifest',
+    configureServer(server) {
+      server.middlewares.use('/version.json', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.end(payload);
+      });
+    },
+    closeBundle(error?: Error) {
+      if (error) return;
+      const distDir = path.resolve(__dirname, 'dist');
+      if (fs.existsSync(distDir)) {
+        fs.writeFileSync(path.join(distDir, 'version.json'), payload, 'utf-8');
+      }
+    },
+  };
+}
+
+export default defineConfig(() => {
+  const buildInfo = readBuildVersionMetadata();
+
+  return {
+    define: {
+      __ESMART_BUILD_INFO__: JSON.stringify(buildInfo),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      esmartVersionManifestPlugin(buildInfo),
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: [
-          'icon.svg',
-          'icon-monochrome.svg',
-          'favicon-32x32.png',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'xanhsm-receipt-logo-mono.png',
-          'assets/aistudio/Xanh_SM_logo.svg_93f10231.webp',
-        ],
+        registerType: 'prompt',
+        includeAssets: [],
+        includeManifestIcons: false,
         manifest: {
           id: '/',
           name: 'E-SMART POS',
           short_name: 'E-SMART POS',
           description:
             'E-SMART POS — Ứng dụng tạo và in biên lai nhiệt khổ K57/K80 từ mã QR, ảnh chụp chuyến đi và JSON, hỗ trợ RawBT và Bluetooth trên Android.',
+          lang: 'vi',
           theme_color: '#0A4D9E',
           background_color: '#0A4D9E',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
           scope: '/',
+          categories: ['business', 'finance', 'productivity'],
           icons: [
             {
               src: '/icon.svg',
@@ -63,20 +144,40 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
-          globIgnores: ['**/downloads/**', '**/changelog.json', '**/release-info.json'],
-          navigateFallbackDenylist: [/^\/downloads\//, /^\/api\//],
+          globIgnores: [
+            '**/downloads/**',
+            '**/changelog.json',
+            '**/release-info.json',
+            '**/version.json',
+          ],
+          navigateFallback: 'index.html',
+          navigateFallbackDenylist: [
+            /^\/downloads\//,
+            /^\/api\//,
+            /\/(?:version|changelog|release-info)\.json$/,
+          ],
           runtimeCaching: [
+            {
+              urlPattern: /^\/api\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/version\.json(?:\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /\/(changelog|release-info)\.json(?:\?.*)?$/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'esmartpos-release-meta-cache',
-                networkTimeoutSeconds: 4,
+                networkTimeoutSeconds: 3,
                 expiration: {
                   maxEntries: 6,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
                   statuses: [200],
@@ -114,8 +215,8 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
-          type: 'classic',
+          enabled: true,
+          type: 'module',
         },
       }),
       {

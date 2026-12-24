@@ -749,6 +749,53 @@ app.get('/release-info.json', (_req, res, next) => {
   return res.sendFile(filePath);
 });
 
+app.get('/version.json', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  const distVersionFile = path.resolve(__dirname, 'dist/version.json');
+  if (fs.existsSync(distVersionFile)) {
+    return res.sendFile(distVersionFile);
+  }
+
+  let versionName = '2.5.5';
+  let buildNumber = 16;
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
+    ) as { version?: string };
+    if (typeof pkg.version === 'string' && pkg.version.trim()) {
+      versionName = pkg.version.trim();
+    }
+  } catch {
+    // Ignore package.json read failure
+  }
+  try {
+    const changelogTs = fs.readFileSync(
+      path.resolve(__dirname, 'src/data/changelog.ts'),
+      'utf-8'
+    );
+    const vnMatch = changelogTs.match(/CURRENT_APP_VERSION_NAME\s*=\s*['"]([^'"]+)['"]/);
+    const vcMatch = changelogTs.match(/CURRENT_APP_BUILD_NUMBER\s*=\s*(\d+)/);
+    if (vnMatch?.[1]) versionName = vnMatch[1].trim();
+    if (vcMatch?.[1]) buildNumber = Number.parseInt(vcMatch[1], 10) || buildNumber;
+  } catch {
+    // Ignore changelog read failure
+  }
+
+  const { repo } = resolveConfiguredGithubRepo();
+  return res.json({
+    appName: 'E-SMART POS',
+    versionName,
+    buildNumber,
+    buildId: `v${versionName}-b${buildNumber}-dev`,
+    builtAt: new Date().toISOString(),
+    githubRepo: repo,
+  });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
@@ -860,8 +907,38 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
+      app.use(
+        express.static(distPath, {
+          setHeaders(res, filePath) {
+            const rel = path.relative(distPath, filePath).replace(/\\/g, '/');
+            if (
+              rel === 'index.html' ||
+              rel === 'sw.js' ||
+              rel === 'registerSW.js' ||
+              rel === 'manifest.webmanifest' ||
+              rel === 'version.json' ||
+              rel === 'changelog.json' ||
+              rel === 'release-info.json'
+            ) {
+              res.setHeader(
+                'Cache-Control',
+                'no-store, no-cache, must-revalidate, proxy-revalidate'
+              );
+              res.setHeader('Pragma', 'no-cache');
+              res.setHeader('Expires', '0');
+            } else if (rel.startsWith('assets/')) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            }
+          },
+        })
+      );
       app.get('*', (_req, res) => {
+        res.setHeader(
+          'Cache-Control',
+          'no-store, no-cache, must-revalidate, proxy-revalidate'
+        );
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
         res.sendFile(path.join(distPath, 'index.html'));
       });
     }

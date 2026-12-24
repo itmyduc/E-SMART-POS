@@ -38,6 +38,7 @@ import {
 } from '../utils/githubReleases';
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { DEFAULT_IMAGES_FOLDER_LABEL } from '../utils/storagePaths';
+import { useWebApkUpdater } from '../utils/webApkUpdater';
 import { BrandMark } from './BrandLogo';
 
 interface ApkSetupPanelProps {
@@ -59,6 +60,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   onUpdateProfile,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const webApk = useWebApkUpdater();
   const [copiedLink, setCopiedLink] = useState(false);
   const [showBuildScript, setShowBuildScript] = useState(false);
   const [showReleaseNotes, setShowReleaseNotes] = useState(false);
@@ -747,26 +749,143 @@ keytool -genkeypair -v \\
         </div>
       </div>
 
-      {/* Section 2: Instant WebAPK Install */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
-        <div className="flex items-start gap-3">
-          <IconTile tone="neutral" size="xl">
-            <IconDevice className="w-5 h-5" />
-          </IconTile>
-          <div className="flex-1">
-            <h2 className="text-base font-semibold text-slate-900">
-              Hoặc cài nhanh qua trình duyệt (WebAPK / iOS)
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-              Không cần cấp quyền cài file ngoài: mở bằng Chrome Android hoặc Safari iPhone để ghim thành app chạy ngoại tuyến.
-            </p>
+      {/* Section 2: WebAPK Install, Version Sync & Safe Cache Refresh */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <IconTile tone="neutral" size="xl">
+              <IconDevice className="w-5 h-5" />
+            </IconTile>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-base font-semibold text-slate-900">
+                WebAPK (Chrome Android / iOS Safari)
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
+                Ghim màn hình chính chạy toàn màn hình, hoạt động ngoại tuyến và tự động kiểm tra bản mới.
+              </p>
+            </div>
           </div>
+
+          {!webApk.isNativeApk && (
+            <button
+              type="button"
+              onClick={() =>
+                void webApk.checkForUpdate({
+                  includeGithub: true,
+                  userInitiated: true,
+                })
+              }
+              disabled={webApk.isChecking || webApk.isUpdating}
+              title="Kiểm tra phiên bản WebAPK"
+              aria-label="Kiểm tra phiên bản WebAPK"
+              className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all"
+            >
+              <IconRefresh
+                className={`w-3.5 h-3.5 ${webApk.isChecking ? 'animate-spin' : ''}`}
+              />
+              <span className="hidden sm:inline">Kiểm tra</span>
+            </button>
+          )}
         </div>
 
+        {/* WebAPK Version & Cache Sync Summary */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-500 shrink-0">Chế độ chạy</span>
+            <span className="font-semibold text-slate-900 text-right">
+              {webApk.isNativeApk
+                ? 'Ứng dụng Android APK gốc'
+                : webApk.isStandaloneWebApk || isInstalled
+                  ? 'WebAPK độc lập (Toàn màn hình)'
+                  : 'Trình duyệt Web'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-500 shrink-0">Phiên bản WebAPK</span>
+            <span className="font-semibold text-[#007070] tabular-nums text-right">
+              v{webApk.currentVersion.versionName} · Build {webApk.currentVersion.buildNumber}
+            </span>
+          </div>
+          {!webApk.isNativeApk && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">Service Worker</span>
+                <span className="font-medium text-slate-800 text-right">
+                  {webApk.isOffline
+                    ? 'Ngoại tuyến (Cache sẵn sàng)'
+                    : webApk.swRegistered
+                      ? 'Đã kích hoạt ngoại tuyến'
+                      : 'Đang đồng bộ trình duyệt'}
+                </span>
+              </div>
+              {webApk.serverVersion && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">Bản mới trên máy chủ</span>
+                  <span className="font-medium text-slate-900 tabular-nums text-right">
+                    v{webApk.serverVersion.versionName} · Build{' '}
+                    {webApk.serverVersion.buildNumber}
+                  </span>
+                </div>
+              )}
+              {(webApk.githubRelease || releaseInfo) && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">GitHub Releases</span>
+                  <span className="font-medium text-slate-800 tabular-nums text-right">
+                    {(webApk.githubRelease || releaseInfo)?.tagName} (v
+                    {(webApk.githubRelease || releaseInfo)?.versionName})
+                  </span>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Update Status Notice */}
+        {!webApk.isNativeApk && webApk.updateAvailable ? (
+          <div className="rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-2.5 text-xs text-teal-950 space-y-2">
+            <div className="flex items-start gap-2">
+              <IconSuccess className="w-4 h-4 text-[#008080] mt-0.5 shrink-0" />
+              <div className="min-w-0 leading-relaxed">
+                <div className="font-semibold">
+                  Đã có phiên bản WebAPK mới (v
+                  {webApk.serverVersion?.versionName ||
+                    webApk.currentVersion.versionName}{' '}
+                  · Build{' '}
+                  {webApk.serverVersion?.buildNumber ||
+                    webApk.currentVersion.buildNumber}
+                  )
+                </div>
+                <p>
+                  Nhấn cập nhật để làm mới giao diện &amp; mã nguồn. Toàn bộ hóa đơn, danh bạ và cấu hình của bạn vẫn được giữ nguyên.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={webApk.isUpdating}
+              onClick={() => void webApk.applyUpdate()}
+              className="w-full min-h-[42px] rounded-xl bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white font-semibold flex items-center justify-center gap-2 px-4 transition-colors"
+            >
+              <IconRefresh
+                className={`w-4 h-4 ${webApk.isUpdating ? 'animate-spin' : ''}`}
+              />
+              <span>
+                {webApk.isUpdating
+                  ? 'Đang cập nhật WebAPK...'
+                  : 'Cập nhật WebAPK & tải lại ngay'}
+              </span>
+            </button>
+          </div>
+        ) : !webApk.isNativeApk && webApk.statusMessage ? (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
+            {webApk.statusMessage}
+          </div>
+        ) : null}
+
         {isInstalled ? (
-          <div className="flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-sm font-medium text-teal-900">
-            <IconSuccess className="w-4 h-4 text-[#008080]" />
-            <span>Ứng dụng đã được cài đặt trên thiết bị này.</span>
+          <div className="flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900">
+            <IconSuccess className="w-4 h-4 text-[#008080] shrink-0" />
+            <span>WebAPK đã được cài đặt trên thiết bị này.</span>
           </div>
         ) : isInstallable ? (
           <button
@@ -775,7 +894,7 @@ keytool -genkeypair -v \\
             className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#008080] text-[#007070] hover:bg-teal-50 text-sm font-semibold transition-colors px-4"
           >
             <IconDownload className="w-4 h-4" />
-            <span>Ghim ứng dụng vào màn hình chính</span>
+            <span>Ghim WebAPK vào màn hình chính</span>
           </button>
         ) : isIOS ? (
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
@@ -790,8 +909,24 @@ keytool -genkeypair -v \\
         ) : (
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
             Mở bằng Chrome trên Android → menu <strong>⋮</strong> →{' '}
-            <strong>Cài đặt ứng dụng</strong>.
+            <strong>Cài đặt ứng dụng</strong> (hoặc <strong>Thêm vào màn hình chính</strong>).
           </div>
+        )}
+
+        {!webApk.isNativeApk && (
+          <button
+            type="button"
+            disabled={webApk.isUpdating}
+            onClick={() => void webApk.applyUpdate({ forceClearCache: true })}
+            className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-xs font-medium transition-colors px-3"
+          >
+            <IconRefresh
+              className={`w-3.5 h-3.5 text-[#008080] ${
+                webApk.isUpdating ? 'animate-spin' : ''
+              }`}
+            />
+            <span>Làm mới bộ nhớ đệm &amp; tải lại (giữ nguyên dữ liệu)</span>
+          </button>
         )}
       </div>
 

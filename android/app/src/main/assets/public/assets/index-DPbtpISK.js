@@ -11431,8 +11431,8 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		return new ReactDOMRoot(options);
 	};
 }));
-// \0vite/preload-helper.js
-var import_client = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
+// node_modules/react-dom/client.js
+var require_client = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	function checkDCE() {
 		if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ === "undefined" || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE !== "function") return;
 		try {
@@ -11443,189 +11443,7 @@ var import_client = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	}
 	checkDCE();
 	module.exports = require_react_dom_client_production();
-})))();
-var scriptRel = "modulepreload";
-var assetsURL = function(dep) {
-	return "/" + dep;
-};
-var seen = {};
-var failedCssLinks = {};
-var isCssPreloadUrl = function isCssPreloadUrl(url) {
-	return url.pathname.endsWith(".css");
-};
-var preloadOnce = function preloadOnce(seen, href, preload) {
-	if (href in seen) return seen[href];
-	const promise = preload();
-	if (!promise) {
-		seen[href] = void 0;
-		return;
-	}
-	const preloadPromise = promise.then(() => {
-		seen[href] = void 0;
-	}, (err) => {
-		delete seen[href];
-		throw err;
-	});
-	seen[href] = preloadPromise;
-	return preloadPromise;
-};
-var __vitePreload = function preload(baseModule, deps, importerUrl) {
-	let promise = Promise.resolve();
-	if (deps && deps.length > 0) {
-		let preloadedHrefs;
-		const cspNonceMeta = document.querySelector("meta[property=csp-nonce]");
-		const cspNonce = cspNonceMeta?.nonce || cspNonceMeta?.getAttribute("nonce");
-		function allSettled(promises) {
-			return Promise.all(promises.map((p) => Promise.resolve(p).then((value) => ({
-				status: "fulfilled",
-				value
-			}), (reason) => ({
-				status: "rejected",
-				reason
-			}))));
-		}
-		function importMetaResolve(specifier) {
-			if (import.meta.resolve) return new URL(import.meta.resolve(specifier));
-			return new URL(
-				specifier,
-				/** #__KEEP__ */
-				import.meta.url
-			);
-		}
-		promise = allSettled(deps.map((depString) => {
-			depString = assetsURL(depString, importerUrl);
-			const dep = importMetaResolve(depString);
-			const isCss = isCssPreloadUrl(dep);
-			return preloadOnce(seen, dep.href, () => {
-				if (preloadedHrefs === void 0) {
-					preloadedHrefs = {
-						all: /* @__PURE__ */ new Set(),
-						styles: /* @__PURE__ */ new Set()
-					};
-					const links = document.getElementsByTagName("link");
-					for (let i = links.length - 1; i >= 0; i--) {
-						const link = links[i];
-						preloadedHrefs.all.add(link.href);
-						if (link.rel === "stylesheet") preloadedHrefs.styles.add(link.href);
-					}
-				}
-				const preloadedHrefSet = isCss ? preloadedHrefs.styles : preloadedHrefs.all;
-				const failedCssLink = isCss ? failedCssLinks[dep.href] : void 0;
-				if (!failedCssLink && preloadedHrefSet.has(dep.href)) return;
-				const link = document.createElement("link");
-				link.rel = isCss ? "stylesheet" : scriptRel;
-				if (!isCss) link.as = "script";
-				link.crossOrigin = "";
-				link.href = dep.href;
-				if (cspNonce) link.setAttribute("nonce", cspNonce);
-				if (failedCssLink) delete failedCssLinks[dep.href];
-				if (failedCssLink?.isConnected) failedCssLink.replaceWith(link);
-				else document.head.appendChild(link);
-				if (isCss) return new Promise((res, rej) => {
-					const handleSettle = (e) => {
-						link.removeEventListener("load", handleSettle);
-						link.removeEventListener("error", handleSettle);
-						if (e.type === "error") {
-							failedCssLinks[dep.href] = link;
-							rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`));
-						} else res(e);
-					};
-					link.addEventListener("load", handleSettle);
-					link.addEventListener("error", handleSettle);
-				});
-			});
-		}).filter((p) => p !== void 0));
-	}
-	function handlePreloadError(err) {
-		const e = new Event("vite:preloadError", { cancelable: true });
-		e.payload = err;
-		window.dispatchEvent(e);
-		if (!e.defaultPrevented) throw err;
-	}
-	return promise.then((res) => {
-		for (const item of res || []) {
-			if (item.status !== "rejected") continue;
-			handlePreloadError(item.reason);
-		}
-		return baseModule().catch(handlePreloadError);
-	});
-};
-// ../../@vite-plugin-pwa/virtual:pwa-register
-var autoUpdateMode = "true";
-var selfDestroying = "false";
-var auto = autoUpdateMode === "true";
-var autoDestroy = selfDestroying === "true";
-function registerSW(options = {}) {
-	const { immediate = false, onNeedReload, onNeedRefresh, onOfflineReady, onRegistered, onRegisteredSW, onRegisterError } = options;
-	let wb;
-	let registerPromise;
-	let sendSkipWaitingMessage;
-	const updateServiceWorker = async (_reloadPage = true) => {
-		await registerPromise;
-		if (!auto) sendSkipWaitingMessage?.();
-	};
-	async function register() {
-		if ("serviceWorker" in navigator) {
-			wb = await __vitePreload(async () => {
-				const { Workbox } = await import("./workbox-window.prod.es5-CzJxx9q2.js");
-				return { Workbox };
-			}, []).then(({ Workbox }) => {
-				return new Workbox("/sw.js", {
-					scope: "/",
-					type: "classic"
-				});
-			}).catch((e) => {
-				onRegisterError?.(e);
-			});
-			if (!wb) return;
-			sendSkipWaitingMessage = () => {
-				wb?.messageSkipWaiting();
-			};
-			if (!autoDestroy) {
-				if (auto) {
-					wb.addEventListener("activated", (event) => {
-						if (event.isUpdate || event.isExternal) {
-							if (onNeedReload) onNeedReload();
-							else window.location.reload();
-						}
-					});
-					wb.addEventListener("installed", (event) => {
-						if (!event.isUpdate) onOfflineReady?.();
-					});
-				} else {
-					let onNeedRefreshCalled = false;
-					const showSkipWaitingPrompt = () => {
-						onNeedRefreshCalled = true;
-						wb?.addEventListener("controlling", (event) => {
-							if (event.isUpdate) {
-								if (onNeedReload) onNeedReload();
-								else window.location.reload();
-							}
-						});
-						onNeedRefresh?.();
-					};
-					wb.addEventListener("installed", (event) => {
-						if (typeof event.isUpdate === "undefined") {
-							if (typeof event.isExternal !== "undefined") {
-								if (event.isExternal) showSkipWaitingPrompt();
-								else !onNeedRefreshCalled && onOfflineReady?.();
-							} else !onNeedRefreshCalled && onOfflineReady?.();
-						} else if (!event.isUpdate) onOfflineReady?.();
-					});
-					wb.addEventListener("waiting", showSkipWaitingPrompt);
-				}
-			}
-			wb.register({ immediate }).then((r) => {
-				if (onRegisteredSW) onRegisteredSW("/sw.js", r);
-				else onRegistered?.(r);
-			}).catch((e) => {
-				onRegisterError?.(e);
-			});
-		}
-	}
-	registerPromise = register();
-	return updateServiceWorker;
-}
+}));
 // node_modules/lucide-react/dist/esm/shared/src/utils.js
 /**
 * @license lucide-react v0.546.0 - ISC
@@ -13190,10 +13008,13 @@ var require_react_jsx_runtime_production = /* @__PURE__ */ __commonJSMin(((expor
 	exports.jsx = jsxProd;
 	exports.jsxs = jsxProd;
 }));
-// src/components/AppIcons.tsx
-var import_jsx_runtime = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
+// node_modules/react/jsx-runtime.js
+var require_jsx_runtime = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_jsx_runtime_production();
-})))();
+}));
+// src/components/AppIcons.tsx
+var import_client = require_client();
+var import_jsx_runtime = require_jsx_runtime();
 /**
 * Centralized Apple iOS 28 / Liquid Glass Icon System for E-SMART POS.
 *
@@ -18228,6 +18049,458 @@ function normalizeLegacyBackupFolderLabel(label) {
 	if (isLegacyStorageLabel(trimmed)) return trimmed.replaceAll(LEGACY_STORAGE_FOLDER, APP_STORAGE_FOLDER);
 	return trimmed;
 }
+// \0vite/preload-helper.js
+var scriptRel = "modulepreload";
+var assetsURL = function(dep) {
+	return "/" + dep;
+};
+var seen = {};
+var failedCssLinks = {};
+var isCssPreloadUrl = function isCssPreloadUrl(url) {
+	return url.pathname.endsWith(".css");
+};
+var preloadOnce = function preloadOnce(seen, href, preload) {
+	if (href in seen) return seen[href];
+	const promise = preload();
+	if (!promise) {
+		seen[href] = void 0;
+		return;
+	}
+	const preloadPromise = promise.then(() => {
+		seen[href] = void 0;
+	}, (err) => {
+		delete seen[href];
+		throw err;
+	});
+	seen[href] = preloadPromise;
+	return preloadPromise;
+};
+var __vitePreload = function preload(baseModule, deps, importerUrl) {
+	let promise = Promise.resolve();
+	if (deps && deps.length > 0) {
+		let preloadedHrefs;
+		const cspNonceMeta = document.querySelector("meta[property=csp-nonce]");
+		const cspNonce = cspNonceMeta?.nonce || cspNonceMeta?.getAttribute("nonce");
+		function allSettled(promises) {
+			return Promise.all(promises.map((p) => Promise.resolve(p).then((value) => ({
+				status: "fulfilled",
+				value
+			}), (reason) => ({
+				status: "rejected",
+				reason
+			}))));
+		}
+		function importMetaResolve(specifier) {
+			if (import.meta.resolve) return new URL(import.meta.resolve(specifier));
+			return new URL(
+				specifier,
+				/** #__KEEP__ */
+				import.meta.url
+			);
+		}
+		promise = allSettled(deps.map((depString) => {
+			depString = assetsURL(depString, importerUrl);
+			const dep = importMetaResolve(depString);
+			const isCss = isCssPreloadUrl(dep);
+			return preloadOnce(seen, dep.href, () => {
+				if (preloadedHrefs === void 0) {
+					preloadedHrefs = {
+						all: /* @__PURE__ */ new Set(),
+						styles: /* @__PURE__ */ new Set()
+					};
+					const links = document.getElementsByTagName("link");
+					for (let i = links.length - 1; i >= 0; i--) {
+						const link = links[i];
+						preloadedHrefs.all.add(link.href);
+						if (link.rel === "stylesheet") preloadedHrefs.styles.add(link.href);
+					}
+				}
+				const preloadedHrefSet = isCss ? preloadedHrefs.styles : preloadedHrefs.all;
+				const failedCssLink = isCss ? failedCssLinks[dep.href] : void 0;
+				if (!failedCssLink && preloadedHrefSet.has(dep.href)) return;
+				const link = document.createElement("link");
+				link.rel = isCss ? "stylesheet" : scriptRel;
+				if (!isCss) link.as = "script";
+				link.crossOrigin = "";
+				link.href = dep.href;
+				if (cspNonce) link.setAttribute("nonce", cspNonce);
+				if (failedCssLink) delete failedCssLinks[dep.href];
+				if (failedCssLink?.isConnected) failedCssLink.replaceWith(link);
+				else document.head.appendChild(link);
+				if (isCss) return new Promise((res, rej) => {
+					const handleSettle = (e) => {
+						link.removeEventListener("load", handleSettle);
+						link.removeEventListener("error", handleSettle);
+						if (e.type === "error") {
+							failedCssLinks[dep.href] = link;
+							rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`));
+						} else res(e);
+					};
+					link.addEventListener("load", handleSettle);
+					link.addEventListener("error", handleSettle);
+				});
+			});
+		}).filter((p) => p !== void 0));
+	}
+	function handlePreloadError(err) {
+		const e = new Event("vite:preloadError", { cancelable: true });
+		e.payload = err;
+		window.dispatchEvent(e);
+		if (!e.defaultPrevented) throw err;
+	}
+	return promise.then((res) => {
+		for (const item of res || []) {
+			if (item.status !== "rejected") continue;
+			handlePreloadError(item.reason);
+		}
+		return baseModule().catch(handlePreloadError);
+	});
+};
+// ../../@vite-plugin-pwa/virtual:pwa-register
+var autoUpdateMode = "false";
+var selfDestroying = "false";
+var auto = autoUpdateMode === "true";
+var autoDestroy = selfDestroying === "true";
+function registerSW(options = {}) {
+	const { immediate = false, onNeedReload, onNeedRefresh, onOfflineReady, onRegistered, onRegisteredSW, onRegisterError } = options;
+	let wb;
+	let registerPromise;
+	let sendSkipWaitingMessage;
+	const updateServiceWorker = async (_reloadPage = true) => {
+		await registerPromise;
+		if (!auto) sendSkipWaitingMessage?.();
+	};
+	async function register() {
+		if ("serviceWorker" in navigator) {
+			wb = await __vitePreload(async () => {
+				const { Workbox } = await import("./workbox-window.prod.es5-CzJxx9q2.js");
+				return { Workbox };
+			}, []).then(({ Workbox }) => {
+				return new Workbox("/sw.js", {
+					scope: "/",
+					type: "classic"
+				});
+			}).catch((e) => {
+				onRegisterError?.(e);
+			});
+			if (!wb) return;
+			sendSkipWaitingMessage = () => {
+				wb?.messageSkipWaiting();
+			};
+			if (!autoDestroy) {
+				if (auto) {
+					wb.addEventListener("activated", (event) => {
+						if (event.isUpdate || event.isExternal) {
+							if (onNeedReload) onNeedReload();
+							else window.location.reload();
+						}
+					});
+					wb.addEventListener("installed", (event) => {
+						if (!event.isUpdate) onOfflineReady?.();
+					});
+				} else {
+					let onNeedRefreshCalled = false;
+					const showSkipWaitingPrompt = () => {
+						onNeedRefreshCalled = true;
+						wb?.addEventListener("controlling", (event) => {
+							if (event.isUpdate) {
+								if (onNeedReload) onNeedReload();
+								else window.location.reload();
+							}
+						});
+						onNeedRefresh?.();
+					};
+					wb.addEventListener("installed", (event) => {
+						if (typeof event.isUpdate === "undefined") {
+							if (typeof event.isExternal !== "undefined") {
+								if (event.isExternal) showSkipWaitingPrompt();
+								else !onNeedRefreshCalled && onOfflineReady?.();
+							} else !onNeedRefreshCalled && onOfflineReady?.();
+						} else if (!event.isUpdate) onOfflineReady?.();
+					});
+					wb.addEventListener("waiting", showSkipWaitingPrompt);
+				}
+			}
+			wb.register({ immediate }).then((r) => {
+				if (onRegisteredSW) onRegisteredSW("/sw.js", r);
+				else onRegistered?.(r);
+			}).catch((e) => {
+				onRegisterError?.(e);
+			});
+		}
+	}
+	registerPromise = register();
+	return updateServiceWorker;
+}
+// src/utils/webApkUpdater.ts
+function getLocalBuildVersion() {
+	try {
+		return {
+			"appName": "E-SMART POS",
+			"versionName": "2.5.5",
+			"buildNumber": 16,
+			"buildId": "v2.5.5-b16-20261224171124",
+			"builtAt": "2026-12-24T17:11:24.114Z",
+			"githubRepo": "itmyduc/E-SMART-POS"
+		};
+	} catch {}
+	return {
+		appName: "E-SMART POS",
+		versionName: CURRENT_APP_VERSION_NAME,
+		buildNumber: 16,
+		buildId: `v${CURRENT_APP_VERSION_NAME}-b16`,
+		builtAt: "",
+		githubRepo: null
+	};
+}
+function detectStandaloneWebApk(isNativeApk) {
+	if (typeof window === "undefined" || isNativeApk) return false;
+	return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+var initialLocalVersion = getLocalBuildVersion();
+var initialNativeApk = typeof window !== "undefined" && Boolean(getAndroidBridge());
+var state = {
+	initialized: false,
+	isNativeApk: initialNativeApk,
+	isStandaloneWebApk: detectStandaloneWebApk(initialNativeApk),
+	isOffline: typeof navigator !== "undefined" ? !navigator.onLine : false,
+	swRegistered: false,
+	needRefresh: false,
+	serverHasNewerVersion: false,
+	updateAvailable: false,
+	dismissedBanner: false,
+	isChecking: false,
+	isUpdating: false,
+	currentVersion: initialLocalVersion,
+	serverVersion: null,
+	githubRelease: null,
+	githubAheadOfWeb: false,
+	lastCheckedAt: null,
+	statusMessage: null,
+	errorMessage: null
+};
+var listeners = /* @__PURE__ */ new Set();
+function setState(patch) {
+	state = {
+		...state,
+		...patch
+	};
+	state.updateAvailable = state.needRefresh || state.serverHasNewerVersion;
+	for (const listener of listeners) listener(state);
+}
+var swRegistrationRef = null;
+var updateSWFn = null;
+var initStarted = false;
+var isReloadingForUpdate = false;
+var lastGithubCheckMs = 0;
+function isServerBuildNewer(remote, local) {
+	if (Number.isFinite(remote.buildNumber) && Number.isFinite(local.buildNumber) && remote.buildNumber > 0 && local.buildNumber > 0 && remote.buildNumber !== local.buildNumber) return remote.buildNumber > local.buildNumber;
+	const semverCmp = compareSemver(remote.versionName, local.versionName);
+	if (semverCmp !== 0) return semverCmp > 0;
+	if (remote.buildId && local.buildId && !remote.buildId.endsWith("-dev") && !local.buildId.endsWith("-dev") && remote.buildId !== local.buildId) return true;
+	return false;
+}
+function isGithubReleaseAheadOfLocal(release, local) {
+	if (!release) return false;
+	if (typeof release.versionCode === "number" && Number.isFinite(release.versionCode) && release.versionCode > 0 && local.buildNumber > 0) {
+		if (release.versionCode > local.buildNumber) return true;
+		if (release.versionCode < local.buildNumber) return false;
+	}
+	return compareSemver(release.versionName, local.versionName) > 0;
+}
+async function clearStaticAssetCachesPreservingData() {
+	if (typeof window === "undefined" || !("caches" in window)) return 0;
+	const keys = await window.caches.keys();
+	await Promise.all(keys.map((key) => window.caches.delete(key)));
+	return keys.length;
+}
+async function checkForWebApkUpdate(options) {
+	const { includeGithub = false, userInitiated = false } = options || {};
+	if (typeof navigator !== "undefined" && navigator.onLine === false) {
+		setState({
+			isOffline: true,
+			isChecking: false,
+			statusMessage: userInitiated ? "Đang ngoại tuyến — ứng dụng đang dùng bản lưu cục bộ ổn định." : state.statusMessage
+		});
+		return state;
+	}
+	setState({
+		isOffline: false,
+		isChecking: true,
+		errorMessage: null,
+		...userInitiated ? { dismissedBanner: false } : {}
+	});
+	try {
+		if (!state.isNativeApk && swRegistrationRef) await swRegistrationRef.update().catch(() => void 0);
+		let serverVersion = state.serverVersion;
+		let serverHasNewerVersion = state.serverHasNewerVersion;
+		if (!state.isNativeApk) {
+			const controller = new AbortController();
+			const timer = window.setTimeout(() => controller.abort(), 7e3);
+			try {
+				const resp = await fetch(`/version.json?t=${Date.now()}`, {
+					cache: "no-store",
+					headers: { "Cache-Control": "no-cache" },
+					signal: controller.signal
+				});
+				if (resp.ok) {
+					const parsed = await resp.json();
+					if (parsed && typeof parsed.versionName === "string") {
+						serverVersion = {
+							appName: parsed.appName || "E-SMART POS",
+							versionName: parsed.versionName,
+							buildNumber: Number(parsed.buildNumber) || state.currentVersion.buildNumber,
+							buildId: parsed.buildId || "",
+							builtAt: parsed.builtAt || "",
+							githubRepo: typeof parsed.githubRepo === "string" ? parsed.githubRepo : null
+						};
+						serverHasNewerVersion = isServerBuildNewer(serverVersion, state.currentVersion);
+					}
+				}
+			} catch {} finally {
+				window.clearTimeout(timer);
+			}
+		}
+		let githubRelease = state.githubRelease;
+		const now = Date.now();
+		if (includeGithub || now - lastGithubCheckMs > 6e5) {
+			lastGithubCheckMs = now;
+			const fetchedRelease = await fetchLatestGithubRelease().catch(() => null);
+			if (fetchedRelease) githubRelease = fetchedRelease;
+		}
+		const githubAheadOfWeb = isGithubReleaseAheadOfLocal(githubRelease, state.currentVersion);
+		const hasUpdate = state.needRefresh || serverHasNewerVersion;
+		setState({
+			isChecking: false,
+			serverVersion,
+			serverHasNewerVersion,
+			githubRelease,
+			githubAheadOfWeb,
+			lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			statusMessage: hasUpdate ? `Đã phát hiện phiên bản WebAPK mới (${serverVersion?.versionName || state.currentVersion.versionName} · Build ${serverVersion?.buildNumber || state.currentVersion.buildNumber}).` : userInitiated ? `WebAPK đang ở phiên bản mới nhất (${state.currentVersion.versionName} · Build ${state.currentVersion.buildNumber}).` : null
+		});
+	} catch (err) {
+		setState({
+			isChecking: false,
+			errorMessage: err instanceof Error ? err.message : "Không thể kiểm tra phiên bản WebAPK mới."
+		});
+	}
+	return state;
+}
+async function applyWebApkUpdate(options) {
+	if (typeof window === "undefined" || state.isUpdating) return;
+	const forceClearCache = Boolean(options?.forceClearCache);
+	setState({
+		isUpdating: true,
+		errorMessage: null,
+		statusMessage: "Đang làm mới bộ nhớ đệm và tải phiên bản mới..."
+	});
+	try {
+		await clearStaticAssetCachesPreservingData();
+		if (forceClearCache && "serviceWorker" in navigator) {
+			const regs = await navigator.serviceWorker.getRegistrations();
+			await Promise.all(regs.map((reg) => reg.unregister()));
+		} else if (updateSWFn && state.needRefresh) {
+			isReloadingForUpdate = true;
+			await Promise.race([updateSWFn(true), new Promise((resolve) => window.setTimeout(resolve, 2e3))]);
+		} else if (swRegistrationRef?.waiting) {
+			isReloadingForUpdate = true;
+			swRegistrationRef.waiting.postMessage({ type: "SKIP_WAITING" });
+			await new Promise((resolve) => window.setTimeout(resolve, 1200));
+		}
+	} catch {}
+	isReloadingForUpdate = true;
+	const stableUrl = window.location.pathname === "/" ? window.location.origin + "/" : window.location.href;
+	window.location.replace(stableUrl);
+}
+function dismissWebApkUpdateBanner() {
+	setState({ dismissedBanner: true });
+}
+function initWebApkUpdater() {
+	if (typeof window === "undefined" || initStarted) return;
+	initStarted = true;
+	const isNativeApk = Boolean(getAndroidBridge());
+	setState({
+		initialized: true,
+		isNativeApk,
+		isStandaloneWebApk: detectStandaloneWebApk(isNativeApk)
+	});
+	if (isNativeApk) {
+		if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then((regs) => Promise.all(regs.map((r) => r.unregister()))).catch(() => void 0);
+		return;
+	}
+	if ("serviceWorker" in navigator) {
+		navigator.serviceWorker.addEventListener("controllerchange", () => {
+			if (isReloadingForUpdate) return;
+			if (state.needRefresh || state.serverHasNewerVersion) {
+				isReloadingForUpdate = true;
+				window.location.reload();
+			}
+		});
+		try {
+			updateSWFn = registerSW({
+				immediate: true,
+				onNeedRefresh() {
+					setState({
+						needRefresh: true,
+						dismissedBanner: false,
+						statusMessage: "Đã có phiên bản WebAPK mới sẵn sàng cài đặt."
+					});
+					checkForWebApkUpdate({ includeGithub: false });
+				},
+				onOfflineReady() {
+					setState({
+						swRegistered: true,
+						statusMessage: "WebAPK đã sẵn sàng hoạt động ngoại tuyến."
+					});
+				},
+				onRegisteredSW(_swUrl, registration) {
+					swRegistrationRef = registration || null;
+					setState({ swRegistered: Boolean(registration) });
+					if (registration) registration.update().catch(() => void 0);
+					checkForWebApkUpdate({ includeGithub: true });
+				},
+				onRegisterError(err) {
+					setState({
+						swRegistered: false,
+						errorMessage: err instanceof Error ? `Không thể khởi tạo Service Worker: ${err.message}` : null
+					});
+				}
+			});
+		} catch {
+			checkForWebApkUpdate({ includeGithub: true });
+		}
+	} else checkForWebApkUpdate({ includeGithub: true });
+	window.setInterval(() => {
+		if (document.visibilityState === "visible") checkForWebApkUpdate({ includeGithub: false });
+	}, 3e5);
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible") checkForWebApkUpdate({ includeGithub: false });
+	});
+	window.addEventListener("online", () => {
+		setState({ isOffline: false });
+		checkForWebApkUpdate({ includeGithub: true });
+	});
+	window.addEventListener("offline", () => {
+		setState({ isOffline: true });
+	});
+}
+function useWebApkUpdater() {
+	const [snapshot, setSnapshot] = (0, import_react.useState)(state);
+	(0, import_react.useEffect)(() => {
+		setSnapshot(state);
+		listeners.add(setSnapshot);
+		return () => {
+			listeners.delete(setSnapshot);
+		};
+	}, []);
+	return {
+		...snapshot,
+		checkForUpdate: checkForWebApkUpdate,
+		applyUpdate: applyWebApkUpdate,
+		dismissBanner: dismissWebApkUpdateBanner
+	};
+}
 // src/components/ApkSetupPanel.tsx
 var APK_META = {
 	fileName: "e-smart-pos-release.apk",
@@ -18238,6 +18511,7 @@ var APK_META = {
 };
 var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 	const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+	const webApk = useWebApkUpdater();
 	const [copiedLink, setCopiedLink] = (0, import_react.useState)(false);
 	const [showBuildScript, setShowBuildScript] = (0, import_react.useState)(false);
 	const [showReleaseNotes, setShowReleaseNotes] = (0, import_react.useState)(false);
@@ -18833,55 +19107,187 @@ keytool -genkeypair -v \\
 				})]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-start gap-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconTile, {
-						tone: "neutral",
-						size: "xl",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDevice, { className: "w-5 h-5" })
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex-1",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: "text-base font-semibold text-slate-900",
-							children: "Hoặc cài nhanh qua trình duyệt (WebAPK / iOS)"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed",
-							children: "Không cần cấp quyền cài file ngoài: mở bằng Chrome Android hoặc Safari iPhone để ghim thành app chạy ngoại tuyến."
+				className: "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-start justify-between gap-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start gap-3 min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconTile, {
+								tone: "neutral",
+								size: "xl",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDevice, { className: "w-5 h-5" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex-1 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+									className: "text-base font-semibold text-slate-900",
+									children: "WebAPK (Chrome Android / iOS Safari)"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed",
+									children: "Ghim màn hình chính chạy toàn màn hình, hoạt động ngoại tuyến và tự động kiểm tra bản mới."
+								})]
+							})]
+						}), !webApk.isNativeApk && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => void webApk.checkForUpdate({
+								includeGithub: true,
+								userInitiated: true
+							}),
+							disabled: webApk.isChecking || webApk.isUpdating,
+							title: "Kiểm tra phiên bản WebAPK",
+							"aria-label": "Kiểm tra phiên bản WebAPK",
+							className: "min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-3.5 h-3.5 ${webApk.isChecking ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "hidden sm:inline",
+								children: "Kiểm tra"
+							})]
 						})]
-					})]
-				}), isInstalled ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-sm font-medium text-teal-900",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ứng dụng đã được cài đặt trên thiết bị này." })]
-				}) : isInstallable ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					type: "button",
-					onClick: install,
-					className: "w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#008080] text-[#007070] hover:bg-teal-50 text-sm font-semibold transition-colors px-4",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDownload, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ghim ứng dụng vào màn hình chính" })]
-				}) : isIOS ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "font-semibold text-slate-900",
-						children: "Trên iPhone / iPad (Safari):"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-						"Nhấn nút ",
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Chia sẻ" }),
-						" ở thanh dưới Safari → chọn",
-						" ",
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Thêm vào Màn hình chính" }),
-						"."
-					] })]
-				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700",
-					children: [
-						"Mở bằng Chrome trên Android → menu ",
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "⋮" }),
-						" →",
-						" ",
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Cài đặt ứng dụng" }),
-						"."
-					]
-				})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-slate-500 shrink-0",
+									children: "Chế độ chạy"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "font-semibold text-slate-900 text-right",
+									children: webApk.isNativeApk ? "Ứng dụng Android APK gốc" : webApk.isStandaloneWebApk || isInstalled ? "WebAPK độc lập (Toàn màn hình)" : "Trình duyệt Web"
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-slate-500 shrink-0",
+									children: "Phiên bản WebAPK"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "font-semibold text-[#007070] tabular-nums text-right",
+									children: [
+										"v",
+										webApk.currentVersion.versionName,
+										" · Build ",
+										webApk.currentVersion.buildNumber
+									]
+								})]
+							}),
+							!webApk.isNativeApk && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-500 shrink-0",
+										children: "Service Worker"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-medium text-slate-800 text-right",
+										children: webApk.isOffline ? "Ngoại tuyến (Cache sẵn sàng)" : webApk.swRegistered ? "Đã kích hoạt ngoại tuyến" : "Đang đồng bộ trình duyệt"
+									})]
+								}),
+								webApk.serverVersion && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-500 shrink-0",
+										children: "Bản mới trên máy chủ"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-medium text-slate-900 tabular-nums text-right",
+										children: [
+											"v",
+											webApk.serverVersion.versionName,
+											" · Build",
+											" ",
+											webApk.serverVersion.buildNumber
+										]
+									})]
+								}),
+								(webApk.githubRelease || releaseInfo) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-500 shrink-0",
+										children: "GitHub Releases"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-medium text-slate-800 tabular-nums text-right",
+										children: [
+											(webApk.githubRelease || releaseInfo)?.tagName,
+											" (v",
+											(webApk.githubRelease || releaseInfo)?.versionName,
+											")"
+										]
+									})]
+								})
+							] })
+						]
+					}),
+					!webApk.isNativeApk && webApk.updateAvailable ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-2.5 text-xs text-teal-950 space-y-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080] mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 leading-relaxed",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "font-semibold",
+									children: [
+										"Đã có phiên bản WebAPK mới (v",
+										webApk.serverVersion?.versionName || webApk.currentVersion.versionName,
+										" ",
+										"· Build",
+										" ",
+										webApk.serverVersion?.buildNumber || webApk.currentVersion.buildNumber,
+										")"
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "Nhấn cập nhật để làm mới giao diện & mã nguồn. Toàn bộ hóa đơn, danh bạ và cấu hình của bạn vẫn được giữ nguyên." })]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							disabled: webApk.isUpdating,
+							onClick: () => void webApk.applyUpdate(),
+							className: "w-full min-h-[42px] rounded-xl bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white font-semibold flex items-center justify-center gap-2 px-4 transition-colors",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-4 h-4 ${webApk.isUpdating ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: webApk.isUpdating ? "Đang cập nhật WebAPK..." : "Cập nhật WebAPK & tải lại ngay" })]
+						})]
+					}) : !webApk.isNativeApk && webApk.statusMessage ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed",
+						children: webApk.statusMessage
+					}) : null,
+					isInstalled ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "WebAPK đã được cài đặt trên thiết bị này." })]
+					}) : isInstallable ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: install,
+						className: "w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#008080] text-[#007070] hover:bg-teal-50 text-sm font-semibold transition-colors px-4",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDownload, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ghim WebAPK vào màn hình chính" })]
+					}) : isIOS ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "font-semibold text-slate-900",
+							children: "Trên iPhone / iPad (Safari):"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+							"Nhấn nút ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Chia sẻ" }),
+							" ở thanh dưới Safari → chọn",
+							" ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Thêm vào Màn hình chính" }),
+							"."
+						] })]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700",
+						children: [
+							"Mở bằng Chrome trên Android → menu ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "⋮" }),
+							" →",
+							" ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Cài đặt ứng dụng" }),
+							" (hoặc ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Thêm vào màn hình chính" }),
+							")."
+						]
+					}),
+					!webApk.isNativeApk && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						disabled: webApk.isUpdating,
+						onClick: () => void webApk.applyUpdate({ forceClearCache: true }),
+						className: "w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-xs font-medium transition-colors px-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-3.5 h-3.5 text-[#008080] ${webApk.isUpdating ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Làm mới bộ nhớ đệm & tải lại (giữ nguyên dữ liệu)" })]
+					})
+				]
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3",
@@ -26505,12 +26911,12 @@ var PWAInstallButton = ({ onOpenInstallTab }) => {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 		type: "button",
 		onClick: handleClick,
-		title: "Cài ứng dụng / APK",
-		"aria-label": "Cài ứng dụng hoặc APK",
+		title: isInstallable ? "Cài đặt WebAPK E-SMART POS" : "Cài ứng dụng / APK",
+		"aria-label": isInstallable ? "Cài đặt WebAPK E-SMART POS" : "Cài ứng dụng hoặc APK",
 		className: "min-h-[36px] sm:min-h-[40px] flex items-center gap-1.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDownload, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 			className: "hidden sm:inline",
-			children: "Cài APK"
+			children: isInstallable ? "Cài WebAPK" : "Cài APK"
 		})]
 	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AppPopup, {
 		isOpen: showIOSGuide,
@@ -56380,6 +56786,7 @@ function loadPaymentProfile() {
 }
 function App() {
 	const isOnline = useOnlineStatus();
+	const webApkUpdater = useWebApkUpdater();
 	const [profile, setProfile] = (0, import_react.useState)(() => loadProfile());
 	const [paymentProfile, setPaymentProfile] = (0, import_react.useState)(() => loadPaymentProfile());
 	const [history, setHistory] = (0, import_react.useState)(() => loadHistory());
@@ -57130,6 +57537,40 @@ function App() {
 					})
 				]
 			}),
+			!webApkUpdater.isNativeApk && webApkUpdater.updateAvailable && !webApkUpdater.dismissedBanner && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				role: "status",
+				className: "bg-teal-50 border-b border-teal-200 px-3 py-2 text-xs text-teal-950 flex items-center justify-center gap-2.5 print:hidden",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-3.5 h-3.5 text-[#008080] shrink-0 ${webApkUpdater.isUpdating ? "animate-spin" : ""}` }),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "truncate min-w-0 font-medium",
+						children: [
+							"Đã có phiên bản WebAPK mới (",
+							webApkUpdater.serverVersion?.versionName || webApkUpdater.currentVersion.versionName,
+							" ",
+							"· Build",
+							" ",
+							webApkUpdater.serverVersion?.buildNumber || webApkUpdater.currentVersion.buildNumber,
+							")"
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						disabled: webApkUpdater.isUpdating,
+						onClick: () => void webApkUpdater.applyUpdate(),
+						className: "min-h-[30px] px-2.5 rounded-lg bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-[11px] font-semibold shrink-0 transition-colors",
+						children: webApkUpdater.isUpdating ? "Đang cập nhật..." : "Cập nhật ngay"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: webApkUpdater.dismissBanner,
+						title: "Để sau",
+						"aria-label": "Đóng thông báo cập nhật WebAPK",
+						className: "p-1 rounded-lg hover:bg-black/5 shrink-0",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconClose, { className: "w-3.5 h-3.5" })
+					})
+				]
+			}),
 			backupToast && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: `border-b px-3 py-2 text-xs flex items-center justify-center gap-2 print:hidden ${backupToast.type === "error" ? "bg-red-50 border-red-200 text-red-900" : "bg-teal-50 border-teal-200 text-teal-900"}`,
 				children: [
@@ -57378,7 +57819,7 @@ function App() {
 	});
 }
 // src/main.tsx
-registerSW({ immediate: true });
+initWebApkUpdater();
 (0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(App, {}));
 var splashEl = document.getElementById("esmart-splash");
 if (splashEl) window.requestAnimationFrame(() => {
