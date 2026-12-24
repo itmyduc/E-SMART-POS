@@ -3,7 +3,6 @@ import {
   CURRENT_APP_BUILD_NUMBER,
   ChangelogEntry,
 } from '../data/changelog';
-import { fetchGithubReleaseChangelogEntries } from './githubReleases';
 
 const CHANGELOG_CACHE_KEY = 'esmartpos_changelog_history_v1';
 const CHANGELOG_META_KEY = 'esmartpos_changelog_meta_v1';
@@ -275,11 +274,7 @@ export async function refreshChangelogHistory(): Promise<ChangelogLoadResult> {
   }
 
   const candidateUrls = buildChangelogFetchUrls();
-  const ghEntriesPromise = fetchGithubReleaseChangelogEntries().catch(
-    (): ChangelogEntry[] => []
-  );
   let lastError: string | null = null;
-  let feedEntries: ChangelogEntry[] = [];
 
   for (const url of candidateUrls) {
     try {
@@ -314,9 +309,20 @@ export async function refreshChangelogHistory(): Promise<ChangelogLoadResult> {
         continue;
       }
 
-      feedEntries = remoteEntries;
-      lastError = null;
-      break;
+      const merged = mergeChangelogEntries({
+        cached,
+        bundled: BUNDLED_CHANGELOG,
+        remote: remoteEntries,
+      });
+      const syncedAt = new Date().toISOString();
+      persistChangelogState(merged, syncedAt);
+
+      return {
+        entries: merged,
+        source: 'network',
+        lastSyncedAt: syncedAt,
+        errorMessage: null,
+      };
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         lastError = 'Quá thời gian kết nối khi tải lịch sử cập nhật.';
@@ -327,25 +333,6 @@ export async function refreshChangelogHistory(): Promise<ChangelogLoadResult> {
             : 'Không thể kết nối để tải lịch sử cập nhật.';
       }
     }
-  }
-
-  const ghEntries = await ghEntriesPromise;
-
-  if (feedEntries.length > 0 || ghEntries.length > 0) {
-    const merged = mergeChangelogEntries({
-      cached,
-      bundled: BUNDLED_CHANGELOG,
-      remote: [...ghEntries, ...feedEntries],
-    });
-    const syncedAt = new Date().toISOString();
-    persistChangelogState(merged, syncedAt);
-
-    return {
-      entries: merged,
-      source: 'network',
-      lastSyncedAt: syncedAt,
-      errorMessage: null,
-    };
   }
 
   persistChangelogState(offlineFallback, meta.lastSyncedAt);

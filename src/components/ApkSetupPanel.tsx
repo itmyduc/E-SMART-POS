@@ -6,27 +6,16 @@ import {
   IconDevice,
   IconDownload,
   IconFileCode,
-  IconGlobe,
   IconPrinter,
-  IconRefresh,
   IconShare,
   IconStorage,
   IconSuccess,
   IconTile,
-  IconWarning,
 } from './AppIcons';
 import { DriverProfile, PaperWidth } from '../types/receipt';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { DEFAULT_IMAGES_FOLDER_LABEL } from '../utils/storagePaths';
-import {
-  fetchLatestGithubRelease,
-  fetchLocalReleaseMeta,
-  getCachedGithubRelease,
-  isSafeGithubApkDownloadUrl,
-  type GithubReleaseInfo,
-  type LocalReleaseMeta,
-} from '../utils/githubReleases';
 import { BrandMark } from './BrandLogo';
 
 interface ApkSetupPanelProps {
@@ -47,6 +36,16 @@ export const APK_META = {
   fileSha256: '',
 };
 
+interface ReleaseInfoPayload {
+  versionName?: string;
+  versionCode?: number;
+  apkSha256?: string;
+  certSha256?: string;
+  apkSizeBytes?: number;
+  keystoreMode?: string;
+  keyAlias?: string;
+}
+
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   profile,
   onUpdateProfile,
@@ -58,47 +57,23 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
   const [pkgVersionName, setPkgVersionName] = useState('2.5.4');
   const [pkgVersionCode, setPkgVersionCode] = useState('15');
-  const [pkgAlias, setPkgAlias] = useState('E-SMART-POS');
+  const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
-  const [liveMeta, setLiveMeta] = useState<LocalReleaseMeta | null>(null);
-  const [ghRelease, setGhRelease] = useState<GithubReleaseInfo | null>(() =>
-    getCachedGithubRelease()
-  );
-  const [isCheckingRelease, setIsCheckingRelease] = useState(false);
+  const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
   const bridge = getAndroidBridge();
   const [storageGranted, setStorageGranted] = useState<boolean | null>(() =>
     bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null
   );
 
-  const loadReleaseStatus = async (force = false) => {
-    setIsCheckingRelease(true);
-    try {
-      const local = await fetchLocalReleaseMeta();
-      if (local) setLiveMeta(local);
-      const release = await fetchLatestGithubRelease({
-        force,
-        localMeta: local,
-      });
-      setGhRelease(release);
-    } finally {
-      setIsCheckingRelease(false);
-    }
-  };
-
   useEffect(() => {
     let cancelled = false;
-    setIsCheckingRelease(true);
-    fetchLocalReleaseMeta()
-      .then(async (local) => {
-        if (!cancelled && local) setLiveMeta(local);
-        const release = await fetchLatestGithubRelease({
-          force: false,
-          localMeta: local,
-        });
-        if (!cancelled) setGhRelease(release);
+    fetch(`/release-info.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: ReleaseInfoPayload | null) => {
+        if (!cancelled && data) setLiveMeta(data);
       })
-      .finally(() => {
-        if (!cancelled) setIsCheckingRelease(false);
+      .catch(() => {
+        // Keep bundled APK_META fallback when offline
       });
     return () => {
       cancelled = true;
@@ -116,23 +91,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     }, 1200);
   };
 
-  const hasDirectGithubApk =
-    ghRelease?.status === 'ready' &&
-    isSafeGithubApkDownloadUrl(ghRelease.downloadUrl);
-
-  const activeDownloadUrl = hasDirectGithubApk
-    ? ghRelease.downloadUrl
-    : APK_META.downloadUrl;
-
-  const activeApkFileName = hasDirectGithubApk
-    ? ghRelease.apkFileName || APK_META.fileName
-    : APK_META.fileName;
-
-  const fullApkUrl = /^https?:\/\//i.test(activeDownloadUrl)
-    ? activeDownloadUrl
-    : typeof window !== 'undefined'
-      ? `${window.location.origin}${activeDownloadUrl}`
-      : activeDownloadUrl;
+  const fullApkUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${APK_META.downloadUrl}`
+      : APK_META.downloadUrl;
 
   const handleCopyApkLink = async () => {
     try {
@@ -168,38 +130,18 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     ? pkgVersionCode.trim()
     : '15';
   const sanitizedAlias =
-    pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'E-SMART-POS';
+    pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
 
   const displayVersionLabel =
-    hasDirectGithubApk && ghRelease.versionName
-      ? `${ghRelease.versionName}${ghRelease.buildNumber ? ` (build ${ghRelease.buildNumber})` : ''}`
-      : liveMeta?.versionName && liveMeta?.versionCode
-        ? `${liveMeta.versionName} (build ${liveMeta.versionCode})`
-        : APK_META.version;
-  const displaySizeBytes =
-    hasDirectGithubApk && ghRelease.apkSizeBytes && ghRelease.apkSizeBytes > 0
-      ? ghRelease.apkSizeBytes
-      : liveMeta?.apkSizeBytes && liveMeta.apkSizeBytes > 0
-        ? liveMeta.apkSizeBytes
-        : 0;
+    liveMeta?.versionName && liveMeta?.versionCode
+      ? `${liveMeta.versionName} (build ${liveMeta.versionCode})`
+      : APK_META.version;
   const displaySizeLabel =
-    displaySizeBytes > 0
-      ? `${(displaySizeBytes / (1024 * 1024)).toFixed(2)} MB`
+    liveMeta?.apkSizeBytes && liveMeta.apkSizeBytes > 0
+      ? `${(liveMeta.apkSizeBytes / (1024 * 1024)).toFixed(2)} MB`
       : APK_META.sizeLabel;
-  const displayKeyAlgorithm =
-    (hasDirectGithubApk && ghRelease.keyAlgorithm) ||
-    liveMeta?.keyAlgorithm ||
-    'RSA 4096-bit';
-  const displayCertSha256 =
-    (hasDirectGithubApk && ghRelease.certSha256) ||
-    liveMeta?.certSha256 ||
-    APK_META.sha256 ||
-    'Đang xác minh từ release-info.json';
-  const displayFileSha256 =
-    (hasDirectGithubApk && ghRelease.apkSha256) ||
-    liveMeta?.apkSha256 ||
-    APK_META.fileSha256 ||
-    'Đang xác minh từ release-info.json';
+  const displayCertSha256 = liveMeta?.certSha256 || APK_META.sha256 || 'Đang xác minh từ release-info.json';
+  const displayFileSha256 = liveMeta?.apkSha256 || APK_META.fileSha256 || 'Đang xác minh từ release-info.json';
   const outputFilePrefix =
     sanitizedAppName.replace(/\s+/g, '-').replace(/-+/g, '-') || 'E-SMART-POS';
   const releaseFileName = `${outputFilePrefix}-v${sanitizedVersionName}-b${sanitizedVersionCode}-release.apk`;
@@ -227,8 +169,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.3).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 14) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 14).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 13) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 13).');
       return false;
     }
     setPkgError(null);
@@ -310,18 +252,6 @@ keytool -genkeypair -v \\
               Cài trực tiếp trên Android 6–15+ không cần Google Play.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => loadReleaseStatus(true)}
-            disabled={isCheckingRelease}
-            title="Kiểm tra phiên bản mới từ GitHub Releases"
-            aria-label="Kiểm tra phiên bản mới từ GitHub Releases"
-            className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.97] text-slate-600 flex items-center justify-center shrink-0 transition-all disabled:opacity-60"
-          >
-            <IconRefresh
-              className={`w-4 h-4 ${isCheckingRelease ? 'animate-spin text-[#008080]' : ''}`}
-            />
-          </button>
         </div>
 
         <div className="p-4 sm:p-5 space-y-3.5">
@@ -345,17 +275,9 @@ keytool -genkeypair -v \\
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">Nguồn tải APK</span>
-              <span className="font-medium text-slate-900 min-w-0 truncate text-right">
-                {hasDirectGithubApk
-                  ? `GitHub Releases (${ghRelease.tagName || 'mới nhất'})`
-                  : 'Bản APK cục bộ dự phòng'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 shrink-0">Chuẩn chữ ký</span>
               <span className="font-medium text-[#007070] text-right">
-                Đã ký V1/V2/V3 ({displayKeyAlgorithm})
+                Đã ký V1/V2/V3 (RSA 2048-bit)
               </span>
             </div>
             <div className="pt-1.5 border-t border-slate-200/70 space-y-0.5">
@@ -374,84 +296,20 @@ keytool -genkeypair -v \\
             </div>
           </div>
 
-          {ghRelease && ghRelease.status === 'no_apk_asset' && (
-            <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed">
-              <IconWarning className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
-              <div className="min-w-0 space-y-1">
-                <div>
-                  Bản phát hành <strong>{ghRelease.tagName || ghRelease.releaseName}</strong> trên GitHub Releases chưa có tệp APK đính kèm. Đang dùng bản APK cục bộ dự phòng.
-                </div>
-                {ghRelease.releaseUrl && (
-                  <a
-                    href={ghRelease.releaseUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-amber-800 underline"
-                  >
-                    <IconGlobe className="w-3.5 h-3.5" />
-                    <span>Mở trang GitHub Release</span>
-                  </a>
-                )}
-              </div>
-            </div>
-          )}
-
-          {ghRelease && ghRelease.status === 'no_release' && (
-            <div className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
-              <IconWarning className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
-              <span>
-                Chưa có bản phát hành chính thức trên GitHub Releases ({ghRelease.repo}). Đang hiển thị bản APK cục bộ dự phòng.
-              </span>
-            </div>
-          )}
-
-          {ghRelease && ghRelease.status === 'error' && (
-            <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed">
-              <IconWarning className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
-              <span>
-                {ghRelease.message || 'Không thể kiểm tra GitHub Releases lúc này.'} Đang dùng bản APK cục bộ dự phòng.
-              </span>
-            </div>
-          )}
-
-          {ghRelease && ghRelease.status === 'unconfigured' && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed">
-              Chưa liên kết repository GitHub Releases (<code className="font-mono">VITE_GITHUB_REPO</code> / <code className="font-mono">GITHUB_REPO</code>). Khi đồng bộ lên GitHub, workflow sẽ tự động gắn liên kết tải APK trực tiếp từ Releases.
-            </div>
-          )}
-
           <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
             Bản <strong>E-SMART POS v{displayVersionLabel}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã được build với cầu nối Android gốc (tải sao lưu, chia sẻ Zalo/Mail qua FileProvider) và xác minh chữ ký <strong>V1/V2/V3</strong>. Bản phát hành chính thức qua GitHub Actions ký cố định bằng 4 GitHub Secrets để cài đè giữ nguyên toàn bộ dữ liệu.
           </div>
 
           <a
-            href={activeDownloadUrl}
-            download={activeApkFileName}
+            href={APK_META.downloadUrl}
+            download={APK_META.fileName}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center"
           >
             <IconDownload className="w-4 h-4" />
-            <span className="truncate">
-              {hasDirectGithubApk
-                ? `Tải APK mới nhất (${displaySizeLabel})`
-                : `Tải APK (${displaySizeLabel})`}
-            </span>
+            <span className="truncate">Tải APK ({displaySizeLabel})</span>
           </a>
-
-          {hasDirectGithubApk && ghRelease.releaseUrl && (
-            <a
-              href={ghRelease.releaseUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50/50 hover:bg-teal-50 text-[#007070] text-xs font-medium transition-colors px-3"
-            >
-              <IconGlobe className="w-3.5 h-3.5" />
-              <span className="truncate">
-                Xem ghi chú phát hành {ghRelease.tagName || ''} trên GitHub
-              </span>
-            </a>
-          )}
 
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -747,13 +605,13 @@ keytool -genkeypair -v \\
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Keystore Alias (RSA 4096-bit)
+                      Keystore Alias (RSA 2048-bit)
                     </label>
                     <input
                       type="text"
                       value={pkgAlias}
                       onChange={(e) => setPkgAlias(e.target.value)}
-                      placeholder="E-SMART-POS"
+                      placeholder="esmartpos"
                       className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
                     />
                   </div>

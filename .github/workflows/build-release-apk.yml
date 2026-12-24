@@ -1,12 +1,6 @@
 name: Build & Sign E-SMART POS Release APK
 
 on:
-  push:
-    branches:
-      - main
-      - master
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       app_name:
@@ -18,13 +12,13 @@ on:
         required: true
         default: 'com.esmartpos.app'
       version_name:
-        description: 'Version Name (để trống để tự động xác định theo Release mới nhất)'
-        required: false
-        default: ''
+        description: 'Version Name (VD: 2.5.4)'
+        required: true
+        default: '2.5.4'
       version_code:
-        description: 'Version Code (để trống để tự động tăng theo Release mới nhất)'
-        required: false
-        default: ''
+        description: 'Version Code (số nguyên tăng dần, VD: 15)'
+        required: true
+        default: '15'
       signing_mode:
         description: 'Chế độ ký cố định từ 4 GitHub Secrets (không tự tạo Keystore mới)'
         required: true
@@ -42,10 +36,9 @@ on:
         required: false
         type: boolean
         default: true
-
-concurrency:
-  group: esmart-pos-release-${{ github.ref }}
-  cancel-in-progress: false
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: write
@@ -56,15 +49,12 @@ env:
 
 jobs:
   build-release-apk:
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
     steps:
       - name: 1. Checkout mã nguồn E-SMART-POS
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Cài đặt Node.js 20
         uses: actions/setup-node@v4
@@ -84,27 +74,18 @@ jobs:
 
       - name: Kiểm tra môi trường Java & Android SDK
         run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           java -version
           javac -version
-          for cmd in node npm keytool jarsigner openssl python3; do
-            command -v "$cmd" >/dev/null 2>&1 || { echo "::error::Thiếu công cụ bắt buộc: $cmd"; exit 1; }
-          done
-          for tool in apksigner zipalign aapt2; do
-            [ -x "$BUILD_TOOLS/$tool" ] || { echo "::error::Thiếu công cụ Android SDK: $BUILD_TOOLS/$tool"; exit 1; }
-          done
-          "$BUILD_TOOLS/apksigner" --version
-          echo "Build tools hợp lệ: $BUILD_TOOLS"
+          adb version
+          sdkmanager --list_installed
 
-      - name: 2. Kiểm tra cấu hình & xác định phiên bản phát hành tự động
+      - name: 2. Kiểm tra cấu hình ứng dụng
         id: meta
         env:
           INPUT_APP_NAME: ${{ github.event.inputs.app_name || 'E-SMART POS' }}
           INPUT_APP_ID: ${{ github.event.inputs.app_id || 'com.esmartpos.app' }}
-          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '' }}
-          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '' }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
           INPUT_SIGNING_MODE: ${{ github.event.inputs.signing_mode || 'secrets' }}
           INPUT_ENABLE_V2: ${{ github.event.inputs.enable_v2 || 'true' }}
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
@@ -113,7 +94,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          set -euo pipefail
           if [ "$INPUT_APP_NAME" != "$FIXED_APP_NAME" ]; then
             echo "::error::Tên ứng dụng phải là '$FIXED_APP_NAME' (nhận được '$INPUT_APP_NAME')."
             exit 1
@@ -122,171 +102,96 @@ jobs:
             echo "::error::Application ID / Package name phải là '$FIXED_APP_ID' (nhận được '$INPUT_APP_ID')."
             exit 1
           fi
+
+          VERSION_NAME="$INPUT_VERSION_NAME"
+          VERSION_CODE="$INPUT_VERSION_CODE"
+          RELEASE_TAG=""
+
+          # Đọc versionCode lớn nhất từ GitHub Releases đã phát hành (để tránh trùng tag/hạ versionCode)
+          read -r MAX_REL_VC <<< "$(python3 - <<'PYEOF'
+          import json, os, re, urllib.request
+          repo = os.environ.get('GITHUB_REPOSITORY', '')
+          token = os.environ.get('GITHUB_TOKEN', '')
+          max_vc = 0
+          if repo and token:
+              req = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/releases?per_page=100',
+                  headers={'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json', 'User-Agent': 'esmart-pos-ci'}
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      rels = json.loads(resp.read().decode('utf-8'))
+                  for rel in rels:
+                      text = f"{rel.get('tag_name','')} {rel.get('name','')}"
+                      for m in re.finditer(r'(?:Build\s+|-b)(\d+)', text, re.I):
+                          max_vc = max(max_vc, int(m.group(1)))
+              except Exception:
+                  pass
+          print(max_vc)
+          PYEOF
+          )"
+          MAX_REL_VC="${MAX_REL_VC:-0}"
+
+          # Đọc thông tin APK hiện tại trong repo (nếu có)
+          REPO_VN=""
+          REPO_VC=0
+          if [ -f "public/release-info.json" ]; then
+            read -r REPO_VN REPO_VC <<< "$(python3 -c "import json; d=json.load(open('public/release-info.json')); print(d.get('versionName',''), d.get('versionCode',0))" 2>/dev/null || echo ' 0')"
+            REPO_VC="${REPO_VC:-0}"
+          fi
+
+          if [ "$GITHUB_EVENT_NAME_VAL" = "push" ] && [[ "$GITHUB_REF_VAL" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF_VAL#refs/tags/}"
+            if [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              VERSION_NAME="${BASH_REMATCH[1]}"
+              # Nếu repo đã chuẩn bị đúng versionName này và versionCode > MAX_REL_VC thì dùng luôn versionCode đó
+              if [ "$REPO_VN" = "$VERSION_NAME" ] && [ "$REPO_VC" -gt "$MAX_REL_VC" ]; then
+                VERSION_CODE="$REPO_VC"
+              else
+                BASE_VC="$MAX_REL_VC"
+                if [ "$REPO_VC" -gt "$BASE_VC" ]; then BASE_VC="$REPO_VC"; fi
+                VERSION_CODE=$((BASE_VC + 1))
+              fi
+            elif [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+(\.[0-9]+)?)-b([0-9]+)$ ]]; then
+              VERSION_NAME="${BASH_REMATCH[1]}"
+              VERSION_CODE="${BASH_REMATCH[3]}"
+            else
+              echo "::error::Tag push '$RELEASE_TAG' phải theo định dạng vX.X.X (VD: v2.5.4) hoặc vX.X.X-bN."
+              exit 1
+            fi
+          fi
+
+          VERSION_NAME="${VERSION_NAME:-2.5.4}"
+          VERSION_CODE="${VERSION_CODE:-15}"
+          if [ -z "$RELEASE_TAG" ]; then
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+
+          if ! [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::versionName không hợp lệ: '$VERSION_NAME'."
+            exit 1
+          fi
+          if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::versionCode không hợp lệ: '$VERSION_CODE'."
+            exit 1
+          fi
           if ! grep -q 'android:allowBackup="true"' android-apk/AndroidManifest.xml; then
             echo "::error::android-apk/AndroidManifest.xml thiếu android:allowBackup=\"true\"."
             exit 1
           fi
 
-          python3 - <<'PYEOF'
-          import json, os, re, sys, urllib.error, urllib.request
-
-          def parse_semver(v):
-              nums = [int(x) for x in re.findall(r'\d+', v or '')[:3]]
-              while len(nums) < 3:
-                  nums.append(0)
-              return tuple(nums)
-
-          def fmt_semver(t):
-              return f"{t[0]}.{t[1]}.{t[2]}"
-
-          repo = os.environ.get('GITHUB_REPOSITORY', '')
-          token = os.environ.get('GITHUB_TOKEN', '')
-          event_name = os.environ.get('GITHUB_EVENT_NAME_VAL', '')
-          ref = os.environ.get('GITHUB_REF_VAL', '')
-          in_vn = (os.environ.get('INPUT_VERSION_NAME') or '').strip()
-          in_vc = (os.environ.get('INPUT_VERSION_CODE') or '').strip()
-
-          # 1. Read ALL published GitHub Releases to avoid duplicate tags or versionCode downgrades
-          existing_tags = set()
-          max_rel_vc = 0
-          max_rel_ver = (0, 0, 0)
-          page = 1
-          if repo and token:
-              while page <= 5:
-                  url = f'https://api.github.com/repos/{repo}/releases?per_page=100&page={page}'
-                  req = urllib.request.Request(
-                      url,
-                      headers={
-                          'Authorization': f'Bearer {token}',
-                          'Accept': 'application/vnd.github+json',
-                          'User-Agent': 'esmart-pos-ci',
-                      },
-                  )
-                  try:
-                      with urllib.request.urlopen(req, timeout=20) as resp:
-                          rels = json.loads(resp.read().decode('utf-8'))
-                  except urllib.error.HTTPError as e:
-                      print(f"::warning::Không đọc được GitHub Releases API (HTTP {e.code}), tiếp tục kiểm tra cục bộ.")
-                      break
-                  except Exception as e:
-                      print(f"::warning::Lỗi kết nối GitHub Releases API ({e}), tiếp tục kiểm tra cục bộ.")
-                      break
-                  if not isinstance(rels, list) or not rels:
-                      break
-                  for rel in rels:
-                      tname = str(rel.get('tag_name') or '').strip()
-                      rname = str(rel.get('name') or '').strip()
-                      if tname:
-                          existing_tags.add(tname)
-                      vm = re.match(r'^v?(\d+\.\d+(?:\.\d+)?)', tname)
-                      if vm:
-                          sv = parse_semver(vm.group(1))
-                          if sv > max_rel_ver:
-                              max_rel_ver = sv
-                      for m in re.finditer(r'(?:Build\s+|-b)(\d+)', f"{tname} {rname}", re.I):
-                          max_rel_vc = max(max_rel_vc, int(m.group(1)))
-                  if len(rels) < 100:
-                      break
-                  page += 1
-
-          # 2. Read current version info from repo metadata
-          repo_vn = ''
-          repo_vc = 0
-          if os.path.exists('public/release-info.json'):
-              try:
-                  d = json.load(open('public/release-info.json', encoding='utf-8'))
-                  repo_vn = str(d.get('versionName') or '').strip()
-                  repo_vc = int(d.get('versionCode') or 0)
-              except Exception:
-                  pass
-          if not repo_vn and os.path.exists('package.json'):
-              try:
-                  repo_vn = str(json.load(open('package.json', encoding='utf-8')).get('version') or '').strip()
-              except Exception:
-                  pass
-          if repo_vc == 0 and os.path.exists('android/app/build.gradle'):
-              try:
-                  gt = open('android/app/build.gradle', encoding='utf-8').read()
-                  m = re.search(r'versionCode\s+(\d+)', gt)
-                  if m:
-                      repo_vc = int(m.group(1))
-              except Exception:
-                  pass
-          repo_vn = repo_vn or '2.5.4'
-          repo_vc = repo_vc or 15
-
-          # 3. Resolve target (version_name, version_code, release_tag)
-          version_name = ''
-          version_code = 0
-          release_tag = ''
-
-          if event_name == 'push' and ref.startswith('refs/tags/'):
-              release_tag = ref[len('refs/tags/'):]
-              m_sem = re.match(r'^v(\d+\.\d+\.\d+)$', release_tag)
-              m_legacy = re.match(r'^v(\d+\.\d+(?:\.\d+)?)-b(\d+)$', release_tag)
-              if m_sem:
-                  version_name = m_sem.group(1)
-                  if repo_vn == version_name and repo_vc > max_rel_vc:
-                      version_code = repo_vc
-                  else:
-                      version_code = max(max_rel_vc, repo_vc) + 1
-              elif m_legacy:
-                  version_name = m_legacy.group(1)
-                  version_code = int(m_legacy.group(2))
-              else:
-                  print(f"::error::Tag push '{release_tag}' phải theo định dạng vX.X.X (VD: v2.5.4) hoặc vX.X.X-bN.")
-                  sys.exit(1)
-          elif event_name == 'workflow_dispatch' and (in_vn or in_vc):
-              version_name = in_vn or repo_vn
-              if in_vc:
-                  if not re.match(r'^\d+$', in_vc):
-                      print(f"::error::versionCode không hợp lệ: '{in_vc}'.")
-                      sys.exit(1)
-                  version_code = int(in_vc)
-              else:
-                  version_code = repo_vc if (repo_vn == version_name and repo_vc > max_rel_vc) else max(max_rel_vc, repo_vc) + 1
-              release_tag = f"v{version_name}"
-          else:
-              # Auto-release on branch push (main/master) or blank workflow_dispatch
-              candidate_tag = f"v{repo_vn}"
-              if candidate_tag not in existing_tags and repo_vc > max_rel_vc:
-                  version_name = repo_vn
-                  version_code = repo_vc
-                  release_tag = candidate_tag
-              else:
-                  base_ver = max(parse_semver(repo_vn), max_rel_ver)
-                  next_ver = (base_ver[0], base_ver[1], base_ver[2] + 1)
-                  while f"v{fmt_semver(next_ver)}" in existing_tags:
-                      next_ver = (next_ver[0], next_ver[1], next_ver[2] + 1)
-                  version_name = fmt_semver(next_ver)
-                  version_code = max(max_rel_vc, repo_vc) + 1
-                  release_tag = f"v{version_name}"
-
-          if not re.match(r'^\d+\.\d+(?:\.\d+)?$', version_name):
-              print(f"::error::versionName không hợp lệ: '{version_name}'.")
-              sys.exit(1)
-          if version_code <= 0:
-              print(f"::error::versionCode không hợp lệ: '{version_code}'.")
-              sys.exit(1)
-
-          gh_out = os.environ['GITHUB_OUTPUT']
-          with open(gh_out, 'a', encoding='utf-8') as f:
-              f.write(f"app_name={os.environ['FIXED_APP_NAME']}\n")
-              f.write(f"app_id={os.environ['FIXED_APP_ID']}\n")
-              f.write(f"version_name={version_name}\n")
-              f.write(f"version_code={version_code}\n")
-              f.write(f"max_rel_vc={max_rel_vc}\n")
-              f.write(f"repo_vn={repo_vn}\n")
-              f.write(f"repo_vc={repo_vc}\n")
-              f.write(f"apk_name=e-smart-pos-release.apk\n")
-              f.write(f"release_tag={release_tag}\n")
-              f.write(f"tag_exists={'yes' if release_tag in existing_tags else 'no'}\n")
-              f.write(f"signing_mode={os.environ['INPUT_SIGNING_MODE']}\n")
-              f.write(f"enable_v2={os.environ['INPUT_ENABLE_V2']}\n")
-              f.write(f"enable_v3={os.environ['INPUT_ENABLE_V3']}\n")
-
-          print(f"Xác định phiên bản phát hành: {release_tag} (versionName={version_name}, versionCode={version_code}, max_rel_vc={max_rel_vc}, repo={repo_vn}/{repo_vc})")
-          PYEOF
+          echo "app_name=${FIXED_APP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "app_id=${FIXED_APP_ID}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "max_rel_vc=${MAX_REL_VC}" >> "$GITHUB_OUTPUT"
+          echo "repo_vn=${REPO_VN}" >> "$GITHUB_OUTPUT"
+          echo "repo_vc=${REPO_VC}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=e-smart-pos-release.apk" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "signing_mode=${INPUT_SIGNING_MODE}" >> "$GITHUB_OUTPUT"
+          echo "enable_v2=${INPUT_ENABLE_V2}" >> "$GITHUB_OUTPUT"
+          echo "enable_v3=${INPUT_ENABLE_V3}" >> "$GITHUB_OUTPUT"
 
       - name: 3. Kiểm tra versionCode & chống ghi đè bản phát hành trước
         id: prev
@@ -295,60 +200,66 @@ jobs:
           NEW_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           MAX_REL_VC: ${{ steps.meta.outputs.max_rel_vc }}
           REPO_VN: ${{ steps.meta.outputs.repo_vn }}
-          TAG_EXISTS: ${{ steps.meta.outputs.tag_exists }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           PREV_APK="public/downloads/e-smart-pos-release.apk"
           PREV_VC=0
 
           if [ -f "$PREV_APK" ]; then
-            PREV_BADGING_FILE="$RUNNER_TEMP/prev-badging.txt"
-            "$BUILD_TOOLS/aapt2" dump badging "$PREV_APK" >"$PREV_BADGING_FILE" 2>/dev/null || true
-            PREV_VC="$(python3 - "$PREV_BADGING_FILE" <<'PYEOF'
-          import re, sys
-          txt = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
-          m = re.search(r"versionCode='([0-9]+)'", txt)
-          print(m.group(1) if m else '0')
-          PYEOF
-          )"
-            rm -f "$PREV_BADGING_FILE"
+            PREV_BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$PREV_APK" || true)
+            PREV_VC=$(echo "$PREV_BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
             PREV_VC="${PREV_VC:-0}"
           fi
 
+          # Chặn ghi đè tag GitHub Release đã xuất bản
+          TAG_EXISTS=$(python3 - <<'PYEOF'
+          import os, urllib.error, urllib.request
+          repo = os.environ.get('GITHUB_REPOSITORY', '')
+          token = os.environ.get('GITHUB_TOKEN', '')
+          tag = os.environ.get('RELEASE_TAG', '')
+          if repo and token and tag:
+              req = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/releases/tags/{tag}',
+                  headers={'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json', 'User-Agent': 'esmart-pos-ci'}
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      print('yes' if resp.status == 200 else 'no')
+              except urllib.error.HTTPError as e:
+                  print('no' if e.code == 404 else 'no')
+              except Exception:
+                  print('no')
+          else:
+              print('no')
+          PYEOF
+          )
           if [ "$TAG_EXISTS" = "yes" ]; then
             echo "::error::GitHub Release với tag '$RELEASE_TAG' đã tồn tại! Dừng phát hành để không ghi đè bản trước."
             exit 1
           fi
 
+          # Chặn hạ versionCode so với GitHub Release đã phát hành
           if [ "$NEW_VERSION_CODE" -le "$MAX_REL_VC" ]; then
             echo "::error::versionCode mới ($NEW_VERSION_CODE) phải lớn hơn bản GitHub Release trước đó ($MAX_REL_VC)."
             exit 1
           fi
 
+          # Chặn hạ versionCode so với APK hiện có trong repo (chỉ cho phép bằng khi cùng versionName đang chuẩn bị phát hành)
           if [ "$NEW_VERSION_CODE" -lt "$PREV_VC" ]; then
             echo "::error::versionCode mới ($NEW_VERSION_CODE) nhỏ hơn APK trong repo ($PREV_VC)."
             exit 1
           fi
-
-          # On branch auto-release we already bumped above PREV_VC when tag existed
           if [ "$NEW_VERSION_CODE" -eq "$PREV_VC" ] && [ "$NEW_VERSION_NAME" != "$REPO_VN" ]; then
             echo "::error::versionCode mới ($NEW_VERSION_CODE) trùng với APK cũ ($PREV_VC / $REPO_VN). Hãy tăng versionCode!"
             exit 1
           fi
 
-          PREV_KS_MODE=""
-          if [ -f "public/release-info.json" ]; then
-            PREV_KS_MODE="$(python3 -c "import json; print(json.load(open('public/release-info.json')).get('keystoreMode',''))" 2>/dev/null || true)"
-          fi
-
           echo "prev_version_code=${PREV_VC}" >> "$GITHUB_OUTPUT"
-          echo "prev_ks_mode=${PREV_KS_MODE}" >> "$GITHUB_OUTPUT"
-          echo "Kiểm tra hợp lệ: tag=$RELEASE_TAG, version=$NEW_VERSION_NAME (Build $NEW_VERSION_CODE), prevAPK=$PREV_VC, maxRelease=$MAX_REL_VC"
+          echo "Kiểm tra versionCode hợp lệ: $NEW_VERSION_CODE (prev APK: $PREV_VC, max GitHub Release: $MAX_REL_VC, tag: $RELEASE_TAG)"
 
       - name: 4. Giải mã & Xác thực Keystore cố định (4 GitHub Secrets)
         id: keystore
@@ -361,7 +272,6 @@ jobs:
           KEY_PASS_SECRET: ${{ secrets.ANDROID_KEY_PASSWORD }}
           EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
         run: |
-          set -euo pipefail
           if [ "$SIGNING_MODE" != "secrets" ]; then
             echo "::error::Chỉ cho phép ký bằng Keystore cố định từ GitHub Secrets. Không tự tạo Keystore mới."
             exit 1
@@ -374,51 +284,19 @@ jobs:
             echo "::error::Không tìm thấy đủ 4 GitHub Secrets bắt buộc: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Dừng phát hành!"
             exit 1
           fi
-
-          export KS_BASE64
-          if ! DECODE_OUT="$(python3 scripts/decode-keystore.py "$KS_FILE" KS_BASE64)"; then
-            echo "::error::Giải mã ANDROID_KEYSTORE_BASE64 thất bại (xem thông báo lỗi phía trên)."
+          if ! printf '%s' "$KS_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS_FILE" 2>/dev/null; then
+            echo "::error::Giải mã ANDROID_KEYSTORE_BASE64 thất bại."
             rm -f "$KS_FILE"
             exit 1
           fi
-          DECODED_MAGIC_FORMAT="$(printf '%s\n' "$DECODE_OUT" | sed -n 's/^FORMAT=//p' | head -n 1)"
-          DECODED_BYTES="$(printf '%s\n' "$DECODE_OUT" | sed -n 's/^BYTES=//p' | head -n 1)"
-          echo "Giải mã Keystore thành công: format=${DECODED_MAGIC_FORMAT}, size=${DECODED_BYTES} bytes."
-
+          chmod 600 "$KS_FILE"
           KS_PASS="$KS_PASS_SECRET"
           KEY_PASS="$KEY_PASS_SECRET"
           KEY_ALIAS="$KEY_ALIAS_SECRET"
+
           export KS_PASS KEY_PASS
-
-          KS_LIST_FILE="$RUNNER_TEMP/keytool-list.txt"
-          KT_RC=0
-          keytool -list -v -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS >"$KS_LIST_FILE" 2>&1 || KT_RC=$?
-          if [ "$KT_RC" -ne 0 ]; then
-            echo "::error::keytool không mở được Keystore/alias '${KEY_ALIAS}' (exit code: ${KT_RC}). Kiểm tra lại ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS và định dạng Keystore."
-            rm -f "$KS_FILE" "$KS_LIST_FILE"
-            exit 1
-          fi
-
-          KS_META_OUT="$(python3 - "$KS_LIST_FILE" "$DECODED_MAGIC_FORMAT" <<'PYEOF'
-          import re, shlex, sys
-          txt = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
-          magic_fmt = (sys.argv[2] or '').upper()
-          cert_m = re.search(r'SHA256:\s*([0-9A-Fa-f:]+)', txt)
-          cert = re.sub(r'[:\s]+', '', cert_m.group(1)).lower() if cert_m else ''
-          fmt_m = re.search(r'Keystore type:\s*(\S+)', txt)
-          fmt = (fmt_m.group(1) if fmt_m else magic_fmt or 'JKS').upper()
-          key_m = re.search(r'Subject Public Key Algorithm:\s*(.+)', txt)
-          sig_m = re.search(r'Signature algorithm name:\s*(.+)', txt)
-          key_info = key_m.group(1).strip() if key_m else '4096-bit RSA key'
-          sig_alg = sig_m.group(1).strip() if sig_m else 'SHA256withRSA'
-          print(f"KS_CERT={shlex.quote(cert)}")
-          print(f"KS_FORMAT_UPPER={shlex.quote(fmt)}")
-          print(f"KEY_ALG_LABEL={shlex.quote(f'{key_info} ({sig_alg})')}")
-          PYEOF
-          )"
-          rm -f "$KS_LIST_FILE"
-          eval "$KS_META_OUT"
-
+          KS_LIST_OUT=$(keytool -list -v -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS 2>&1 || true)
+          KS_CERT=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)
           if [ -z "$KS_CERT" ]; then
             keytool -exportcert -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS -file "$RUNNER_TEMP/ks-cert.der" 2>/dev/null || true
             if [ -s "$RUNNER_TEMP/ks-cert.der" ]; then
@@ -428,11 +306,13 @@ jobs:
           fi
 
           if [ -z "$KS_CERT" ]; then
-            echo "::error::Không đọc được chứng chỉ SHA-256 từ Keystore (kiểm tra ANDROID_KEY_ALIAS và ANDROID_KEYSTORE_PASSWORD)."
+            echo "::error::Không đọc được chứng chỉ SHA-256 từ Keystore (alias: $KEY_ALIAS)."
             rm -f "$KS_FILE"
             exit 1
           fi
 
+          KS_FORMAT_RAW=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Keystore type:' | sed 's/.*Keystore type: //' | tr -d '[:space:]' || true)
+          KS_FORMAT_UPPER=$(printf '%s' "${KS_FORMAT_RAW:-JKS}" | tr '[:lower:]' '[:upper:]')
           if [ "$KS_FORMAT_UPPER" = "PKCS12" ]; then
             KS_FORMAT="PKCS12"
             KS_MODE="secrets_pkcs12"
@@ -440,6 +320,10 @@ jobs:
             KS_FORMAT="JKS"
             KS_MODE="secrets_jks"
           fi
+
+          KS_KEY_INFO=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Subject Public Key Algorithm:' | sed 's/.*Subject Public Key Algorithm: //' || true)
+          KS_SIG_ALG=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Signature algorithm name:' | sed 's/.*Signature algorithm name: //' || true)
+          KEY_ALG_LABEL="${KS_KEY_INFO:-RSA 4096-bit} (${KS_SIG_ALG:-SHA256withRSA})"
 
           if [ -n "$EXPECTED_CERT_SHA256" ]; then
             NORM_EXPECTED=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')
@@ -454,23 +338,14 @@ jobs:
             PREV_KS_MODE=$(python3 -c "import json; print(json.load(open('public/release-info.json')).get('keystoreMode',''))" 2>/dev/null || true)
             if [[ "$PREV_KS_MODE" == secrets_* ]]; then
               SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-              BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-              PREV_CERT_FILE="$RUNNER_TEMP/prev-cert.txt"
-              if "$BUILD_TOOLS/apksigner" verify --print-certs "public/downloads/e-smart-pos-release.apk" >"$PREV_CERT_FILE" 2>/dev/null; then
-                PREV_CERT="$(python3 - "$PREV_CERT_FILE" <<'PYEOF'
-          import re, sys
-          txt = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
-          m = re.search(r'Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)', txt)
-          print(m.group(1).replace(':', '').lower() if m else '')
-          PYEOF
-          )"
-                if [ -n "$PREV_CERT" ] && [ "$KS_CERT" != "$PREV_CERT" ]; then
-                  echo "::error::Chứng chỉ Keystore ($KS_CERT) KHÔNG KHỚP với bản phát hành trước ($PREV_CERT). Dừng phát hành!"
-                  rm -f "$KS_FILE" "$PREV_CERT_FILE"
-                  exit 1
-                fi
+              BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+              PREV_CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "public/downloads/e-smart-pos-release.apk" 2>/dev/null \
+                | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}' || true)
+              if [ -n "$PREV_CERT" ] && [ "$KS_CERT" != "$PREV_CERT" ]; then
+                echo "::error::Chứng chỉ Keystore ($KS_CERT) KHÔNG KHỚP với bản phát hành trước ($PREV_CERT). Dừng phát hành!"
+                rm -f "$KS_FILE"
+                exit 1
               fi
-              rm -f "$PREV_CERT_FILE"
             fi
           fi
 
@@ -479,7 +354,7 @@ jobs:
           echo "probe" > "$PROBE_DIR/probe.txt"
           jar cf "$PROBE_DIR/probe.jar" -C "$PROBE_DIR" probe.txt
           if ! jarsigner -keystore "$KS_FILE" -storepass:env KS_PASS -keypass:env KEY_PASS "$PROBE_DIR/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
-            echo "::error::Mật khẩu khóa riêng không mở được alias '$KEY_ALIAS' (kiểm tra ANDROID_KEYSTORE_PASSWORD và ANDROID_KEY_PASSWORD; với PKCS12 hai mật khẩu phải giống nhau)."
+            echo "::error::Mật khẩu khóa riêng không mở được alias '$KEY_ALIAS' (kiểm tra ANDROID_KEYSTORE_PASSWORD và ANDROID_KEY_PASSWORD)."
             rm -rf "$PROBE_DIR" "$KS_FILE"
             exit 1
           fi
@@ -498,69 +373,12 @@ jobs:
           APP_ID: ${{ steps.meta.outputs.app_id }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
-          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
-          VITE_GITHUB_REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
           npm install --legacy-peer-deps --no-audit --no-fund
-
-          # Sync version info inside changelog metadata before bundling web assets
-          python3 - <<'PYEOF'
-          import datetime, json, os, re
-          vn = os.environ['VERSION_NAME']
-          vc = int(os.environ['VERSION_CODE'])
-          repo = os.environ.get('VITE_GITHUB_REPO', '')
-          tag = os.environ.get('RELEASE_TAG', f'v{vn}')
-
-          if os.path.exists('src/data/changelog.ts'):
-              txt = open('src/data/changelog.ts', 'r', encoding='utf-8').read()
-              txt = re.sub(r"export const CURRENT_APP_VERSION_NAME = '[^']*';", f"export const CURRENT_APP_VERSION_NAME = '{vn}';", txt)
-              txt = re.sub(r"export const CURRENT_APP_BUILD_NUMBER = \d+;", f"export const CURRENT_APP_BUILD_NUMBER = {vc};", txt)
-              open('src/data/changelog.ts', 'w', encoding='utf-8').write(txt)
-
-          # Keep public/release-info.json aware of real GitHub repo before Vite copies public/
-          info = {}
-          if os.path.exists('public/release-info.json'):
-              try:
-                  info = json.load(open('public/release-info.json', encoding='utf-8'))
-              except Exception:
-                  info = {}
-          info['githubRepo'] = repo
-          info['releaseTag'] = tag
-          info['versionName'] = vn
-          info['versionCode'] = vc
-          if repo:
-              info['releaseUrl'] = f"https://github.com/{repo}/releases/tag/{tag}"
-              info['downloadUrl'] = f"https://github.com/{repo}/releases/download/{tag}/e-smart-pos-release.apk"
-          open('public/release-info.json', 'w', encoding='utf-8').write(json.dumps(info, indent=2, ensure_ascii=False) + '\n')
-
-          # Update public/changelog.json metadata
-          if os.path.exists('public/changelog.json'):
-              cl = json.load(open('public/changelog.json', encoding='utf-8'))
-              cl['latestVersion'] = vn
-              cl['latestBuildNumber'] = vc
-              cl['updatedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-              entries = cl.get('entries') if isinstance(cl.get('entries'), list) else []
-              if not any(int(e.get('buildNumber', 0)) == vc for e in entries if isinstance(e, dict)):
-                  entries.insert(0, {
-                      'versionName': vn,
-                      'buildNumber': vc,
-                      'releaseDate': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'),
-                      'title': f'Phát hành tự động qua GitHub Releases ({tag})',
-                      'packageId': 'com.esmartpos.app',
-                      'highlights': [
-                          f'Đóng gói & ký số cố định V1/V2/V3 tự động qua GitHub Actions cho phiên bản {vn} (Build {vc}).',
-                          'Đồng bộ đường dẫn tải APK trực tiếp từ GitHub Releases Assets và bảo toàn toàn bộ dữ liệu người dùng.',
-                      ],
-                  })
-              cl['entries'] = entries
-              open('public/changelog.json', 'w', encoding='utf-8').write(json.dumps(cl, indent=2, ensure_ascii=False) + '\n')
-          PYEOF
-
           npm run build
           rm -rf dist/downloads
 
-          python3 - <<'PYEOF'
+          python3 -c "
           import json, os
           with open('capacitor.config.json', 'r', encoding='utf-8') as f:
               cfg = json.load(f)
@@ -569,8 +387,7 @@ jobs:
           with open('capacitor.config.json', 'w', encoding='utf-8') as f:
               json.dump(cfg, f, indent=2, ensure_ascii=False)
               f.write('\n')
-          PYEOF
-
+          "
           npm install --legacy-peer-deps --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           if [ ! -d android ]; then
             npx cap add android
@@ -592,60 +409,49 @@ jobs:
             exit 1
           fi
           if [ -f android/app/src/main/res/values/strings.xml ]; then
-            python3 - <<'PYEOF'
+            python3 -c "
           import os, re
           from xml.sax.saxutils import escape
           p = 'android/app/src/main/res/values/strings.xml'
           txt = open(p, 'r', encoding='utf-8').read()
           name = escape(os.environ['APP_NAME'])
-          txt = re.sub(r'<string name="app_name">.*?</string>', f'<string name="app_name">{name}</string>', txt)
-          txt = re.sub(r'<string name="title_activity_main">.*?</string>', f'<string name="title_activity_main">{name}</string>', txt)
+          txt = re.sub(r'<string name=\"app_name\">.*?</string>', f'<string name=\"app_name\">{name}</string>', txt)
+          txt = re.sub(r'<string name=\"title_activity_main\">.*?</string>', f'<string name=\"title_activity_main\">{name}</string>', txt)
           open(p, 'w', encoding='utf-8').write(txt)
-          PYEOF
+          "
           fi
-          python3 - <<'PYEOF'
+          python3 -c "
           import os, re
           p = 'android/app/build.gradle'
           txt = open(p, 'r', encoding='utf-8').read()
           app_id = os.environ['APP_ID']
           vname = os.environ['VERSION_NAME']
           vcode = os.environ['VERSION_CODE']
-          txt = re.sub(r'applicationId\s+"[^"]*"', f'applicationId "{app_id}"', txt)
+          txt = re.sub(r'applicationId\s+\"[^\"]*\"', f'applicationId \"{app_id}\"', txt)
           txt = re.sub(r'versionCode\s+\d+', f'versionCode {vcode}', txt)
-          txt = re.sub(r'versionName\s+"[^"]*"', f'versionName "{vname}"', txt)
+          txt = re.sub(r'versionName\s+\"[^\"]*\"', f'versionName \"{vname}\"', txt)
           open(p, 'w', encoding='utf-8').write(txt)
-          PYEOF
-
+          "
           chmod +x android/gradlew
-          # Tắt biến signing Gradle khi build CI để giữ APK chưa ký, sau đó zipalign -> apksigner sign chuẩn xác (không phá khối v2/v3).
-          GRADLE_OPTS="-Xmx2048m -Dorg.gradle.daemon=false" env -u ANDROID_KEYSTORE_PATH -u RELEASE_KEYSTORE_PATH bash -c 'cd android && ./gradlew --version && ./gradlew assembleRelease --no-daemon'
+          GRADLE_OPTS="-Xmx2048m -Dorg.gradle.daemon=false" bash -c 'cd android && ./gradlew --version && ./gradlew assembleRelease --no-daemon'
 
       - name: 6. Ký APK (zipalign + apksigner v1/v2/v3)
         env:
           KS_PASS_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASS_SECRET: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
-          KS_FORMAT: ${{ steps.keystore.outputs.ks_format }}
           APK_NAME: ${{ steps.meta.outputs.apk_name }}
           ENABLE_V2: ${{ steps.meta.outputs.enable_v2 }}
           ENABLE_V3: ${{ steps.meta.outputs.enable_v3 }}
         run: |
-          set -euo pipefail
           KS_FILE="$RUNNER_TEMP/esmartpos-release.keystore"
-          if [ ! -f "$KS_FILE" ] || [ ! -s "$KS_FILE" ]; then
-            echo "::error::Không tìm thấy Keystore đã giải mã tại $KS_FILE."
-            exit 1
-          fi
           KS_PASS="$KS_PASS_SECRET"
           KEY_PASS="$KEY_PASS_SECRET"
           export KS_PASS KEY_PASS
 
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*unsigned*.apk" | sort | head -n 1)"
-          if [ -z "$UNSIGNED_APK" ]; then
-            UNSIGNED_APK="$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)"
-          fi
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+          UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*aligned*" | sort | head -n 1)
           if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
             echo "::error::Không tìm thấy tệp APK Release chưa ký sau khi chạy Gradle."
             rm -f "$KS_FILE"
@@ -655,16 +461,10 @@ jobs:
           ALIGNED_APK="$RUNNER_TEMP/aligned.apk"
           mkdir -p release-output
           OUT_APK="release-output/${APK_NAME}"
-          rm -f "$OUT_APK" "$ALIGNED_APK"
 
-          echo "Zipalign APK: $UNSIGNED_APK"
           "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
-
-          echo "Ký APK bằng apksigner (type=${KS_FORMAT}, v1=true, v2=${ENABLE_V2}, v3=${ENABLE_V3})..."
-          SIGN_RC=0
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$KS_FILE" \
-            --ks-type "$KS_FORMAT" \
             --ks-pass env:KS_PASS \
             --key-pass env:KEY_PASS \
             --ks-key-alias "$KEY_ALIAS" \
@@ -672,23 +472,15 @@ jobs:
             --v2-signing-enabled "$ENABLE_V2" \
             --v3-signing-enabled "$ENABLE_V3" \
             --out "$OUT_APK" \
-            "$ALIGNED_APK" 2>"$RUNNER_TEMP/apksigner-sign.err" || SIGN_RC=$?
+            "$ALIGNED_APK"
 
           rm -f "$KS_FILE" "$ALIGNED_APK"
-          if [ "$SIGN_RC" -ne 0 ]; then
-            cat "$RUNNER_TEMP/apksigner-sign.err" >&2 || true
-            rm -f "$OUT_APK" "$RUNNER_TEMP/apksigner-sign.err"
-            echo "::error::apksigner sign thất bại (exit code: $SIGN_RC)."
-            exit 1
-          fi
-          rm -f "$RUNNER_TEMP/apksigner-sign.err"
-          echo "Ký APK thành công tại $OUT_APK."
 
       - name: Dọn dẹp Keystore tạm thời
         if: always()
         run: rm -f "$RUNNER_TEMP/esmartpos-release.keystore" "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/ks-cert.der"
 
-      - name: 7-8. Kiểm tra chữ ký apksigner (Mục 7.8), Package Name và Version
+      - name: 7-8. Kiểm tra chữ ký apksigner, Package Name và Version
         id: verify
         env:
           APK_NAME: ${{ steps.meta.outputs.apk_name }}
@@ -696,52 +488,56 @@ jobs:
           EXPECTED_VN: ${{ steps.meta.outputs.version_name }}
           EXPECTED_VC: ${{ steps.meta.outputs.version_code }}
           PREV_VC: ${{ steps.prev.outputs.prev_version_code }}
-          PREV_KS_MODE: ${{ steps.prev.outputs.prev_ks_mode }}
-          EXPECTED_KEYSTORE_CERT_SHA256: ${{ steps.keystore.outputs.cert_sha256 }}
-          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
-          ENABLE_V2: ${{ steps.meta.outputs.enable_v2 }}
-          ENABLE_V3: ${{ steps.meta.outputs.enable_v3 }}
           KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
           KS_MODE: ${{ steps.keystore.outputs.ks_mode }}
           KS_FORMAT: ${{ steps.keystore.outputs.ks_format }}
           KEY_ALG: ${{ steps.keystore.outputs.key_alg }}
-          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           OUT_APK="release-output/${APK_NAME}"
-          VERIFY_ENV="$RUNNER_TEMP/verified.env"
 
-          BUILD_TOOLS="$BUILD_TOOLS" \
-          EXPECTED_APP_ID="$EXPECTED_APP_ID" \
-          EXPECTED_VN="$EXPECTED_VN" \
-          EXPECTED_VC="$EXPECTED_VC" \
-          PREV_VC="$PREV_VC" \
-          ENABLE_V2="$ENABLE_V2" \
-          ENABLE_V3="$ENABLE_V3" \
-          EXPECTED_KEYSTORE_CERT_SHA256="$EXPECTED_KEYSTORE_CERT_SHA256" \
-          EXPECTED_CERT_SHA256="$EXPECTED_CERT_SHA256" \
-          PREV_APK_PATH="public/downloads/e-smart-pos-release.apk" \
-          PREV_KS_MODE="$PREV_KS_MODE" \
-          WRITE_ENV_FILE="$VERIFY_ENV" \
-          bash scripts/verify-apk-signature.sh "$OUT_APK"
+          VERIFY_OUT=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK")
+          echo "$VERIFY_OUT"
+          ACTUAL_CERT=$(echo "$VERIFY_OUT" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}')
 
-          # shellcheck disable=SC1090
-          source "$VERIFY_ENV"
-          rm -f "$VERIFY_ENV"
+          BADGING_OUT=$("$BUILD_TOOLS/aapt2" dump badging "$OUT_APK")
+          echo "$BADGING_OUT" | head -n 10
+          ACTUAL_PKG=$(echo "$BADGING_OUT" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p" | head -n 1)
+          ACTUAL_VC=$(echo "$BADGING_OUT" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
+          ACTUAL_VN=$(echo "$BADGING_OUT" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
 
-          echo "$APK_SHA256  $APK_NAME" > "${OUT_APK}.sha256"
-          echo "$APK_SHA256  $APK_NAME" > "release-output/SHA256SUMS.txt"
-          (cd release-output && sha256sum -c SHA256SUMS.txt)
-          if [ -f "public/changelog.json" ]; then
-            cp -f public/changelog.json release-output/changelog.json
+          if [ "$ACTUAL_PKG" != "$EXPECTED_APP_ID" ] || [ "$ACTUAL_VC" != "$EXPECTED_VC" ] || [ "$ACTUAL_VC" -lt "$PREV_VC" ] || [ "$ACTUAL_VN" != "$EXPECTED_VN" ]; then
+            echo "::error::Thông tin APK ($ACTUAL_PKG / $ACTUAL_VN / $ACTUAL_VC) không hợp lệ."
+            exit 1
           fi
 
-          python3 - "$FIXED_APP_NAME" "$ACTUAL_PKG" "$ACTUAL_VN" "$ACTUAL_VC" "$PREV_VC" "$APK_NAME" "$APK_SHA256" "$APK_SIZE_BYTES" "$KEY_ALIAS" "$ACTUAL_CERT" "$KS_MODE" "$KS_FORMAT" "$KEY_ALG" "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$ACTUAL_DN" <<'PYEOF'
+          python3 - "$OUT_APK" "$BUILD_TOOLS/aapt2" <<'PYEOF'
+          import subprocess, sys, zipfile
+          apk_path, aapt2 = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(apk_path, 'r') as zf:
+              names = set(zf.namelist())
+              dex = b''.join(zf.read(n) for n in names if n.endswith('.dex'))
+              for sym in (b'AndroidPosBridge', b'saveFileToDevice', b'shareFileWithStatus', b'FileProvider'):
+                  if sym not in dex:
+                      raise SystemExit(f'APK thiếu symbol {sym.decode()}')
+          res_out = subprocess.check_output([aapt2, 'dump', 'resources', apk_path], text=True, errors='ignore')
+          if 'xml/file_paths' not in res_out and 'res/xml/file_paths.xml' not in names:
+              raise SystemExit('APK thiếu resource xml/file_paths cho FileProvider')
+          manifest_out = subprocess.check_output([aapt2, 'dump', 'xmltree', apk_path, '--file', 'AndroidManifest.xml'], text=True, errors='ignore')
+          if 'com.esmartpos.app.fileprovider' not in manifest_out:
+              raise SystemExit('AndroidManifest.xml thiếu FileProvider com.esmartpos.app.fileprovider')
+          print('Xác nhận AndroidPosBridge, FileProvider & xml/file_paths hợp lệ trong APK.')
+          PYEOF
+
+          APK_SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
+          APK_SIZE_BYTES=$(wc -c < "$OUT_APK" | tr -d '[:space:]')
+          echo "$APK_SHA256  $APK_NAME" > "${OUT_APK}.sha256"
+          echo "$APK_SHA256  $APK_NAME" > "release-output/SHA256SUMS.txt"
+
+          python3 - "$FIXED_APP_NAME" "$ACTUAL_PKG" "$ACTUAL_VN" "$ACTUAL_VC" "$PREV_VC" "$APK_NAME" "$APK_SHA256" "$APK_SIZE_BYTES" "$KEY_ALIAS" "$ACTUAL_CERT" "$KS_MODE" "$KS_FORMAT" "$KEY_ALG" <<'PYEOF'
           import datetime, json, sys
-          app_name, pkg, vn, vc, prev_vc, apk_name, apk_sha, apk_size, alias, cert_sha, ks_mode, ks_format, key_alg, repo, tag, signer_dn = sys.argv[1:17]
+          app_name, pkg, vn, vc, prev_vc, apk_name, apk_sha, apk_size, alias, cert_sha, ks_mode, ks_format, key_alg = sys.argv[1:14]
           info = {
             'appName': app_name,
             'applicationId': pkg,
@@ -749,10 +545,6 @@ jobs:
             'versionName': vn,
             'versionCode': int(vc),
             'previousVersionCode': int(prev_vc),
-            'githubRepo': repo,
-            'releaseTag': tag,
-            'releaseUrl': f'https://github.com/{repo}/releases/tag/{tag}',
-            'downloadUrl': f'https://github.com/{repo}/releases/download/{tag}/{apk_name}',
             'apkFile': apk_name,
             'apkSizeBytes': int(apk_size),
             'apkSizeLabel': f'{int(apk_size) / (1024 * 1024):.2f} MB',
@@ -765,7 +557,6 @@ jobs:
             'keyAlgorithm': key_alg,
             'keyAlias': alias,
             'certSha256': cert_sha,
-            'signerDn': signer_dn or 'CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
             'allowBackup': True,
             'minSdkVersion': 22,
             'targetSdkVersion': 34,
@@ -787,7 +578,6 @@ jobs:
             release-output/*.sha256
             release-output/SHA256SUMS.txt
             release-output/release-info.json
-            release-output/changelog.json
           retention-days: 30
 
       - name: Chuẩn bị Release Notes
@@ -805,22 +595,14 @@ jobs:
           KEY_ALG: ${{ steps.keystore.outputs.key_alg }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           REPO: ${{ github.repository }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           DIRECT_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${APK_NAME}"
           {
-            if [ -f "docs/RELEASE_NOTES.md" ] && grep -q "v${VERSION_NAME}" docs/RELEASE_NOTES.md; then
+            if [ -f "docs/RELEASE_NOTES.md" ]; then
               cat docs/RELEASE_NOTES.md
               echo ""
             else
-              echo "## Phiên bản phát hành: E-SMART POS v${VERSION_NAME} (Build ${VERSION_CODE})"
-              echo ""
-              echo "### Thay đổi trong bản cập nhật"
-              if [ -n "$COMMIT_MSG" ]; then
-                echo "- $(printf '%s' "$COMMIT_MSG" | head -n 1)"
-              fi
-              echo "- Tự động đóng gói và ký số cố định V1/V2/V3 qua GitHub Actions."
-              echo "- Đồng bộ liên kết tải APK trực tiếp từ GitHub Releases Assets."
+              echo "### Bản cập nhật E-SMART POS v${VERSION_NAME} (Build ${VERSION_CODE})"
               echo ""
             fi
             echo "---"
@@ -834,14 +616,12 @@ jobs:
             echo "- **Khả năng cập nhật:** Giữ cố định \`applicationId = ${APP_ID}\`, \`android:allowBackup=\"true\"\`, cài đặt cập nhật đè trực tiếp không mất dữ liệu."
           } > release-output/RELEASE_NOTES_FINAL.md
 
-      - name: 9. Tạo GitHub Release và đính kèm APK vào Assets
-        id: gh_release
+      - name: 9. Tạo GitHub Release và đính kèm APK
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
-          target_commitish: ${{ github.sha }}
           name: "E-SMART POS v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }})"
           body_path: release-output/RELEASE_NOTES_FINAL.md
           files: |
@@ -849,55 +629,6 @@ jobs:
             release-output/*.sha256
             release-output/SHA256SUMS.txt
             release-output/release-info.json
-            release-output/changelog.json
           fail_on_unmatched_files: true
-          generate_release_notes: false
           draft: false
           prerelease: false
-
-      - name: 10. Xác minh GitHub Release & Asset APK sau khi xuất bản
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
-          APK_NAME: ${{ steps.meta.outputs.apk_name }}
-          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
-          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
-        run: |
-          python3 - <<'PYEOF'
-          import json, os, sys, urllib.request
-          repo = os.environ['GITHUB_REPOSITORY']
-          token = os.environ['GITHUB_TOKEN']
-          tag = os.environ['RELEASE_TAG']
-          apk_name = os.environ['APK_NAME']
-          url = f'https://api.github.com/repos/{repo}/releases/tags/{tag}'
-          req = urllib.request.Request(
-              url,
-              headers={
-                  'Authorization': f'Bearer {token}',
-                  'Accept': 'application/vnd.github+json',
-                  'User-Agent': 'esmart-pos-ci',
-              },
-          )
-          with urllib.request.urlopen(req, timeout=20) as resp:
-              rel = json.loads(resp.read().decode('utf-8'))
-          if rel.get('draft'):
-              print('::error::GitHub Release vẫn ở trạng thái draft.')
-              sys.exit(1)
-          assets = rel.get('assets') or []
-          apk_asset = next((a for a in assets if a.get('name') == apk_name), None)
-          if not apk_asset or not apk_asset.get('browser_download_url'):
-              print(f'::error::Không tìm thấy tệp {apk_name} trong Release Assets.')
-              sys.exit(1)
-          dl_url = apk_asset['browser_download_url']
-          rel_url = rel.get('html_url')
-          print(f'Xác minh thành công Release: {rel_url}')
-          print(f'Đường dẫn tải APK trực tiếp: {dl_url}')
-          summary = os.environ.get('GITHUB_STEP_SUMMARY')
-          if summary:
-              with open(summary, 'a', encoding='utf-8') as f:
-                  f.write(f"## E-SMART POS {tag} (Build {os.environ['VERSION_CODE']}) đã phát hành\n\n")
-                  f.write(f"- **GitHub Release:** {rel_url}\n")
-                  f.write(f"- **Tải APK trực tiếp:** {dl_url}\n")
-                  f.write(f"- **Dung lượng:** {apk_asset.get('size', 0):,} bytes\n")
-          PYEOF
