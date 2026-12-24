@@ -12,13 +12,13 @@ on:
         required: true
         default: 'com.esmartpos.app'
       version_name:
-        description: 'Version Name (VD: 2.5.2)'
+        description: 'Version Name (VD: 2.5.3)'
         required: true
-        default: '2.5.2'
+        default: '2.5.3'
       version_code:
-        description: 'Version Code (số nguyên tăng dần, VD: 13)'
+        description: 'Version Code (số nguyên tăng dần, VD: 14)'
         required: true
-        default: '13'
+        default: '14'
       signing_mode:
         description: 'Chế độ ký cố định từ 4 GitHub Secrets (không tự tạo Keystore mới)'
         required: true
@@ -116,8 +116,8 @@ jobs:
             fi
           fi
 
-          VERSION_NAME="${VERSION_NAME:-2.5.2}"
-          VERSION_CODE="${VERSION_CODE:-13}"
+          VERSION_NAME="${VERSION_NAME:-2.5.3}"
+          VERSION_CODE="${VERSION_CODE:-14}"
           if [ -z "$RELEASE_TAG" ]; then
             RELEASE_TAG="v${VERSION_NAME}-b${VERSION_CODE}"
           fi

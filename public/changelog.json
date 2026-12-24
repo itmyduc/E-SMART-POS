@@ -1,10 +1,22 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "latestVersion": "2.5.2",
-  "latestBuildNumber": 13,
-  "updatedAt": "2026-12-23T18:10:00.000Z",
+  "latestVersion": "2.5.3",
+  "latestBuildNumber": 14,
+  "updatedAt": "2026-12-24T08:57:00.000Z",
   "entries": [
+    {
+      "versionName": "2.5.3",
+      "buildNumber": 14,
+      "releaseDate": "2026-12-24",
+      "title": "Kiểm tra nâng cấp an toàn, đồng bộ Manifest bàn phím & cấu hình phát hành",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Bảo toàn android:windowSoftInputMode=\"adjustResize\" khi đồng bộ AndroidManifest.xml để cửa sổ Popup nhập liệu không bị che khuất bởi bàn phím ảo.",
+        "Kiểm tra toàn diện khả năng tương thích nâng cấp: giữ cố định mã gói com.esmartpos.app, IndexedDB schema v1, localStorage và quyền lưu trữ Android 6–15+.",
+        "Cập nhật versionCode 14 (2.5.3) và đồng bộ quy trình đóng gói, ký số V1/V2/V3 chuẩn hóa trên GitHub Actions."
+      ]
+    },
     {
       "versionName": "2.5.2",
       "buildNumber": 13,

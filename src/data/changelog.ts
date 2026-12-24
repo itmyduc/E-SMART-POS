@@ -7,10 +7,22 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.2';
-export const CURRENT_APP_BUILD_NUMBER = 13;
+export const CURRENT_APP_VERSION_NAME = '2.5.3';
+export const CURRENT_APP_BUILD_NUMBER = 14;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.3',
+    buildNumber: 14,
+    releaseDate: '2026-12-24',
+    title: 'Kiểm tra nâng cấp an toàn, đồng bộ Manifest bàn phím & cấu hình phát hành',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Bảo toàn android:windowSoftInputMode="adjustResize" khi đồng bộ AndroidManifest.xml để cửa sổ Popup nhập liệu không bị che khuất bởi bàn phím ảo.',
+      'Kiểm tra toàn diện khả năng tương thích nâng cấp: giữ cố định mã gói com.esmartpos.app, IndexedDB schema v1, localStorage và quyền lưu trữ Android 6–15+.',
+      'Cập nhật versionCode 14 (2.5.3) và đồng bộ quy trình đóng gói, ký số V1/V2/V3 chuẩn hóa trên GitHub Actions.',
+    ],
+  },
   {
     versionName: '2.5.2',
     buildNumber: 13,

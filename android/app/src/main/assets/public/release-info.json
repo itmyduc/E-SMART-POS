@@ -2,13 +2,13 @@
   "appName": "E-SMART POS",
   "applicationId": "com.esmartpos.app",
   "packageName": "com.esmartpos.app",
-  "versionName": "2.5.1",
-  "versionCode": 12,
-  "previousVersionCode": 11,
+  "versionName": "2.5.2",
+  "versionCode": 13,
+  "previousVersionCode": 12,
   "apkFile": "e-smart-pos-release.apk",
-  "apkSizeBytes": 4608095,
-  "apkSizeLabel": "4.39 MB",
-  "apkSha256": "43935570b91ef4ce8a121d55fe9eaf377b227ea443232a1d1041d49ebf278323",
+  "apkSizeBytes": 4612191,
+  "apkSizeLabel": "4.40 MB",
+  "apkSha256": "c56bef5b0bfc8acd519f9a5400344d6301813a8b33d94199ec5318152d4e0576",
   "apkBuildStatus": "signed_release_built",
   "signingStatus": "signed_verified_v1_v2_v3",
   "signingSchemes": [
@@ -20,10 +20,10 @@
   "keystoreFormat": "PKCS12",
   "keyAlgorithm": "RSA 2048-bit (SHA256withRSA)",
   "keyAlias": "esmartpos-temp-20261223",
-  "certSha256": "c586c2d6377d972b1b039e97de4730326d025a9725a9f4a39036548a4d718c86",
+  "certSha256": "406d65e2cc589bfd1aa8aad7137ce45455e3f5137e14d6680e81e0e24c41f14a",
   "signerDn": "CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
   "allowBackup": true,
   "minSdkVersion": 22,
   "targetSdkVersion": 34,
-  "builtAtUtc": "2026-12-23T13:05:36.746344+00:00"
+  "builtAtUtc": "2026-12-23T18:53:20.989346+00:00"
 }
