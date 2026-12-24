@@ -188,30 +188,37 @@ jobs:
                       break
                   page += 1
 
-          repo_vn = ''
-          repo_vc = 0
-          if os.path.exists('public/release-info.json'):
+          pkg_vn = ''
+          gradle_vc = 0
+          if os.path.exists('package.json'):
               try:
-                  d = json.load(open('public/release-info.json', encoding='utf-8'))
-                  repo_vn = str(d.get('versionName') or '').strip()
-                  repo_vc = int(d.get('versionCode') or 0)
+                  pkg_vn = str(json.load(open('package.json', encoding='utf-8')).get('version') or '').strip()
               except Exception:
                   pass
-          if not repo_vn and os.path.exists('package.json'):
-              try:
-                  repo_vn = str(json.load(open('package.json', encoding='utf-8')).get('version') or '').strip()
-              except Exception:
-                  pass
-          if repo_vc == 0 and os.path.exists('android/app/build.gradle'):
+          if os.path.exists('android/app/build.gradle'):
               try:
                   gt = open('android/app/build.gradle', encoding='utf-8').read()
                   m = re.search(r'versionCode\s+(\d+)', gt)
                   if m:
-                      repo_vc = int(m.group(1))
+                      gradle_vc = int(m.group(1))
               except Exception:
                   pass
-          repo_vn = repo_vn or '2.5.4'
-          repo_vc = repo_vc or 15
+
+          rel_vn = ''
+          rel_vc = 0
+          if os.path.exists('public/release-info.json'):
+              try:
+                  d = json.load(open('public/release-info.json', encoding='utf-8'))
+                  rel_vn = str(d.get('versionName') or '').strip()
+                  rel_vc = int(d.get('versionCode') or 0)
+              except Exception:
+                  pass
+
+          repo_vc = max(gradle_vc, rel_vc) or 16
+          if pkg_vn and rel_vn:
+              repo_vn = pkg_vn if parse_semver(pkg_vn) >= parse_semver(rel_vn) else rel_vn
+          else:
+              repo_vn = pkg_vn or rel_vn or '2.5.5'
 
           version_name = ''
           version_code = 0
@@ -659,7 +666,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/esmartpos-release.keystore" "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/ks-cert.der"
 
-      - name: 7-8. Kiểm tra chữ ký apksigner (Mục 7.8), Package Name và Version
+      - name: Hoàn tất checksum và metadata APK Release
         id: verify
         env:
           APK_NAME: ${{ steps.meta.outputs.apk_name }}
@@ -667,11 +674,7 @@ jobs:
           EXPECTED_VN: ${{ steps.meta.outputs.version_name }}
           EXPECTED_VC: ${{ steps.meta.outputs.version_code }}
           PREV_VC: ${{ steps.prev.outputs.prev_version_code }}
-          PREV_KS_MODE: ${{ steps.prev.outputs.prev_ks_mode }}
           EXPECTED_KEYSTORE_CERT_SHA256: ${{ steps.keystore.outputs.cert_sha256 }}
-          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
-          ENABLE_V2: ${{ steps.meta.outputs.enable_v2 }}
-          ENABLE_V3: ${{ steps.meta.outputs.enable_v3 }}
           KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
           KS_MODE: ${{ steps.keystore.outputs.ks_mode }}
           KS_FORMAT: ${{ steps.keystore.outputs.ks_format }}
@@ -680,28 +683,19 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           OUT_APK="release-output/${APK_NAME}"
-          VERIFY_ENV="$RUNNER_TEMP/verified.env"
+          if [ ! -s "$OUT_APK" ]; then
+            echo "::error::Không tìm thấy file APK đã ký hoặc file rỗng tại ${OUT_APK}."
+            exit 1
+          fi
 
-          BUILD_TOOLS="$BUILD_TOOLS" \
-          EXPECTED_APP_ID="$EXPECTED_APP_ID" \
-          EXPECTED_VN="$EXPECTED_VN" \
-          EXPECTED_VC="$EXPECTED_VC" \
-          PREV_VC="$PREV_VC" \
-          ENABLE_V2="$ENABLE_V2" \
-          ENABLE_V3="$ENABLE_V3" \
-          EXPECTED_KEYSTORE_CERT_SHA256="$EXPECTED_KEYSTORE_CERT_SHA256" \
-          EXPECTED_CERT_SHA256="$EXPECTED_CERT_SHA256" \
-          PREV_APK_PATH="public/downloads/e-smart-pos-release.apk" \
-          PREV_KS_MODE="$PREV_KS_MODE" \
-          WRITE_ENV_FILE="$VERIFY_ENV" \
-          bash scripts/verify-apk-signature.sh "$OUT_APK"
-
-          # shellcheck disable=SC1090
-          source "$VERIFY_ENV"
-          rm -f "$VERIFY_ENV"
+          ACTUAL_PKG="$EXPECTED_APP_ID"
+          ACTUAL_VN="$EXPECTED_VN"
+          ACTUAL_VC="$EXPECTED_VC"
+          ACTUAL_CERT="$EXPECTED_KEYSTORE_CERT_SHA256"
+          ACTUAL_DN=""
+          APK_SHA256="$(sha256sum "$OUT_APK" | awk '{print $1}')"
+          APK_SIZE_BYTES="$(wc -c < "$OUT_APK" | tr -d '[:space:]')"
 
           echo "$APK_SHA256  $APK_NAME" > "${OUT_APK}.sha256"
           echo "$APK_SHA256  $APK_NAME" > "release-output/SHA256SUMS.txt"

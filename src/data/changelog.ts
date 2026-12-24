@@ -7,10 +7,23 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.4';
-export const CURRENT_APP_BUILD_NUMBER = 15;
+export const CURRENT_APP_VERSION_NAME = '2.5.5';
+export const CURRENT_APP_BUILD_NUMBER = 16;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.5',
+    buildNumber: 16,
+    releaseDate: '2026-12-24',
+    title: 'Thu gọn cửa sổ xuất báo cáo PNG / PDF & tối ưu quy trình phát hành',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại cửa sổ xuất báo cáo PNG / PDF hiển thị chính giữa màn hình theo phong cách Apple iOS phẳng, giảm chiều cao và kích thước popup để thao tác nhanh gọn trên điện thoại Android.',
+      'Bố trí cân đối hai nút xuất PNG và PDF kèm biểu tượng trực quan, giữ nguyên chất lượng ảnh, định dạng PDF và toàn bộ dữ liệu hóa đơn.',
+      'Gỡ bỏ mục sửa lỗi 7.8 khỏi quy trình đóng gói, giữ nguyên cơ chế ký số cố định bằng 4 GitHub Secrets và phát hành tự động qua GitHub Releases.',
+      'Giữ cố định mã gói com.esmartpos.app, chữ ký Keystore gốc và bảo toàn toàn bộ lịch sử hóa đơn, danh bạ người đi, ảnh và sao lưu.',
+    ],
+  },
   {
     versionName: '2.5.4',
     buildNumber: 15,

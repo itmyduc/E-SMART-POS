@@ -250,57 +250,46 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
             <AppPopup
               isOpen={exportMenuOpen}
               onClose={() => setExportMenuOpen(false)}
-              variant="sheet"
+              variant="center"
+              surface="flat"
               size="sm"
+              containerClassName="w-[min(calc(100vw-2rem),310px)]"
               title="Xuất báo cáo"
-              subtitle={`${subtitleText} · ${periodLabel}`}
-              icon={<IconDownload className="w-4 h-4" />}
-              bodyClassName="p-4 space-y-2.5"
-              footer={
+              bodyClassName="p-3"
+            >
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setExportMenuOpen(false)}
-                  className="w-full min-h-[46px] rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#2C2C2E] hover:bg-slate-50 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                  disabled={exportingFormat !== null}
+                  onClick={() => void handleExport('png')}
+                  className="min-h-[82px] px-3 py-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.06] hover:bg-teal-50/80 dark:hover:bg-teal-500/15 active:scale-[0.97] disabled:opacity-50 flex flex-col items-center justify-center gap-1.5 transition-all"
                 >
-                  Hủy
+                  {exportingFormat === 'png' ? (
+                    <IconLoading className="w-5 h-5 animate-spin text-[#008080]" />
+                  ) : (
+                    <IconFileImage className="w-5 h-5 text-[#008080]" />
+                  )}
+                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight">
+                    PNG
+                  </span>
                 </button>
-              }
-            >
-              <button
-                type="button"
-                onClick={() => void handleExport('png')}
-                className="w-full min-h-[56px] px-3.5 py-3 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-slate-50/75 dark:bg-white/[0.05] hover:bg-teal-50/60 dark:hover:bg-teal-500/10 text-left flex items-center gap-3 transition-colors active:scale-[0.99]"
-              >
-                <IconTile tone="brand" size="md">
-                  <IconFileImage className="w-4 h-4" />
-                </IconTile>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Xuất ảnh PNG
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Hình ảnh biểu đồ sắc nét để lưu hoặc chia sẻ
-                  </div>
-                </div>
-              </button>
 
-              <button
-                type="button"
-                onClick={() => void handleExport('pdf')}
-                className="w-full min-h-[56px] px-3.5 py-3 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-slate-50/75 dark:bg-white/[0.05] hover:bg-sky-50/70 dark:hover:bg-sky-500/10 text-left flex items-center gap-3 transition-colors active:scale-[0.99]"
-              >
-                <IconTile tone="sky" size="md">
-                  <IconFileText className="w-4 h-4" />
-                </IconTile>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Xuất file PDF
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Tài liệu A4 tổng hợp biểu đồ & số liệu
-                  </div>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  disabled={exportingFormat !== null}
+                  onClick={() => void handleExport('pdf')}
+                  className="min-h-[82px] px-3 py-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.06] hover:bg-sky-50/80 dark:hover:bg-sky-500/15 active:scale-[0.97] disabled:opacity-50 flex flex-col items-center justify-center gap-1.5 transition-all"
+                >
+                  {exportingFormat === 'pdf' ? (
+                    <IconLoading className="w-5 h-5 animate-spin text-sky-600 dark:text-sky-400" />
+                  ) : (
+                    <IconFileText className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+                  )}
+                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight">
+                    PDF
+                  </span>
+                </button>
+              </div>
             </AppPopup>
           </div>
         </div>

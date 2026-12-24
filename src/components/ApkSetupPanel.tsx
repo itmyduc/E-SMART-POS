@@ -57,8 +57,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.5.4');
-  const [pkgVersionCode, setPkgVersionCode] = useState('15');
+  const [pkgVersionName, setPkgVersionName] = useState('2.5.5');
+  const [pkgVersionCode, setPkgVersionCode] = useState('16');
   const [pkgAlias, setPkgAlias] = useState('E-SMART-POS');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
@@ -127,10 +127,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.5.4';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.5.5';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '15';
+    : '16';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'E-SMART-POS';
 
@@ -171,8 +171,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.3).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 14) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 14).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 15) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 15).');
       return false;
     }
     setPkgError(null);
@@ -593,14 +593,14 @@ keytool -genkeypair -v \\
                         type="text"
                         value={pkgVersionName}
                         onChange={(e) => setPkgVersionName(e.target.value)}
-                        placeholder="2.5.4"
+                        placeholder="2.5.5"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                       <input
                         type="text"
                         value={pkgVersionCode}
                         onChange={(e) => setPkgVersionCode(e.target.value)}
-                        placeholder="15"
+                        placeholder="16"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                     </div>
