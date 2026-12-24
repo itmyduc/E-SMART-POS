@@ -2,13 +2,13 @@
   "appName": "E-SMART POS",
   "applicationId": "com.esmartpos.app",
   "packageName": "com.esmartpos.app",
-  "versionName": "2.5.3",
-  "versionCode": 14,
-  "previousVersionCode": 13,
+  "versionName": "2.5.4",
+  "versionCode": 15,
+  "previousVersionCode": 14,
   "apkFile": "e-smart-pos-release.apk",
-  "apkSizeBytes": 4616287,
-  "apkSizeLabel": "4.40 MB",
-  "apkSha256": "9f5b66fd26f50e6672e23f168f4a9aff25a4594f5b43c31cf877aaf07a5c4847",
+  "apkSizeBytes": 4620383,
+  "apkSizeLabel": "4.41 MB",
+  "apkSha256": "f78b5c459c395a0125869d92351ab2d65eca8fe2824bed4ee38c4b4fd03c810e",
   "apkBuildStatus": "signed_release_built",
   "signingStatus": "signed_verified_v1_v2_v3",
   "signingSchemes": [
@@ -25,5 +25,5 @@
   "allowBackup": true,
   "minSdkVersion": 22,
   "targetSdkVersion": 34,
-  "builtAtUtc": "2026-12-24T09:28:22.450891+00:00"
+  "builtAtUtc": "2026-12-24T10:33:07.638339+00:00"
 }

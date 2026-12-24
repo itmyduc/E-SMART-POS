@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  IconChevronLeft,
   IconClose,
   IconLoading,
   IconTile,
@@ -68,6 +69,10 @@ export interface AppPopupProps {
   customHeader?: React.ReactNode;
   hideHeader?: boolean;
   hideCloseButton?: boolean;
+  /** Render a compact iOS-style top-left Back button that invokes the same history-synced close handler */
+  showBackButton?: boolean;
+  /** Label displayed next to the Back chevron icon */
+  backLabel?: string;
   /** Disable closing via backdrop tap, Escape, or Android Back (e.g., mandatory TOS) */
   dismissible?: boolean;
   /** Temporarily pause Escape/backdrop/back handling while a child confirmation dialog is open */
@@ -101,6 +106,8 @@ export const AppPopup: React.FC<AppPopupProps> = ({
   customHeader,
   hideHeader = false,
   hideCloseButton = false,
+  showBackButton = false,
+  backLabel = 'Quay lại',
   dismissible = true,
   pauseDismiss = false,
   enableHistoryBack = true,
@@ -198,6 +205,14 @@ export const AppPopup: React.FC<AppPopupProps> = ({
 
     const handlePopState = () => {
       if (!pushedHistoryRef.current) return;
+      // Returning from a nested child popup back to THIS popup keeps history.state.__esmartPopupId === popupId.
+      // Ignore it so the parent popup stays open with all state preserved.
+      if (
+        typeof window !== 'undefined' &&
+        window.history.state?.__esmartPopupId === popupId
+      ) {
+        return;
+      }
       pushedHistoryRef.current = false;
       const isTopMost =
         activePopupStack[activePopupStack.length - 1] === popupId;
@@ -353,15 +368,41 @@ export const AppPopup: React.FC<AppPopupProps> = ({
             customHeader
           ) : (
             <div
-              className={`px-4 sm:px-5 py-3.5 ${headerBorderClass} flex items-center justify-between gap-2.5 shrink-0`}
+              className={`px-3.5 sm:px-5 py-3 ${headerBorderClass} flex items-center justify-between gap-2 shrink-0`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {icon && (
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                {showBackButton && dismissible && (
+                  <button
+                    type="button"
+                    onClick={requestClose}
+                    aria-label={backLabel}
+                    title={backLabel}
+                    className={`min-h-[38px] px-2 -ml-1 rounded-[10px] inline-flex items-center gap-0.5 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#008080] ${
+                      variant === 'media'
+                        ? 'text-white hover:bg-white/10 active:bg-white/20'
+                        : 'text-[#007070] dark:text-[#5EEAD4] hover:bg-[#008080]/[0.09] active:bg-[#008080]/[0.15]'
+                    }`}
+                  >
+                    <IconChevronLeft className="w-[18px] h-[18px] shrink-0 -ml-0.5" />
+                    <span>{backLabel}</span>
+                  </button>
+                )}
+                {!showBackButton && icon && (
                   <IconTile tone={iconTone} size="md" flat={isFlat}>
                     {icon}
                   </IconTile>
                 )}
-                <div className="min-w-0">
+                {showBackButton && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-px h-5 shrink-0 ${
+                      variant === 'media'
+                        ? 'bg-white/15'
+                        : 'bg-black/[0.08] dark:bg-white/[0.12]'
+                    }`}
+                  />
+                )}
+                <div className="min-w-0 flex-1">
                   {title && (
                     <h3
                       id={titleId}

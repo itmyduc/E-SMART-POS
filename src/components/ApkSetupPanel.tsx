@@ -28,7 +28,7 @@ export const APK_META = {
   downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.5.3 (build 14)',
+  version: '2.5.4 (build 15)',
   sizeLabel: '4.4 MB',
   signerDn:
     'CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
@@ -55,8 +55,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showBuildScript, setShowBuildScript] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.5.3');
-  const [pkgVersionCode, setPkgVersionCode] = useState('14');
+  const [pkgVersionName, setPkgVersionName] = useState('2.5.4');
+  const [pkgVersionCode, setPkgVersionCode] = useState('15');
   const [pkgAlias, setPkgAlias] = useState('esmartpos');
   const [pkgError, setPkgError] = useState<string | null>(null);
   const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
@@ -125,10 +125,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.5.3';
+  const sanitizedVersionName = pkgVersionName.trim() || '2.5.4';
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '14';
+    : '15';
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'esmartpos';
 
@@ -591,14 +591,14 @@ keytool -genkeypair -v \\
                         type="text"
                         value={pkgVersionName}
                         onChange={(e) => setPkgVersionName(e.target.value)}
-                        placeholder="2.5.3"
+                        placeholder="2.5.4"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                       <input
                         type="text"
                         value={pkgVersionCode}
                         onChange={(e) => setPkgVersionCode(e.target.value)}
-                        placeholder="14"
+                        placeholder="15"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                     </div>

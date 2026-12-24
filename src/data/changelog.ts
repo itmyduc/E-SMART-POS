@@ -7,10 +7,23 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.3';
-export const CURRENT_APP_BUILD_NUMBER = 14;
+export const CURRENT_APP_VERSION_NAME = '2.5.4';
+export const CURRENT_APP_BUILD_NUMBER = 15;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.4',
+    buildNumber: 15,
+    releaseDate: '2026-12-24',
+    title: 'Thiết kế lại trang Sao lưu & Quản lý sao lưu iOS 28, bổ sung nút Quay lại Xem JSON',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại trang Dữ liệu → Sao lưu dữ liệu → Sao lưu theo phong cách Apple iOS 28 Flat UI với 2 nút chính Sao lưu / Khôi phục nổi bật, thanh tác vụ nhanh dạng icon đồng đều và công tắc gạt kiểu iOS.',
+      'Thiết kế lại cửa sổ Quản lý sao lưu (Dữ liệu → Quản lý sao lưu → Quản lý) gọn gàng với thẻ danh sách phẳng, ô tìm kiếm nhanh, nút Dọn cũ và 5 nút icon thao tác đồng nhất kèm xác nhận xóa an toàn.',
+      'Bổ sung nút Quay lại (chevron-left) ở góc trên bên trái cửa sổ Xem JSON và sửa lỗi điều hướng lịch sử khi quay về từ popup con trên cả trình duyệt lẫn APK Android.',
+      'Nâng cấp quy trình GitHub Actions hỗ trợ phát hành tự động theo tag vX.X.X, kiểm tra versionCode an toàn và giữ cố định chữ ký Keystore gốc cùng toàn bộ dữ liệu người dùng.',
+    ],
+  },
   {
     versionName: '2.5.3',
     buildNumber: 14,

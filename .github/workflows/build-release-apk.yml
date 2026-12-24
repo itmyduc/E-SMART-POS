@@ -12,13 +12,13 @@ on:
         required: true
         default: 'com.esmartpos.app'
       version_name:
-        description: 'Version Name (VD: 2.5.3)'
+        description: 'Version Name (VD: 2.5.4)'
         required: true
-        default: '2.5.3'
+        default: '2.5.4'
       version_code:
-        description: 'Version Code (số nguyên tăng dần, VD: 14)'
+        description: 'Version Code (số nguyên tăng dần, VD: 15)'
         required: true
-        default: '14'
+        default: '15'
       signing_mode:
         description: 'Chế độ ký cố định từ 4 GitHub Secrets (không tự tạo Keystore mới)'
         required: true
@@ -91,6 +91,8 @@ jobs:
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
           GITHUB_EVENT_NAME_VAL: ${{ github.event_name }}
           GITHUB_REF_VAL: ${{ github.ref }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           if [ "$INPUT_APP_NAME" != "$FIXED_APP_NAME" ]; then
             echo "::error::Tên ứng dụng phải là '$FIXED_APP_NAME' (nhận được '$INPUT_APP_NAME')."
@@ -105,21 +107,64 @@ jobs:
           VERSION_CODE="$INPUT_VERSION_CODE"
           RELEASE_TAG=""
 
+          # Đọc versionCode lớn nhất từ GitHub Releases đã phát hành (để tránh trùng tag/hạ versionCode)
+          read -r MAX_REL_VC <<< "$(python3 - <<'PYEOF'
+          import json, os, re, urllib.request
+          repo = os.environ.get('GITHUB_REPOSITORY', '')
+          token = os.environ.get('GITHUB_TOKEN', '')
+          max_vc = 0
+          if repo and token:
+              req = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/releases?per_page=100',
+                  headers={'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json', 'User-Agent': 'esmart-pos-ci'}
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      rels = json.loads(resp.read().decode('utf-8'))
+                  for rel in rels:
+                      text = f"{rel.get('tag_name','')} {rel.get('name','')}"
+                      for m in re.finditer(r'(?:Build\s+|-b)(\d+)', text, re.I):
+                          max_vc = max(max_vc, int(m.group(1)))
+              except Exception:
+                  pass
+          print(max_vc)
+          PYEOF
+          )"
+          MAX_REL_VC="${MAX_REL_VC:-0}"
+
+          # Đọc thông tin APK hiện tại trong repo (nếu có)
+          REPO_VN=""
+          REPO_VC=0
+          if [ -f "public/release-info.json" ]; then
+            read -r REPO_VN REPO_VC <<< "$(python3 -c "import json; d=json.load(open('public/release-info.json')); print(d.get('versionName',''), d.get('versionCode',0))" 2>/dev/null || echo ' 0')"
+            REPO_VC="${REPO_VC:-0}"
+          fi
+
           if [ "$GITHUB_EVENT_NAME_VAL" = "push" ] && [[ "$GITHUB_REF_VAL" == refs/tags/* ]]; then
             RELEASE_TAG="${GITHUB_REF_VAL#refs/tags/}"
-            if [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+(\.[0-9]+)?)-b([0-9]+)$ ]]; then
+            if [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              VERSION_NAME="${BASH_REMATCH[1]}"
+              # Nếu repo đã chuẩn bị đúng versionName này và versionCode > MAX_REL_VC thì dùng luôn versionCode đó
+              if [ "$REPO_VN" = "$VERSION_NAME" ] && [ "$REPO_VC" -gt "$MAX_REL_VC" ]; then
+                VERSION_CODE="$REPO_VC"
+              else
+                BASE_VC="$MAX_REL_VC"
+                if [ "$REPO_VC" -gt "$BASE_VC" ]; then BASE_VC="$REPO_VC"; fi
+                VERSION_CODE=$((BASE_VC + 1))
+              fi
+            elif [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+(\.[0-9]+)?)-b([0-9]+)$ ]]; then
               VERSION_NAME="${BASH_REMATCH[1]}"
               VERSION_CODE="${BASH_REMATCH[3]}"
             else
-              echo "::error::Tag push '$RELEASE_TAG' phải theo định dạng vX.Y.Z-bN (VD: v2.5.0-b11)."
+              echo "::error::Tag push '$RELEASE_TAG' phải theo định dạng vX.X.X (VD: v2.5.4) hoặc vX.X.X-bN."
               exit 1
             fi
           fi
 
-          VERSION_NAME="${VERSION_NAME:-2.5.3}"
-          VERSION_CODE="${VERSION_CODE:-14}"
+          VERSION_NAME="${VERSION_NAME:-2.5.4}"
+          VERSION_CODE="${VERSION_CODE:-15}"
           if [ -z "$RELEASE_TAG" ]; then
-            RELEASE_TAG="v${VERSION_NAME}-b${VERSION_CODE}"
+            RELEASE_TAG="v${VERSION_NAME}"
           fi
 
           if ! [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
@@ -139,16 +184,25 @@ jobs:
           echo "app_id=${FIXED_APP_ID}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "max_rel_vc=${MAX_REL_VC}" >> "$GITHUB_OUTPUT"
+          echo "repo_vn=${REPO_VN}" >> "$GITHUB_OUTPUT"
+          echo "repo_vc=${REPO_VC}" >> "$GITHUB_OUTPUT"
           echo "apk_name=e-smart-pos-release.apk" >> "$GITHUB_OUTPUT"
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           echo "signing_mode=${INPUT_SIGNING_MODE}" >> "$GITHUB_OUTPUT"
           echo "enable_v2=${INPUT_ENABLE_V2}" >> "$GITHUB_OUTPUT"
           echo "enable_v3=${INPUT_ENABLE_V3}" >> "$GITHUB_OUTPUT"
 
-      - name: 3. Kiểm tra versionCode so với bản trước
+      - name: 3. Kiểm tra versionCode & chống ghi đè bản phát hành trước
         id: prev
         env:
+          NEW_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           NEW_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          MAX_REL_VC: ${{ steps.meta.outputs.max_rel_vc }}
+          REPO_VN: ${{ steps.meta.outputs.repo_vn }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
@@ -161,13 +215,51 @@ jobs:
             PREV_VC="${PREV_VC:-0}"
           fi
 
-          if [ "$NEW_VERSION_CODE" -le "$PREV_VC" ]; then
-            echo "::error::versionCode mới ($NEW_VERSION_CODE) phải lớn hơn phiên bản trước đó ($PREV_VC)."
+          # Chặn ghi đè tag GitHub Release đã xuất bản
+          TAG_EXISTS=$(python3 - <<'PYEOF'
+          import os, urllib.error, urllib.request
+          repo = os.environ.get('GITHUB_REPOSITORY', '')
+          token = os.environ.get('GITHUB_TOKEN', '')
+          tag = os.environ.get('RELEASE_TAG', '')
+          if repo and token and tag:
+              req = urllib.request.Request(
+                  f'https://api.github.com/repos/{repo}/releases/tags/{tag}',
+                  headers={'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json', 'User-Agent': 'esmart-pos-ci'}
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      print('yes' if resp.status == 200 else 'no')
+              except urllib.error.HTTPError as e:
+                  print('no' if e.code == 404 else 'no')
+              except Exception:
+                  print('no')
+          else:
+              print('no')
+          PYEOF
+          )
+          if [ "$TAG_EXISTS" = "yes" ]; then
+            echo "::error::GitHub Release với tag '$RELEASE_TAG' đã tồn tại! Dừng phát hành để không ghi đè bản trước."
+            exit 1
+          fi
+
+          # Chặn hạ versionCode so với GitHub Release đã phát hành
+          if [ "$NEW_VERSION_CODE" -le "$MAX_REL_VC" ]; then
+            echo "::error::versionCode mới ($NEW_VERSION_CODE) phải lớn hơn bản GitHub Release trước đó ($MAX_REL_VC)."
+            exit 1
+          fi
+
+          # Chặn hạ versionCode so với APK hiện có trong repo (chỉ cho phép bằng khi cùng versionName đang chuẩn bị phát hành)
+          if [ "$NEW_VERSION_CODE" -lt "$PREV_VC" ]; then
+            echo "::error::versionCode mới ($NEW_VERSION_CODE) nhỏ hơn APK trong repo ($PREV_VC)."
+            exit 1
+          fi
+          if [ "$NEW_VERSION_CODE" -eq "$PREV_VC" ] && [ "$NEW_VERSION_NAME" != "$REPO_VN" ]; then
+            echo "::error::versionCode mới ($NEW_VERSION_CODE) trùng với APK cũ ($PREV_VC / $REPO_VN). Hãy tăng versionCode!"
             exit 1
           fi
 
           echo "prev_version_code=${PREV_VC}" >> "$GITHUB_OUTPUT"
-          echo "Kiểm tra versionCode hợp lệ: $NEW_VERSION_CODE > $PREV_VC"
+          echo "Kiểm tra versionCode hợp lệ: $NEW_VERSION_CODE (prev APK: $PREV_VC, max GitHub Release: $MAX_REL_VC, tag: $RELEASE_TAG)"
 
       - name: 4. Giải mã & Xác thực Keystore cố định (4 GitHub Secrets)
         id: keystore
@@ -415,7 +507,7 @@ jobs:
           ACTUAL_VC=$(echo "$BADGING_OUT" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
           ACTUAL_VN=$(echo "$BADGING_OUT" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
 
-          if [ "$ACTUAL_PKG" != "$EXPECTED_APP_ID" ] || [ "$ACTUAL_VC" != "$EXPECTED_VC" ] || [ "$ACTUAL_VC" -le "$PREV_VC" ] || [ "$ACTUAL_VN" != "$EXPECTED_VN" ]; then
+          if [ "$ACTUAL_PKG" != "$EXPECTED_APP_ID" ] || [ "$ACTUAL_VC" != "$EXPECTED_VC" ] || [ "$ACTUAL_VC" -lt "$PREV_VC" ] || [ "$ACTUAL_VN" != "$EXPECTED_VN" ]; then
             echo "::error::Thông tin APK ($ACTUAL_PKG / $ACTUAL_VN / $ACTUAL_VC) không hợp lệ."
             exit 1
           fi
@@ -488,6 +580,42 @@ jobs:
             release-output/release-info.json
           retention-days: 30
 
+      - name: Chuẩn bị Release Notes
+        id: notes
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APP_ID: ${{ steps.meta.outputs.app_id }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
+          CERT_SHA256: ${{ steps.verify.outputs.cert_sha256 }}
+          KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
+          KS_MODE: ${{ steps.keystore.outputs.ks_mode }}
+          KS_FORMAT: ${{ steps.keystore.outputs.ks_format }}
+          KEY_ALG: ${{ steps.keystore.outputs.key_alg }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          DIRECT_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${APK_NAME}"
+          {
+            if [ -f "docs/RELEASE_NOTES.md" ]; then
+              cat docs/RELEASE_NOTES.md
+              echo ""
+            else
+              echo "### Bản cập nhật E-SMART POS v${VERSION_NAME} (Build ${VERSION_CODE})"
+              echo ""
+            fi
+            echo "---"
+            echo "### Thông tin đóng gói & chữ ký số"
+            echo "- **Phiên bản:** v${VERSION_NAME} (Build ${VERSION_CODE})"
+            echo "- **Package ID:** \`${APP_ID}\`"
+            echo "- **Tải APK trực tiếp:** ${DIRECT_URL}"
+            echo "- **APK SHA-256:** \`${APK_SHA256}\`"
+            echo "- **Signing Cert SHA-256:** \`${CERT_SHA256}\`"
+            echo "- **Keystore Alias / Mode:** \`${KEY_ALIAS}\` (\`${KS_MODE}\`, \`${KS_FORMAT}\`, \`${KEY_ALG}\`)"
+            echo "- **Khả năng cập nhật:** Giữ cố định \`applicationId = ${APP_ID}\`, \`android:allowBackup=\"true\"\`, cài đặt cập nhật đè trực tiếp không mất dữ liệu."
+          } > release-output/RELEASE_NOTES_FINAL.md
+
       - name: 9. Tạo GitHub Release và đính kèm APK
         uses: softprops/action-gh-release@v2
         env:
@@ -495,14 +623,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
           name: "E-SMART POS v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }})"
-          body: |
-            ### Bản cập nhật E-SMART POS v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }})
-            - **Package ID:** `${{ steps.meta.outputs.app_id }}`
-            - **APK File:** `${{ steps.meta.outputs.apk_name }}`
-            - **APK SHA-256:** `${{ steps.verify.outputs.apk_sha256 }}`
-            - **Signing Cert SHA-256:** `${{ steps.verify.outputs.cert_sha256 }}`
-            - **Keystore Alias / Mode:** `${{ steps.keystore.outputs.key_alias }}` (`${{ steps.keystore.outputs.ks_mode }}`, `${{ steps.keystore.outputs.ks_format }}`, `${{ steps.keystore.outputs.key_alg }}`)
-            - **Bảo toàn dữ liệu:** Giữ nguyên `applicationId = com.esmartpos.app`, `android:allowBackup="true"`. Lưu ý sao lưu dữ liệu trong ứng dụng trước khi gỡ bản cũ nếu chuyển đổi chứng chỉ ký.
+          body_path: release-output/RELEASE_NOTES_FINAL.md
           files: |
             release-output/*.apk
             release-output/*.sha256
