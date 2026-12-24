@@ -245,7 +245,6 @@ export function resolveConfiguredGithubRepo(
   const viteRepoRaw = (envOverride.VITE_GITHUB_REPO || '').trim();
 
   const rawEnvPairs: Array<{ label: string; value: string }> = [
-    { label: 'GITHUB_REPOSITORY', value: (envOverride.GITHUB_REPOSITORY || '').trim() },
     {
       label: 'GITHUB_REPO',
       value:
@@ -253,7 +252,7 @@ export function resolveConfiguredGithubRepo(
           ? `${envOwner}/${envRepoRaw}`
           : envRepoRaw,
     },
-    { label: 'VITE_GITHUB_REPOSITORY', value: (envOverride.VITE_GITHUB_REPOSITORY || '').trim() },
+    { label: 'GITHUB_REPOSITORY', value: (envOverride.GITHUB_REPOSITORY || '').trim() },
     {
       label: 'VITE_GITHUB_REPO',
       value:
@@ -261,6 +260,7 @@ export function resolveConfiguredGithubRepo(
           ? `${envOwner}/${viteRepoRaw}`
           : viteRepoRaw,
     },
+    { label: 'VITE_GITHUB_REPOSITORY', value: (envOverride.VITE_GITHUB_REPOSITORY || '').trim() },
   ];
 
   let rawInvalidCandidate: string | null = null;
@@ -271,7 +271,7 @@ export function resolveConfiguredGithubRepo(
       return { repo: slug, source: `env:${item.label}`, rawInvalidCandidate: null };
     }
     if (!rawInvalidCandidate) {
-      rawInvalidCandidate = `${item.label}=${item.value}`;
+      rawInvalidCandidate = item.label;
     }
   }
 
@@ -953,6 +953,7 @@ function pickPreferredApkAsset(assets: GithubAssetRaw[]): GithubAssetRaw | null 
     (a) =>
       typeof a?.name === 'string' &&
       a.name.toLowerCase().endsWith('.apk') &&
+      (typeof a.size !== 'number' || a.size > 0) &&
       (Boolean(a.browser_download_url) || Boolean(a.url))
   );
   if (apkAssets.length === 0) return null;
@@ -1268,14 +1269,14 @@ export async function fetchGithubReleasesPayload(options?: {
       maxRetryWaitMs,
     });
 
+    let allReleases: GithubReleaseRaw[] = [];
     let releasesList: GithubReleaseRaw[] = [];
     let usedCache = listResult.ok ? listResult.fromCache : false;
     let latestRateLimit = repoResult.ok ? repoResult.rateLimit : trackedRateLimit;
 
     if (listResult.ok) {
-      releasesList = Array.isArray(listResult.data)
-        ? listResult.data.filter((r) => Boolean(r && !r.draft))
-        : [];
+      allReleases = Array.isArray(listResult.data) ? listResult.data : [];
+      releasesList = allReleases.filter((r) => Boolean(r && !r.draft));
       latestRateLimit = listResult.rateLimit;
     } else {
       return {
@@ -1291,13 +1292,13 @@ export async function fetchGithubReleasesPayload(options?: {
       };
     }
 
-    if (releasesList.length === 0) {
+    if (allReleases.length === 0) {
       return {
         ok: false,
         httpStatus: 404,
         errorCode: 'NO_RELEASE_FOUND',
-        error: 'Không tìm thấy Repository hoặc Release.',
-        guidance: `Repository "${repo}" đã kết nối thành công nhưng chưa có bản phát hành GitHub Release công khai (non-draft) nào.`,
+        error: 'Chưa có Release nào trong Repository.',
+        guidance: `Repository "${repo}" đã kết nối thành công nhưng chưa có bản phát hành GitHub Release nào.`,
         repository: repo,
         tokenConfigured,
         rateLimit: latestRateLimit,
@@ -1305,7 +1306,21 @@ export async function fetchGithubReleasesPayload(options?: {
       };
     }
 
-    const release = releasesList[0];
+    if (releasesList.length === 0) {
+      return {
+        ok: false,
+        httpStatus: 404,
+        errorCode: 'RELEASE_UNPUBLISHED',
+        error: 'Release chưa được xuất bản (chỉ có bản nháp Draft).',
+        guidance: `Repository "${repo}" có bản nháp nhưng chưa có GitHub Release nào ở trạng thái Published.`,
+        repository: repo,
+        tokenConfigured,
+        rateLimit: latestRateLimit,
+        cachedFallback: cachedPayloadEntry?.payload ?? null,
+      };
+    }
+
+    const release = releasesList.find((r) => !r.prerelease) || releasesList[0];
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const apkAsset = pickPreferredApkAsset(assets);
     const metaAsset = assets.find((a) => a.name === 'release-info.json');
@@ -1418,6 +1433,44 @@ export async function fetchGithubReleasesPayload(options?: {
   }
 }
 
+export interface GithubEnvVariablesStatus {
+  GITHUB_REPO: { configured: boolean; valid: boolean; repository: string | null };
+  VITE_GITHUB_REPO: { configured: boolean; valid: boolean; repository: string | null };
+  GITHUB_REPOSITORY: { configured: boolean; valid: boolean; repository: string | null };
+  GITHUB_TOKEN: { configured: boolean; valid: boolean | null };
+}
+
+export function inspectGithubEnvVariables(
+  envOverride: NodeJS.ProcessEnv = process.env,
+  tokenValid: boolean | null = null
+): GithubEnvVariablesStatus {
+  const envOwner = (envOverride.GITHUB_OWNER || envOverride.VITE_GITHUB_OWNER || '').trim();
+  const inspectRepoVar = (rawInput: string | undefined) => {
+    const raw = (rawInput || '').trim();
+    if (!raw) {
+      return { configured: false, valid: false, repository: null };
+    }
+    const candidate = !raw.includes('/') && envOwner ? `${envOwner}/${raw}` : raw;
+    const slug = normalizeGithubRepoSlug(candidate);
+    return {
+      configured: true,
+      valid: Boolean(slug),
+      repository: slug,
+    };
+  };
+
+  const token = getServerGithubToken(envOverride);
+  return {
+    GITHUB_REPO: inspectRepoVar(envOverride.GITHUB_REPO),
+    VITE_GITHUB_REPO: inspectRepoVar(envOverride.VITE_GITHUB_REPO),
+    GITHUB_REPOSITORY: inspectRepoVar(envOverride.GITHUB_REPOSITORY),
+    GITHUB_TOKEN: {
+      configured: Boolean(token),
+      valid: token ? tokenValid : null,
+    },
+  };
+}
+
 export async function checkGithubConnectionStatus(options?: {
   force?: boolean;
   env?: NodeJS.ProcessEnv;
@@ -1435,6 +1488,8 @@ export async function checkGithubConnectionStatus(options?: {
     fetchImpl,
   });
 
+  const envVars = inspectGithubEnvVariables(env, tokenCheck.tokenValid);
+
   const syncResult = await fetchGithubReleasesPayload({
     force,
     env,
@@ -1445,6 +1500,28 @@ export async function checkGithubConnectionStatus(options?: {
 
   if (syncResult.ok) {
     const p = syncResult.payload;
+    if (!p.apkAsset) {
+      return {
+        ok: false,
+        checkedAt: new Date().toISOString(),
+        repository: p.repository,
+        repositorySource: p.repositorySource,
+        isPrivateRepo: p.isPrivateRepo,
+        tokenConfigured: tokenCheck.tokenConfigured,
+        tokenValid: tokenCheck.tokenValid,
+        tokenMessage: tokenCheck.message,
+        envVars,
+        rateLimit: p.rateLimit,
+        releaseCount: p.recentReleases.length,
+        latestTag: p.tagName,
+        latestVersionName: p.versionName,
+        latestVersionCode: p.versionCode,
+        latestApkName: null,
+        errorCode: 'NO_APK_ASSET',
+        error: 'Không tìm thấy tệp APK trong Release Assets.',
+        guidance: `Bản phát hành ${p.tagName} chưa đính kèm tệp .apk hợp lệ trong mục Assets. Hãy chờ GitHub Actions hoàn tất đóng gói rồi thử lại.`,
+      };
+    }
     return {
       ok: true,
       checkedAt: new Date().toISOString(),
@@ -1454,12 +1531,13 @@ export async function checkGithubConnectionStatus(options?: {
       tokenConfigured: tokenCheck.tokenConfigured,
       tokenValid: tokenCheck.tokenValid,
       tokenMessage: tokenCheck.message,
+      envVars,
       rateLimit: p.rateLimit,
       releaseCount: p.recentReleases.length,
       latestTag: p.tagName,
       latestVersionName: p.versionName,
       latestVersionCode: p.versionCode,
-      latestApkName: p.apkAsset?.name || null,
+      latestApkName: p.apkAsset.name,
       errorCode: null,
       error: null,
       guidance: null,
@@ -1475,6 +1553,7 @@ export async function checkGithubConnectionStatus(options?: {
     tokenConfigured: tokenCheck.tokenConfigured,
     tokenValid: tokenCheck.tokenValid,
     tokenMessage: tokenCheck.message,
+    envVars,
     rateLimit: syncResult.rateLimit,
     releaseCount: 0,
     latestTag: null,

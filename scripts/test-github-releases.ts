@@ -174,9 +174,18 @@ async function runTests() {
     throw new Error(`Unexpected URL: ${url}`);
   };
 
+  assert.equal(
+    resolveConfiguredGithubRepo({ GITHUB_REPO: 'itmyduc/E-SMART-POS', GITHUB_REPOSITORY: 'org-a/app-a' }).source,
+    'env:GITHUB_REPO'
+  );
+
   const privStatus = await checkGithubConnectionStatus({
     force: true,
-    env: { GITHUB_REPOSITORY: 'priv-org/priv-app', GITHUB_TOKEN: fakeToken },
+    env: {
+      GITHUB_REPO: 'priv-org/priv-app',
+      VITE_GITHUB_REPO: 'priv-org/priv-app',
+      GITHUB_TOKEN: fakeToken,
+    },
     fetchImpl: privateFetch,
   });
   assert.equal(sawAuthHeader, `Bearer ${fakeToken}`);
@@ -184,11 +193,15 @@ async function runTests() {
   assert.equal(privStatus.isPrivateRepo, true);
   assert.equal(privStatus.tokenConfigured, true);
   assert.equal(privStatus.tokenValid, true);
+  assert.equal(privStatus.repositorySource, 'env:GITHUB_REPO');
+  assert.equal(privStatus.envVars?.GITHUB_REPO.valid, true);
+  assert.equal(privStatus.envVars?.VITE_GITHUB_REPO.valid, true);
+  assert.equal(privStatus.envVars?.GITHUB_TOKEN.configured, true);
   assert.equal(JSON.stringify(privStatus).includes(fakeToken), false);
 
   const privRel = await fetchGithubReleasesPayload({
     force: true,
-    env: { GITHUB_REPOSITORY: 'priv-org/priv-app', GITHUB_TOKEN: fakeToken },
+    env: { GITHUB_REPO: 'priv-org/priv-app', GITHUB_TOKEN: fakeToken },
     fetchImpl: privateFetch,
   });
   assert.equal(privRel.ok, true);
@@ -351,6 +364,96 @@ async function runTests() {
     assert.equal(resNetErr.error, 'Không thể kết nối GitHub.');
     assert.ok(resNetErr.cachedFallback !== null);
   }
+
+  // Empty releases -> NO_RELEASE_FOUND
+  resetServerGithubCachesForTest();
+  const resNoRelease = await fetchGithubReleasesPayload({
+    env: { GITHUB_REPO: 'empty-org/empty-app', GITHUB_TOKEN: fakeToken },
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.endsWith('/repos/empty-org/empty-app')) {
+        return jsonResponse({ private: true }, 200);
+      }
+      return jsonResponse([], 200);
+    },
+  });
+  assert.equal(resNoRelease.ok, false);
+  if (!resNoRelease.ok) {
+    assert.equal(resNoRelease.errorCode, 'NO_RELEASE_FOUND');
+  }
+
+  // Draft-only releases -> RELEASE_UNPUBLISHED
+  resetServerGithubCachesForTest();
+  const resDraftOnly = await fetchGithubReleasesPayload({
+    env: { GITHUB_REPO: 'draft-org/draft-app', GITHUB_TOKEN: fakeToken },
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.endsWith('/repos/draft-org/draft-app')) {
+        return jsonResponse({ private: true }, 200);
+      }
+      return jsonResponse(
+        [
+          {
+            id: 202,
+            tag_name: 'v2.5.12',
+            name: 'Draft release',
+            draft: true,
+            prerelease: false,
+            assets: [],
+          },
+        ],
+        200
+      );
+    },
+  });
+  assert.equal(resDraftOnly.ok, false);
+  if (!resDraftOnly.ok) {
+    assert.equal(resDraftOnly.errorCode, 'RELEASE_UNPUBLISHED');
+  }
+
+  // Release with 0-byte / missing APK asset -> checkGithubConnectionStatus reports ok:false + NO_APK_ASSET
+  resetServerGithubCachesForTest();
+  const noApkStatus = await checkGithubConnectionStatus({
+    force: true,
+    env: { GITHUB_REPO: 'noapk-org/noapk-app', GITHUB_TOKEN: fakeToken },
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.endsWith('/rate_limit')) {
+        return jsonResponse(
+          { resources: { core: { limit: 5000, remaining: 4990, used: 10, reset: 1999999999 } } },
+          200
+        );
+      }
+      if (url.endsWith('/repos/noapk-org/noapk-app')) {
+        return jsonResponse({ private: true }, 200);
+      }
+      return jsonResponse(
+        [
+          {
+            id: 303,
+            tag_name: 'v2.5.12',
+            name: 'No APK yet',
+            draft: false,
+            prerelease: false,
+            published_at: '2026-12-24T17:50:00Z',
+            assets: [
+              {
+                id: 1,
+                name: 'broken.apk',
+                size: 0,
+                browser_download_url: 'https://github.com/noapk-org/noapk-app/releases/download/v2.5.12/broken.apk',
+              },
+            ],
+          },
+        ],
+        200
+      );
+    },
+  });
+  assert.equal(noApkStatus.ok, false);
+  assert.equal(noApkStatus.errorCode, 'NO_APK_ASSET');
+  assert.equal(noApkStatus.tokenValid, true);
+  assert.equal(noApkStatus.latestApkName, null);
 
   console.log('ALL GITHUB SYNC UNIT TESTS PASSED!');
 }

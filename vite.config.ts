@@ -10,10 +10,10 @@ function readBuildVersionMetadata() {
   let buildNumber = 17;
   let githubRepo: string | null =
     (
-      process.env.VITE_GITHUB_REPOSITORY ||
       process.env.VITE_GITHUB_REPO ||
-      process.env.GITHUB_REPOSITORY ||
       process.env.GITHUB_REPO ||
+      process.env.VITE_GITHUB_REPOSITORY ||
+      process.env.GITHUB_REPOSITORY ||
       ''
     ).trim() || null;
 

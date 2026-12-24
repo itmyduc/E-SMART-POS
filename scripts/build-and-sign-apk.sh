@@ -200,7 +200,11 @@ rm -rf "$PROBE_DIR"
 echo "Xac nhan Keystore co dinh hop le: format=$KEYSTORE_FORMAT_LABEL, mode=$KEYSTORE_MODE_LABEL, Cert SHA-256=$KS_CERT_SHA256 (alias: $KEY_ALIAS)"
 
 echo "1/4 Building web bundle..."
-VITE_GITHUB_REPOSITORY="${VITE_GITHUB_REPOSITORY:-${GITHUB_REPOSITORY:-}}" VITE_GITHUB_REPO="${VITE_GITHUB_REPO:-${GITHUB_REPO:-${GITHUB_REPOSITORY:-}}}" npm run build
+VITE_GITHUB_REPOSITORY="${VITE_GITHUB_REPOSITORY:-${GITHUB_REPOSITORY:-}}" \
+VITE_GITHUB_REPO="${VITE_GITHUB_REPO:-${GITHUB_REPO:-${GITHUB_REPOSITORY:-}}}" \
+VITE_API_BASE_URL="${VITE_API_BASE_URL:-${VITE_APP_URL:-}}" \
+VITE_APP_URL="${VITE_APP_URL:-}" \
+npm run build
 rm -rf dist/downloads
 
 echo "2/4 Syncing Capacitor 6 Android project ($APP_ID - $APP_NAME)..."

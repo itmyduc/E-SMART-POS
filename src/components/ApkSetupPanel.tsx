@@ -38,8 +38,12 @@ import {
   formatRateLimitResetLabel,
   formatReleaseDateVi,
   getCachedGithubRelease,
+  getConfiguredBackendBaseUrl,
   getInstalledAppVersion,
+  getSavedBackendApiBaseUrl,
   getShareableApkDownloadUrl,
+  isRunningInNativeShell,
+  saveBackendApiBaseUrl,
 } from '../utils/githubReleases';
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { DEFAULT_IMAGES_FOLDER_LABEL } from '../utils/storagePaths';
@@ -93,10 +97,18 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     () => getCachedGithubRelease()
   );
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncErrorCode, setSyncErrorCode] = useState<string | null>(null);
   const [syncGuidance, setSyncGuidance] = useState<string | null>(null);
   const [syncRateLimit, setSyncRateLimit] = useState<GithubRateLimitInfo | null>(null);
   const [syncTokenConfigured, setSyncTokenConfigured] = useState<boolean | null>(null);
   const [isUsingCachedFallback, setIsUsingCachedFallback] = useState(false);
+
+  // Optional HTTPS backend URL input (needed on standalone APK if not baked in at build time)
+  const [backendUrlInput, setBackendUrlInput] = useState<string>(
+    () => getSavedBackendApiBaseUrl() || getConfiguredBackendBaseUrl() || ''
+  );
+  const [backendUrlFeedback, setBackendUrlFeedback] = useState<string | null>(null);
+  const [showBackendConfig, setShowBackendConfig] = useState(false);
 
   // Diagnostic "Kiểm tra kết nối GitHub" state
   const [isTestingConnection, setIsTestingConnection] = useState(false);
@@ -117,6 +129,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const checkLatestRelease = useCallback(async (force = false) => {
     setIsCheckingRelease(true);
     setSyncError(null);
+    setSyncErrorCode(null);
     setSyncGuidance(null);
     setSyncRateLimit(null);
     setSyncTokenConfigured(null);
@@ -141,6 +154,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       });
       if (err instanceof GithubReleaseSyncError) {
         setSyncError(err.message);
+        setSyncErrorCode(err.code || 'SYNC_ERROR');
         setSyncGuidance(err.guidance || null);
         setSyncRateLimit(err.rateLimit || null);
         setSyncTokenConfigured(
@@ -148,13 +162,32 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
         );
       } else if (err instanceof Error) {
         setSyncError(err.message);
+        setSyncErrorCode('SYNC_ERROR');
       } else {
         setSyncError('Không thể kết nối GitHub.');
+        setSyncErrorCode('NETWORK_ERROR');
       }
     } finally {
       setIsCheckingRelease(false);
     }
   }, []);
+
+  const handleSaveBackendApiUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = saveBackendApiBaseUrl(backendUrlInput);
+    if (!res.ok) {
+      setBackendUrlFeedback(res.error || 'URL máy chủ không hợp lệ.');
+      return;
+    }
+    setBackendUrlInput(res.origin || '');
+    setBackendUrlFeedback(
+      res.origin
+        ? `Đã lưu máy chủ API: ${res.origin}`
+        : 'Đã xóa cấu hình máy chủ tùy chỉnh.'
+    );
+    setShowBackendConfig(false);
+    void checkLatestRelease(true);
+  };
 
   const handleTestGithubConnection = async () => {
     if (isTestingConnection) return;
@@ -297,7 +330,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return;
     }
     const res = bridge.installDownloadedApk(downloadedApkFile);
-    if (res === 'NEED_PERMISSION') {
+    if (res === 'NEED_PERMISSION' || res === 'INSTALL_PERMISSION_REQUIRED') {
       setCanInstallPackages(false);
       setInstallNotice(
         'Đang mở Cài đặt Android để cấp quyền cài đặt APK. Sau khi bật, quay lại và nhấn "Xác nhận cài đặt bản cập nhật".'
@@ -420,6 +453,33 @@ keytool -genkeypair -v \\
 
   const isDownloading = downloadProgress.phase === 'downloading';
 
+  const isNativeApkShell = isRunningInNativeShell();
+  const hasSavedBackendUrl = Boolean(getSavedBackendApiBaseUrl());
+
+  const getSyncErrorTitle = (code: string | null, fallbackMsg: string): string => {
+    switch (code) {
+      case 'BACKEND_NOT_CONFIGURED':
+        return 'Máy chủ chưa được cấu hình';
+      case 'REPO_NOT_FOUND':
+      case 'REPO_NOT_FOUND_OR_PRIVATE':
+      case 'INVALID_REPO_FORMAT':
+      case 'REPO_NOT_CONFIGURED':
+        return 'Repository không tồn tại';
+      case 'GITHUB_FORBIDDEN':
+      case 'GITHUB_TOKEN_INVALID':
+        return 'Không có quyền truy cập';
+      case 'NO_RELEASE_FOUND':
+      case 'RELEASE_UNPUBLISHED':
+        return 'Chưa có Release';
+      case 'NO_APK_ASSET':
+        return 'Không tìm thấy APK';
+      case 'GITHUB_RATE_LIMITED':
+        return 'GitHub API hết hạn mức';
+      default:
+        return fallbackMsg;
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Section 1: Official GitHub Releases APK Sync & Direct Update */}
@@ -473,19 +533,29 @@ keytool -genkeypair -v \\
         </div>
 
         <div className="p-4 sm:p-5 space-y-3.5">
-          {/* Status Banner */}
+          {/* Status Banner (Covers all 8 distinct GitHub sync & auth states) */}
           {isCheckingRelease ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 flex items-center gap-2.5 text-xs text-slate-700">
               <IconLoading className="w-4 h-4 text-[#008080] animate-spin shrink-0" />
-              <span>Đang kiểm tra bản phát hành mới nhất trên GitHub Releases...</span>
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-semibold text-slate-900">Đang kết nối GitHub...</div>
+                <p className="text-slate-600">
+                  Đang đồng bộ danh sách Release và kiểm tra quyền truy cập Repository qua máy chủ.
+                </p>
+              </div>
             </div>
           ) : syncError ? (
-            <div className="rounded-xl border border-red-200 bg-red-50/85 px-3.5 py-3 space-y-2 text-xs text-red-900">
+            <div className="rounded-xl border border-red-200 bg-red-50/85 px-3.5 py-3 space-y-2.5 text-xs text-red-900">
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-start gap-2 min-w-0">
                   <IconError className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
                   <div className="min-w-0 space-y-1 leading-relaxed">
-                    <div className="font-semibold">{syncError}</div>
+                    <div className="font-semibold">
+                      {getSyncErrorTitle(syncErrorCode, syncError)}
+                    </div>
+                    {getSyncErrorTitle(syncErrorCode, syncError) !== syncError && (
+                      <p className="font-medium text-red-900/95">{syncError}</p>
+                    )}
                     {syncGuidance && (
                       <p className="text-red-800/95">{syncGuidance}</p>
                     )}
@@ -499,11 +569,12 @@ keytool -genkeypair -v \\
                             : ''}
                         </p>
                       )}
-                    {syncTokenConfigured === false && (
-                      <p className="text-[11px] text-red-900/95 bg-white/75 border border-red-200/80 rounded-lg px-2.5 py-1.5">
-                        Hướng dẫn: Thiết lập <code className="font-mono font-semibold">GITHUB_TOKEN</code> phía máy chủ (Fine-grained PAT chỉ cần quyền <span className="font-medium">Metadata: Read-only</span> &amp; <span className="font-medium">Contents: Read-only</span>) cùng <code className="font-mono font-semibold">GITHUB_REPO</code> / <code className="font-mono font-semibold">VITE_GITHUB_REPO</code>.
-                      </p>
-                    )}
+                    {syncTokenConfigured === false &&
+                      syncErrorCode !== 'BACKEND_NOT_CONFIGURED' && (
+                        <p className="text-[11px] text-red-900/95 bg-white/75 border border-red-200/80 rounded-lg px-2.5 py-1.5">
+                          Hướng dẫn: Thiết lập <code className="font-mono font-semibold">GITHUB_TOKEN</code> phía máy chủ (Fine-grained PAT chỉ cần quyền <span className="font-medium">Metadata: Read-only</span> &amp; <span className="font-medium">Contents: Read-only</span>) cùng <code className="font-mono font-semibold">GITHUB_REPO</code> / <code className="font-mono font-semibold">VITE_GITHUB_REPO</code>.
+                        </p>
+                      )}
                     {isUsingCachedFallback && releaseInfo && (
                       <p className="text-amber-900 bg-amber-100/70 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-1">
                         Đang hiển thị bản phát hành đã lưu gần nhất ({releaseInfo.tagName}) từ lúc{' '}
@@ -521,27 +592,33 @@ keytool -genkeypair -v \\
                 </button>
               </div>
             </div>
-          ) : comparisonStatus === 'update-available' ? (
-            <div className="rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-teal-950">
-              <IconSuccess className="w-4 h-4 text-[#008080] mt-0.5 shrink-0" />
-              <div className="min-w-0 space-y-0.5 leading-relaxed">
-                <div className="font-semibold">
-                  Có phiên bản mới: {releaseVersionLabel}
-                </div>
-                <p>
-                  Sẵn sàng tải trực tiếp từ GitHub Release Assets để cập nhật đè giữ nguyên dữ liệu.
-                </p>
-              </div>
-            </div>
           ) : comparisonStatus === 'missing-apk-asset' ? (
             <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-amber-950">
               <IconWarning className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
               <div className="min-w-0 space-y-0.5 leading-relaxed">
-                <div className="font-semibold">
-                  Bản phát hành {releaseInfo?.tagName} chưa có tệp APK
+                <div className="font-semibold flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span>Không tìm thấy APK</span>
+                  <span className="text-[11px] font-medium text-emerald-800">
+                    · Xác thực thành công ({releaseInfo?.tagName})
+                  </span>
                 </div>
                 <p>
-                  GitHub Release mới nhất chưa đính kèm tệp <code className="font-mono">.apk</code> trong mục Assets. Hãy chờ GitHub Actions hoàn tất đóng gói rồi thử lại.
+                  GitHub Release {releaseInfo?.tagName} chưa đính kèm tệp <code className="font-mono">.apk</code> hợp lệ trong mục Assets. Hãy chờ GitHub Actions hoàn tất đóng gói rồi thử lại.
+                </p>
+              </div>
+            </div>
+          ) : comparisonStatus === 'update-available' ? (
+            <div className="rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-teal-950">
+              <IconSuccess className="w-4 h-4 text-[#008080] mt-0.5 shrink-0" />
+              <div className="min-w-0 space-y-0.5 leading-relaxed">
+                <div className="font-semibold flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span>Có phiên bản mới: {releaseVersionLabel}</span>
+                  <span className="text-[11px] font-medium text-emerald-800">
+                    · Xác thực thành công
+                  </span>
+                </div>
+                <p>
+                  Sẵn sàng tải trực tiếp từ GitHub Release Assets để cập nhật đè giữ nguyên dữ liệu.
                 </p>
               </div>
             </div>
@@ -549,13 +626,66 @@ keytool -genkeypair -v \\
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-3 flex items-start gap-2.5 text-xs text-emerald-950">
               <IconSuccess className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
               <div className="min-w-0 space-y-0.5 leading-relaxed">
-                <div className="font-semibold">
-                  Bạn đang dùng phiên bản mới nhất (v{installedVersion.versionName} · Build {installedVersion.versionCode})
+                <div className="font-semibold flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span>Xác thực thành công</span>
+                  <span className="text-[11px] font-medium text-emerald-800">
+                    · Phiên bản mới nhất (v{installedVersion.versionName} · Build {installedVersion.versionCode})
+                  </span>
                 </div>
                 <p>
                   Khớp với bản phát hành chính thức {releaseInfo?.tagName} trên GitHub Releases.
                 </p>
               </div>
+            </div>
+          )}
+
+          {/* Optional HTTPS Backend Endpoint Configuration (shown automatically if unconfigured on APK or toggled by native APK user) */}
+          {(syncErrorCode === 'BACKEND_NOT_CONFIGURED' ||
+            (isNativeApkShell && (showBackendConfig || hasSavedBackendUrl))) && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800">
+                  Địa chỉ máy chủ đồng bộ API (HTTPS)
+                </span>
+                {syncErrorCode !== 'BACKEND_NOT_CONFIGURED' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBackendConfig((prev) => !prev)}
+                    className="text-[11px] font-medium text-[#007070] hover:underline"
+                  >
+                    {showBackendConfig ? 'Thu gọn' : 'Chỉnh sửa'}
+                  </button>
+                )}
+              </div>
+
+              {(syncErrorCode === 'BACKEND_NOT_CONFIGURED' || showBackendConfig) && (
+                <form onSubmit={handleSaveBackendApiUrl} className="space-y-2">
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    Nhập URL máy chủ HTTPS đang chạy API trung gian của E-SMART POS để ứng dụng APK đồng bộ GitHub Private Releases an toàn (không chứa token trong APK).
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={backendUrlInput}
+                      onChange={(e) => {
+                        setBackendUrlInput(e.target.value);
+                        setBackendUrlFeedback(null);
+                      }}
+                      placeholder="https://your-esmart-pos-server.example.com"
+                      className="flex-1 min-h-[38px] px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 font-mono focus:outline-none focus:border-[#008080]"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[38px] px-3.5 rounded-lg bg-[#007070] hover:bg-[#005e5e] text-white text-xs font-semibold shrink-0"
+                    >
+                      Lưu &amp; Đồng bộ
+                    </button>
+                  </div>
+                  {backendUrlFeedback && (
+                    <p className="text-[11px] text-slate-700">{backendUrlFeedback}</p>
+                  )}
+                </form>
+              )}
             </div>
           )}
 
@@ -643,6 +773,43 @@ keytool -genkeypair -v \\
                   </div>
                 )}
               </div>
+
+              {connectionStatus.envVars && (
+                <div className="pt-1.5 border-t border-black/[0.06] grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+                  <div className="flex justify-between sm:justify-start gap-1.5">
+                    <span className="text-slate-500">GITHUB_REPO:</span>
+                    <span className="font-mono font-medium text-slate-800">
+                      {connectionStatus.envVars.GITHUB_REPO.valid
+                        ? 'Đã nhận'
+                        : connectionStatus.envVars.GITHUB_REPO.configured
+                          ? 'Sai định dạng'
+                          : 'Chưa nhận'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between sm:justify-start gap-1.5">
+                    <span className="text-slate-500">VITE_GITHUB_REPO:</span>
+                    <span className="font-mono font-medium text-slate-800">
+                      {connectionStatus.envVars.VITE_GITHUB_REPO.valid
+                        ? 'Đã nhận'
+                        : connectionStatus.envVars.VITE_GITHUB_REPO.configured
+                          ? 'Sai định dạng'
+                          : 'Chưa nhận'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between sm:justify-start gap-1.5">
+                    <span className="text-slate-500">GITHUB_TOKEN:</span>
+                    <span className="font-mono font-medium text-slate-800">
+                      {connectionStatus.envVars.GITHUB_TOKEN.configured
+                        ? connectionStatus.envVars.GITHUB_TOKEN.valid === true
+                          ? 'Đã nhận (hợp lệ)'
+                          : connectionStatus.envVars.GITHUB_TOKEN.valid === false
+                            ? 'Đã nhận (lỗi)'
+                            : 'Đã nhận'
+                        : 'Chưa nhận'}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {(!connectionStatus.tokenConfigured || connectionStatus.tokenValid === false) &&
                 connectionStatus.tokenMessage && (
