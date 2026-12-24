@@ -98,6 +98,93 @@ app.get('/api/backup-download/:token', (req, res) => {
   return res.send(entry.content);
 });
 
+const keystoreDownloadAttempts = new Map<string, { count: number; resetAt: number }>();
+
+app.get('/api/secure-keystore-download/:token', (req, res) => {
+  if (req.method !== 'GET') {
+    return res.status(405).send('Method Not Allowed');
+  }
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const attempt = keystoreDownloadAttempts.get(clientIp);
+  if (attempt && now < attempt.resetAt && attempt.count >= 5) {
+    return res.status(429).send('Quá nhiều lần thử không hợp lệ. Vui lòng thử lại sau.');
+  }
+
+  const tokenFilePath = path.resolve(__dirname, 'keystore-backup/.one-time-token.json');
+  const zipFilePath = path.resolve(__dirname, 'keystore-backup/e-smart-pos-keystore-backup.zip');
+
+  if (!fs.existsSync(tokenFilePath) || !fs.existsSync(zipFilePath)) {
+    return res.status(404).send('Liên kết tải dùng một lần không tồn tại hoặc đã tự hủy.');
+  }
+
+  let meta: { tokenHash?: string; expiresAt?: number; fileName?: string };
+  try {
+    meta = JSON.parse(fs.readFileSync(tokenFilePath, 'utf-8'));
+  } catch {
+    return res.status(404).send('Liên kết tải dùng một lần không hợp lệ.');
+  }
+
+  if (
+    typeof meta.tokenHash !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(meta.tokenHash) ||
+    typeof meta.expiresAt !== 'number' ||
+    now > meta.expiresAt
+  ) {
+    try {
+      fs.unlinkSync(tokenFilePath);
+    } catch {
+      // Ignore cleanup errors
+    }
+    return res.status(410).send('Liên kết tải dùng một lần đã hết hạn và đã tự hủy.');
+  }
+
+  const providedToken = String(req.params.token || '').trim();
+  const providedHash = crypto.createHash('sha256').update(providedToken).digest('hex');
+  const match =
+    /^[a-f0-9]{64}$/.test(providedToken) &&
+    crypto.timingSafeEqual(
+      Buffer.from(providedHash, 'hex'),
+      Buffer.from(meta.tokenHash, 'hex')
+    );
+
+  if (!match) {
+    const nextCount = attempt && now < attempt.resetAt ? attempt.count + 1 : 1;
+    keystoreDownloadAttempts.set(clientIp, {
+      count: nextCount,
+      resetAt: attempt && now < attempt.resetAt ? attempt.resetAt : now + 15 * 60 * 1000,
+    });
+    return res.status(403).send('Mã xác thực không hợp lệ.');
+  }
+
+  // Synchronously destroy the one-time token BEFORE streaming so concurrent requests cannot reuse it.
+  try {
+    fs.unlinkSync(tokenFilePath);
+  } catch {
+    return res.status(409).send('Liên kết này đã được sử dụng.');
+  }
+  keystoreDownloadAttempts.delete(clientIp);
+
+  const safeDownloadName =
+    typeof meta.fileName === 'string' && /^[a-zA-Z0-9._-]+\.zip$/.test(meta.fileName)
+      ? meta.fileName
+      : 'e-smart-pos-keystore-backup.zip';
+
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${safeDownloadName}"`
+  );
+  return res.sendFile(zipFilePath);
+});
+
 function findBundledApkPath(): string | null {
   const candidates = [
     path.resolve(__dirname, 'public/downloads/xanh-sm-pos-k57.apk'),

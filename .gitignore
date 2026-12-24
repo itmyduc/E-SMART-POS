@@ -18,4 +18,5 @@ public/downloads/keystore-backup/
 public/downloads/production-signing.env
 public/downloads/*.zip
 *.idsig
-
+E-SMART-POS-KEYSTORE-CONFIG.txt
+*-KEYSTORE-CONFIG.txt

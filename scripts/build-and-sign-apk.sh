@@ -87,7 +87,7 @@ fi
 KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
 KEY_PASS="${ANDROID_KEY_PASSWORD:-${KEY_PASSWORD:-$KS_PASS}}"
 if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-  KEYSTORE_FILE="$TMP_DIR/release-from-secret.p12"
+  KEYSTORE_FILE="$TMP_DIR/release-from-secret.keystore"
   if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE" 2>/dev/null; then
     echo "LOI: Giai ma ANDROID_KEYSTORE_BASE64 that bai."
     exit 1
@@ -104,16 +104,35 @@ if [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
   echo "LOI: Thieu ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS hoac ANDROID_KEY_PASSWORD."
   exit 1
 fi
-KEYSTORE_MODE_LABEL="secrets_pkcs12"
 
 export KS_PASS KEY_PASS
 
-KS_CERT_SHA256="$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass "$KS_PASS" 2>/dev/null \
-  | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)"
+KS_LIST_OUT="$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS 2>&1 || true)"
+KS_CERT_SHA256="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)"
+if [ -z "$KS_CERT_SHA256" ]; then
+  keytool -exportcert -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS -file "$TMP_DIR/ks-cert.der" 2>/dev/null || true
+  if [ -s "$TMP_DIR/ks-cert.der" ]; then
+    KS_CERT_SHA256="$(openssl x509 -inform DER -in "$TMP_DIR/ks-cert.der" -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | tr 'A-Z' 'a-z')"
+  fi
+fi
 if [ -z "$KS_CERT_SHA256" ]; then
   echo "LOI: Khong doc duoc chung chi SHA-256 tu Keystore (alias: $KEY_ALIAS)."
   exit 1
 fi
+
+KS_FORMAT_RAW="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Keystore type:' | sed 's/.*Keystore type: //' | tr -d '[:space:]' || true)"
+KS_FORMAT_UPPER="$(printf '%s' "${KS_FORMAT_RAW:-JKS}" | tr '[:lower:]' '[:upper:]')"
+if [ "$KS_FORMAT_UPPER" = "PKCS12" ]; then
+  KEYSTORE_FORMAT_LABEL="PKCS12"
+  KEYSTORE_MODE_LABEL="secrets_pkcs12"
+else
+  KEYSTORE_FORMAT_LABEL="JKS"
+  KEYSTORE_MODE_LABEL="secrets_jks"
+fi
+
+KS_KEY_INFO="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Subject Public Key Algorithm:' | sed 's/.*Subject Public Key Algorithm: //' || true)"
+KS_SIG_ALG="$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Signature algorithm name:' | sed 's/.*Signature algorithm name: //' || true)"
+KEY_ALG_LABEL="${KS_KEY_INFO:-RSA 4096-bit} (${KS_SIG_ALG:-SHA256withRSA})"
 
 if [ -n "$EXPECTED_CERT_SHA256" ]; then
   NORM_EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
@@ -125,7 +144,7 @@ fi
 
 if [ -f "$PREV_APK_PATH" ] && [ -f "$PREV_INFO_PATH" ]; then
   PREV_KS_MODE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('keystoreMode',''))" "$PREV_INFO_PATH" 2>/dev/null || true)"
-  if [ "$PREV_KS_MODE" = "secrets_pkcs12" ]; then
+  if [[ "$PREV_KS_MODE" == secrets_* ]]; then
     PREV_CERT_SHA256="$("$BUILD_TOOLS/apksigner" verify --print-certs "$PREV_APK_PATH" 2>/dev/null \
       | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print tolower($NF)}' || true)"
     if [ -n "$PREV_CERT_SHA256" ] && [ "$KS_CERT_SHA256" != "$PREV_CERT_SHA256" ]; then
@@ -140,11 +159,11 @@ mkdir -p "$PROBE_DIR"
 echo "probe" > "$PROBE_DIR/probe.txt"
 jar cf "$PROBE_DIR/probe.jar" -C "$PROBE_DIR" probe.txt
 if ! jarsigner -keystore "$KEYSTORE_FILE" -storepass:env KS_PASS -keypass:env KEY_PASS "$PROBE_DIR/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
-  echo "LOI: Mat khau khoa rieng khong mo duoc alias '$KEY_ALIAS' (voi PKCS12, ANDROID_KEY_PASSWORD phai bang ANDROID_KEYSTORE_PASSWORD)."
+  echo "LOI: Mat khau khoa rieng khong mo duoc alias '$KEY_ALIAS' (voi PKCS12, ANDROID_KEY_PASSWORD phai bang ANDROID_KEYSTORE_PASSWORD; voi JKS, kiem tra lai ca 2 mat khau)."
   exit 1
 fi
 rm -rf "$PROBE_DIR"
-echo "Xac nhan Keystore co dinh hop le: Cert SHA-256=$KS_CERT_SHA256 (alias: $KEY_ALIAS)"
+echo "Xac nhan Keystore co dinh hop le: format=$KEYSTORE_FORMAT_LABEL, mode=$KEYSTORE_MODE_LABEL, Cert SHA-256=$KS_CERT_SHA256 (alias: $KEY_ALIAS)"
 
 echo "1/4 Building web bundle..."
 npm run build
@@ -299,9 +318,9 @@ APK_SIZE_BYTES="$(wc -c < "$OUT_APK" | tr -d '[:space:]')"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "${OUT_APK}.sha256"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "release-output/SHA256SUMS.txt"
 
-python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$APK_SIZE_BYTES" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" "$KEYSTORE_MODE_LABEL" "$ACTUAL_DN" <<'PYEOF'
+python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$APK_SIZE_BYTES" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" "$KEYSTORE_MODE_LABEL" "$ACTUAL_DN" "$KEYSTORE_FORMAT_LABEL" "$KEY_ALG_LABEL" <<'PYEOF'
 import datetime, json, sys
-app_name, app_id, vn, vc, apk_sha, apk_size, cert_sha, alias, prev_vc, ks_mode, signer_dn = sys.argv[1:12]
+app_name, app_id, vn, vc, apk_sha, apk_size, cert_sha, alias, prev_vc, ks_mode, signer_dn, ks_format, key_alg = sys.argv[1:14]
 info = {
   "appName": app_name,
   "applicationId": app_id,
@@ -317,11 +336,11 @@ info = {
   "signingStatus": "signed_verified_v1_v2_v3",
   "signingSchemes": ["v1", "v2", "v3"],
   "keystoreMode": ks_mode,
-  "keystoreFormat": "PKCS12",
-  "keyAlgorithm": "RSA 2048-bit (SHA256withRSA)",
+  "keystoreFormat": ks_format,
+  "keyAlgorithm": key_alg,
   "keyAlias": alias,
   "certSha256": cert_sha,
-  "signerDn": signer_dn or "CN=E-SMART POS, OU=Development, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
+  "signerDn": signer_dn or "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
   "allowBackup": True,
   "minSdkVersion": 22,
   "targetSdkVersion": 34,

@@ -185,7 +185,7 @@ jobs:
             exit 1
           fi
 
-          KS_FILE="$RUNNER_TEMP/esmartpos-release.p12"
+          KS_FILE="$RUNNER_TEMP/esmartpos-release.keystore"
           rm -f "$KS_FILE"
 
           if [ -z "$KS_BASE64" ] || [ -z "$KS_PASS_SECRET" ] || [ -z "$KEY_ALIAS_SECRET" ] || [ -z "$KEY_PASS_SECRET" ]; then
@@ -201,17 +201,37 @@ jobs:
           KS_PASS="$KS_PASS_SECRET"
           KEY_PASS="$KEY_PASS_SECRET"
           KEY_ALIAS="$KEY_ALIAS_SECRET"
-          KS_MODE="secrets_pkcs12"
 
           export KS_PASS KEY_PASS
-          KS_CERT=$(keytool -list -v -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass "$KS_PASS" 2>/dev/null \
-            | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)
+          KS_LIST_OUT=$(keytool -list -v -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS 2>&1 || true)
+          KS_CERT=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'SHA256:' | awk '{print tolower($NF)}' | tr -d ':' || true)
+          if [ -z "$KS_CERT" ]; then
+            keytool -exportcert -keystore "$KS_FILE" -alias "$KEY_ALIAS" -storepass:env KS_PASS -file "$RUNNER_TEMP/ks-cert.der" 2>/dev/null || true
+            if [ -s "$RUNNER_TEMP/ks-cert.der" ]; then
+              KS_CERT=$(openssl x509 -inform DER -in "$RUNNER_TEMP/ks-cert.der" -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | tr 'A-Z' 'a-z')
+            fi
+            rm -f "$RUNNER_TEMP/ks-cert.der"
+          fi
 
           if [ -z "$KS_CERT" ]; then
             echo "::error::Không đọc được chứng chỉ SHA-256 từ Keystore (alias: $KEY_ALIAS)."
             rm -f "$KS_FILE"
             exit 1
           fi
+
+          KS_FORMAT_RAW=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Keystore type:' | sed 's/.*Keystore type: //' | tr -d '[:space:]' || true)
+          KS_FORMAT_UPPER=$(printf '%s' "${KS_FORMAT_RAW:-JKS}" | tr '[:lower:]' '[:upper:]')
+          if [ "$KS_FORMAT_UPPER" = "PKCS12" ]; then
+            KS_FORMAT="PKCS12"
+            KS_MODE="secrets_pkcs12"
+          else
+            KS_FORMAT="JKS"
+            KS_MODE="secrets_jks"
+          fi
+
+          KS_KEY_INFO=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Subject Public Key Algorithm:' | sed 's/.*Subject Public Key Algorithm: //' || true)
+          KS_SIG_ALG=$(printf '%s\n' "$KS_LIST_OUT" | grep -m1 'Signature algorithm name:' | sed 's/.*Signature algorithm name: //' || true)
+          KEY_ALG_LABEL="${KS_KEY_INFO:-RSA 4096-bit} (${KS_SIG_ALG:-SHA256withRSA})"
 
           if [ -n "$EXPECTED_CERT_SHA256" ]; then
             NORM_EXPECTED=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')
@@ -224,7 +244,7 @@ jobs:
 
           if [ -f "public/release-info.json" ] && [ -f "public/downloads/e-smart-pos-release.apk" ]; then
             PREV_KS_MODE=$(python3 -c "import json; print(json.load(open('public/release-info.json')).get('keystoreMode',''))" 2>/dev/null || true)
-            if [ "$PREV_KS_MODE" = "secrets_pkcs12" ]; then
+            if [[ "$PREV_KS_MODE" == secrets_* ]]; then
               SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
               BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
               PREV_CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "public/downloads/e-smart-pos-release.apk" 2>/dev/null \
@@ -242,7 +262,7 @@ jobs:
           echo "probe" > "$PROBE_DIR/probe.txt"
           jar cf "$PROBE_DIR/probe.jar" -C "$PROBE_DIR" probe.txt
           if ! jarsigner -keystore "$KS_FILE" -storepass:env KS_PASS -keypass:env KEY_PASS "$PROBE_DIR/probe.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
-            echo "::error::Mật khẩu khóa riêng không mở được alias '$KEY_ALIAS' (định dạng PKCS12 yêu cầu ANDROID_KEY_PASSWORD giống ANDROID_KEYSTORE_PASSWORD)."
+            echo "::error::Mật khẩu khóa riêng không mở được alias '$KEY_ALIAS' (kiểm tra ANDROID_KEYSTORE_PASSWORD và ANDROID_KEY_PASSWORD)."
             rm -rf "$PROBE_DIR" "$KS_FILE"
             exit 1
           fi
@@ -250,8 +270,10 @@ jobs:
 
           echo "key_alias=${KEY_ALIAS}" >> "$GITHUB_OUTPUT"
           echo "ks_mode=${KS_MODE}" >> "$GITHUB_OUTPUT"
+          echo "ks_format=${KS_FORMAT}" >> "$GITHUB_OUTPUT"
+          echo "key_alg=${KEY_ALG_LABEL}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${KS_CERT}" >> "$GITHUB_OUTPUT"
-          echo "Xác nhận Keystore cố định hợp lệ (mode: $KS_MODE, alias: $KEY_ALIAS, Cert SHA-256: $KS_CERT)."
+          echo "Xác nhận Keystore cố định hợp lệ (format: $KS_FORMAT, mode: $KS_MODE, alias: $KEY_ALIAS, Cert SHA-256: $KS_CERT)."
 
       - name: 5. Build Web Bundle & Đồng bộ Capacitor 6 Android Release APK
         env:
@@ -330,7 +352,7 @@ jobs:
           ENABLE_V2: ${{ steps.meta.outputs.enable_v2 }}
           ENABLE_V3: ${{ steps.meta.outputs.enable_v3 }}
         run: |
-          KS_FILE="$RUNNER_TEMP/esmartpos-release.p12"
+          KS_FILE="$RUNNER_TEMP/esmartpos-release.keystore"
           KS_PASS="$KS_PASS_SECRET"
           KEY_PASS="$KEY_PASS_SECRET"
           export KS_PASS KEY_PASS
@@ -364,7 +386,7 @@ jobs:
 
       - name: Dọn dẹp Keystore tạm thời
         if: always()
-        run: rm -f "$RUNNER_TEMP/esmartpos-release.p12" "$RUNNER_TEMP/aligned.apk"
+        run: rm -f "$RUNNER_TEMP/esmartpos-release.keystore" "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/ks-cert.der"
 
       - name: 7-8. Kiểm tra chữ ký apksigner, Package Name và Version
         id: verify
@@ -376,6 +398,8 @@ jobs:
           PREV_VC: ${{ steps.prev.outputs.prev_version_code }}
           KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
           KS_MODE: ${{ steps.keystore.outputs.ks_mode }}
+          KS_FORMAT: ${{ steps.keystore.outputs.ks_format }}
+          KEY_ALG: ${{ steps.keystore.outputs.key_alg }}
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
@@ -419,9 +443,9 @@ jobs:
           echo "$APK_SHA256  $APK_NAME" > "${OUT_APK}.sha256"
           echo "$APK_SHA256  $APK_NAME" > "release-output/SHA256SUMS.txt"
 
-          python3 - "$FIXED_APP_NAME" "$ACTUAL_PKG" "$ACTUAL_VN" "$ACTUAL_VC" "$PREV_VC" "$APK_NAME" "$APK_SHA256" "$APK_SIZE_BYTES" "$KEY_ALIAS" "$ACTUAL_CERT" "$KS_MODE" <<'PYEOF'
+          python3 - "$FIXED_APP_NAME" "$ACTUAL_PKG" "$ACTUAL_VN" "$ACTUAL_VC" "$PREV_VC" "$APK_NAME" "$APK_SHA256" "$APK_SIZE_BYTES" "$KEY_ALIAS" "$ACTUAL_CERT" "$KS_MODE" "$KS_FORMAT" "$KEY_ALG" <<'PYEOF'
           import datetime, json, sys
-          app_name, pkg, vn, vc, prev_vc, apk_name, apk_sha, apk_size, alias, cert_sha, ks_mode = sys.argv[1:12]
+          app_name, pkg, vn, vc, prev_vc, apk_name, apk_sha, apk_size, alias, cert_sha, ks_mode, ks_format, key_alg = sys.argv[1:14]
           info = {
             'appName': app_name,
             'applicationId': pkg,
@@ -431,14 +455,19 @@ jobs:
             'previousVersionCode': int(prev_vc),
             'apkFile': apk_name,
             'apkSizeBytes': int(apk_size),
+            'apkSizeLabel': f'{int(apk_size) / (1024 * 1024):.2f} MB',
             'apkSha256': apk_sha,
             'apkBuildStatus': 'signed_release_built',
             'signingStatus': 'signed_verified_v1_v2_v3',
+            'signingSchemes': ['v1', 'v2', 'v3'],
             'keystoreMode': ks_mode,
-            'keystoreFormat': 'PKCS12',
-            'keyAlgorithm': 'RSA 2048-bit (SHA256withRSA)',
+            'keystoreFormat': ks_format,
+            'keyAlgorithm': key_alg,
             'keyAlias': alias,
             'certSha256': cert_sha,
+            'allowBackup': True,
+            'minSdkVersion': 22,
+            'targetSdkVersion': 34,
             'builtAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
           }
           with open('release-output/release-info.json', 'w', encoding='utf-8') as f:
@@ -472,7 +501,7 @@ jobs:
             - **APK File:** `${{ steps.meta.outputs.apk_name }}`
             - **APK SHA-256:** `${{ steps.verify.outputs.apk_sha256 }}`
             - **Signing Cert SHA-256:** `${{ steps.verify.outputs.cert_sha256 }}`
-            - **Keystore Alias / Mode:** `${{ steps.keystore.outputs.key_alias }}` (`${{ steps.keystore.outputs.ks_mode }}`, `PKCS12`, `RSA 2048-bit`)
+            - **Keystore Alias / Mode:** `${{ steps.keystore.outputs.key_alias }}` (`${{ steps.keystore.outputs.ks_mode }}`, `${{ steps.keystore.outputs.ks_format }}`, `${{ steps.keystore.outputs.key_alg }}`)
             - **Bảo toàn dữ liệu:** Giữ nguyên `applicationId = com.esmartpos.app`, `android:allowBackup="true"`. Lưu ý sao lưu dữ liệu trong ứng dụng trước khi gỡ bản cũ nếu chuyển đổi chứng chỉ ký.
           files: |
             release-output/*.apk
