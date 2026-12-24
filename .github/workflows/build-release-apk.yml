@@ -498,6 +498,9 @@ jobs:
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          VITE_GITHUB_REPOSITORY: ${{ github.repository }}
+          VITE_APP_URL: ${{ vars.APP_URL || '' }}
         run: |
           set -euo pipefail
           npm install --legacy-peer-deps --no-audit --no-fund
@@ -507,6 +510,7 @@ jobs:
           vn = os.environ['VERSION_NAME']
           vc = int(os.environ['VERSION_CODE'])
           tag = os.environ.get('RELEASE_TAG', f'v{vn}')
+          repo = os.environ.get('GITHUB_REPOSITORY', '').strip()
 
           if os.path.exists('src/data/changelog.ts'):
               txt = open('src/data/changelog.ts', 'r', encoding='utf-8').read()
@@ -534,6 +538,12 @@ jobs:
                   })
               cl['entries'] = entries
               open('public/changelog.json', 'w', encoding='utf-8').write(json.dumps(cl, indent=2, ensure_ascii=False) + '\n')
+
+          if repo and os.path.exists('public/release-info.json'):
+              ri = json.load(open('public/release-info.json', encoding='utf-8'))
+              ri['githubRepo'] = repo
+              ri['releaseUrl'] = f'https://github.com/{repo}/releases/tag/{tag}'
+              open('public/release-info.json', 'w', encoding='utf-8').write(json.dumps(ri, indent=2, ensure_ascii=False) + '\n')
           PYEOF
 
           npm run build

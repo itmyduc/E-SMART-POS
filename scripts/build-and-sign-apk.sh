@@ -200,7 +200,7 @@ rm -rf "$PROBE_DIR"
 echo "Xac nhan Keystore co dinh hop le: format=$KEYSTORE_FORMAT_LABEL, mode=$KEYSTORE_MODE_LABEL, Cert SHA-256=$KS_CERT_SHA256 (alias: $KEY_ALIAS)"
 
 echo "1/4 Building web bundle..."
-npm run build
+VITE_GITHUB_REPOSITORY="${VITE_GITHUB_REPOSITORY:-${GITHUB_REPOSITORY:-}}" npm run build
 rm -rf dist/downloads
 
 echo "2/4 Syncing Capacitor 6 Android project ($APP_ID - $APP_NAME)..."
@@ -332,9 +332,9 @@ APK_SIZE_BYTES="$(wc -c < "$OUT_APK" | tr -d '[:space:]')"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "${OUT_APK}.sha256"
 echo "$APK_SHA256  e-smart-pos-release.apk" > "release-output/SHA256SUMS.txt"
 
-python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$APK_SIZE_BYTES" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" "$KEYSTORE_MODE_LABEL" "$ACTUAL_DN" "$KEYSTORE_FORMAT_LABEL" "$KEY_ALG_LABEL" <<'PYEOF'
+python3 - "$FIXED_APP_NAME" "$FIXED_APP_ID" "$ACTUAL_VN" "$ACTUAL_VC" "$APK_SHA256" "$APK_SIZE_BYTES" "$ACTUAL_CERT" "$KEY_ALIAS" "$PREV_VERSION_CODE" "$KEYSTORE_MODE_LABEL" "$ACTUAL_DN" "$KEYSTORE_FORMAT_LABEL" "$KEY_ALG_LABEL" "${GITHUB_REPOSITORY:-}" <<'PYEOF'
 import datetime, json, sys
-app_name, app_id, vn, vc, apk_sha, apk_size, cert_sha, alias, prev_vc, ks_mode, signer_dn, ks_format, key_alg = sys.argv[1:14]
+app_name, app_id, vn, vc, apk_sha, apk_size, cert_sha, alias, prev_vc, ks_mode, signer_dn, ks_format, key_alg, gh_repo = sys.argv[1:15]
 info = {
   "appName": app_name,
   "applicationId": app_id,
@@ -360,6 +360,8 @@ info = {
   "targetSdkVersion": 34,
   "builtAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
 }
+if gh_repo.strip():
+  info["githubRepo"] = gh_repo.strip()
 with open("release-output/release-info.json", "w", encoding="utf-8") as f:
   json.dump(info, f, indent=2, ensure_ascii=False)
   f.write("\n")

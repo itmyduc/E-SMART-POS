@@ -123,6 +123,41 @@ export function mergeChangelogEntries(params: {
   });
 }
 
+export function buildChangelogEntryFromRelease(release: {
+  versionName: string;
+  versionCode: number | null;
+  publishedAt: string | null;
+  releaseName: string;
+  releaseNotes: string;
+}): ChangelogEntry | null {
+  const vn = (release.versionName || '').trim();
+  if (!vn) return null;
+  const fallbackBuild =
+    release.versionCode && release.versionCode > 0
+      ? release.versionCode
+      : CURRENT_APP_BUILD_NUMBER + 1;
+
+  const noteLines = (release.releaseNotes || '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[-*#>\s]+/, '').trim())
+    .filter((line) => line.length >= 6 && !/^https?:\/\//i.test(line))
+    .slice(0, 6);
+
+  return {
+    versionName: vn,
+    buildNumber: fallbackBuild,
+    releaseDate: release.publishedAt
+      ? release.publishedAt.slice(0, 10)
+      : new Date().toISOString().slice(0, 10),
+    title: release.releaseName || `Phát hành GitHub Release v${vn}`,
+    packageId: 'com.esmartpos.app',
+    highlights:
+      noteLines.length > 0
+        ? noteLines
+        : [`Phát hành bản cập nhật ${vn} (Build ${fallbackBuild}) từ GitHub Releases.`],
+  };
+}
+
 function readCachedEntries(): ChangelogEntry[] {
   try {
     const raw = localStorage.getItem(CHANGELOG_CACHE_KEY);

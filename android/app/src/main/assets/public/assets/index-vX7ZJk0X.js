@@ -14609,6 +14609,20 @@ function mergeChangelogEntries(params) {
 		return compareSemverDesc(a.versionName, b.versionName);
 	});
 }
+function buildChangelogEntryFromRelease(release) {
+	const vn = (release.versionName || "").trim();
+	if (!vn) return null;
+	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 17;
+	const noteLines = (release.releaseNotes || "").split(/\r?\n/).map((line) => line.replace(/^[-*#>\s]+/, "").trim()).filter((line) => line.length >= 6 && !/^https?:\/\//i.test(line)).slice(0, 6);
+	return {
+		versionName: vn,
+		buildNumber: fallbackBuild,
+		releaseDate: release.publishedAt ? release.publishedAt.slice(0, 10) : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+		title: release.releaseName || `Phát hành GitHub Release v${vn}`,
+		packageId: "com.esmartpos.app",
+		highlights: noteLines.length > 0 ? noteLines : [`Phát hành bản cập nhật ${vn} (Build ${fallbackBuild}) từ GitHub Releases.`]
+	};
+}
 function readCachedEntries() {
 	try {
 		const raw = localStorage.getItem(CHANGELOG_CACHE_KEY);
@@ -14766,63 +14780,6 @@ function formatChangelogDateVi(isoDate) {
 		month: "2-digit",
 		year: "numeric"
 	});
-}
-// src/hooks/usePWAInstall.ts
-function usePWAInstall() {
-	const [deferredPrompt, setDeferredPrompt] = (0, import_react.useState)(null);
-	const [isInstalled, setIsInstalled] = (0, import_react.useState)(false);
-	const [isIOS, setIsIOS] = (0, import_react.useState)(false);
-	(0, import_react.useEffect)(() => {
-		const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-		setIsInstalled(isStandalone);
-		const ua = window.navigator.userAgent.toLowerCase();
-		setIsIOS(/iphone|ipad|ipod/.test(ua));
-		const onBeforeInstallPrompt = (e) => {
-			e.preventDefault();
-			setDeferredPrompt(e);
-		};
-		const onAppInstalled = () => {
-			setIsInstalled(true);
-			setDeferredPrompt(null);
-		};
-		window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-		window.addEventListener("appinstalled", onAppInstalled);
-		return () => {
-			window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-			window.removeEventListener("appinstalled", onAppInstalled);
-		};
-	}, []);
-	const install = async () => {
-		if (!deferredPrompt) return false;
-		await deferredPrompt.prompt();
-		const { outcome } = await deferredPrompt.userChoice;
-		if (outcome === "accepted") {
-			setIsInstalled(true);
-			setDeferredPrompt(null);
-			return true;
-		}
-		return false;
-	};
-	return {
-		isInstallable: !!deferredPrompt,
-		isInstalled,
-		isIOS,
-		install
-	};
-}
-function useOnlineStatus() {
-	const [isOnline, setIsOnline] = (0, import_react.useState)(typeof navigator !== "undefined" ? navigator.onLine : true);
-	(0, import_react.useEffect)(() => {
-		const handleOnline = () => setIsOnline(true);
-		const handleOffline = () => setIsOnline(false);
-		window.addEventListener("online", handleOnline);
-		window.addEventListener("offline", handleOffline);
-		return () => {
-			window.removeEventListener("online", handleOnline);
-			window.removeEventListener("offline", handleOffline);
-		};
-	}, []);
-	return isOnline;
 }
 // node_modules/qrcode/lib/can-promise.js
 var require_can_promise = /* @__PURE__ */ __commonJSMin(((exports, module) => {
@@ -17743,6 +17700,492 @@ async function printViaWebBluetooth(receipt, profile, paperWidth, paymentProfile
 		await new Promise((r) => setTimeout(r, 18));
 	}
 }
+// src/utils/githubReleases.ts
+var GithubReleaseSyncError = class extends Error {
+	constructor(message, code = "SYNC_ERROR", repository) {
+		super(message);
+		this.name = "GithubReleaseSyncError";
+		this.code = code;
+		this.repository = repository;
+	}
+};
+var REPO_SLUG_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+function normalizeRepoSlug(raw) {
+	if (typeof raw !== "string") return null;
+	let trimmed = raw.trim();
+	if (!trimmed) return null;
+	const match = trimmed.match(/github\.com[:/]([^/]+\/[^/\s#?]+?)(?:\.git)?\/?$/i);
+	if (match?.[1]) trimmed = match[1];
+	trimmed = trimmed.replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+	return REPO_SLUG_REGEX.test(trimmed) ? trimmed : null;
+}
+function getInstalledAppVersion() {
+	try {
+		const bridge = getAndroidBridge();
+		if (bridge?.getInstalledAppVersionInfo) {
+			const raw = bridge.getInstalledAppVersionInfo();
+			if (raw) {
+				const parsed = JSON.parse(raw);
+				const vn = typeof parsed.versionName === "string" && parsed.versionName.trim() ? parsed.versionName.trim() : CURRENT_APP_VERSION_NAME;
+				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 16;
+				if (vc > 0) return {
+					versionName: vn,
+					versionCode: vc
+				};
+			}
+		}
+	} catch {}
+	return {
+		versionName: CURRENT_APP_VERSION_NAME,
+		versionCode: 16
+	};
+}
+function compareSemver(a, b) {
+	const pa = a.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+	const pb = b.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+	const maxLen = Math.max(pa.length, pb.length);
+	for (let i = 0; i < maxLen; i++) {
+		const da = pa[i] ?? 0;
+		const db = pb[i] ?? 0;
+		if (da !== db) return da > db ? 1 : -1;
+	}
+	return 0;
+}
+function compareWithInstalledVersion(release, installed = getInstalledAppVersion()) {
+	if (!release.apkAsset || !release.apkAsset.directAssetUrl) return "missing-apk-asset";
+	if (typeof release.versionCode === "number" && Number.isFinite(release.versionCode) && release.versionCode > 0 && installed.versionCode > 0) {
+		if (release.versionCode > installed.versionCode) return "update-available";
+		if (release.versionCode < installed.versionCode) return "up-to-date";
+		return compareSemver(release.versionName, installed.versionName) > 0 ? "update-available" : "up-to-date";
+	}
+	return compareSemver(release.versionName, installed.versionName) > 0 ? "update-available" : "up-to-date";
+}
+function getConfiguredBackendBaseUrl() {
+	if (typeof window === "undefined") return null;
+	if (!(window.location.hostname === "localhost" || window.location.protocol === "file:" || window.location.protocol === "capacitor:")) return "";
+	return null;
+}
+async function resolveFrontendPublicGithubRepo() {
+	const envRepo = normalizeRepoSlug(void 0);
+	if (envRepo) return envRepo;
+	try {
+		const resp = await fetch(`/release-info.json?t=${Date.now()}`, { cache: "no-store" });
+		if (resp.ok) {
+			const payload = await resp.json();
+			const slug = normalizeRepoSlug(payload?.githubRepo) || normalizeRepoSlug(payload?.releaseUrl);
+			if (slug) return slug;
+		}
+	} catch {}
+	return null;
+}
+function parseVersionFromGithubPayload(tagName, releaseName, body) {
+	const tagMatch = tagName.match(/^v?(\d+\.\d+(?:\.\d+)?)(?:-b(\d+))?/i);
+	const titleMatch = releaseName.match(/v?(\d+\.\d+(?:\.\d+)?)/i);
+	const versionName = tagMatch?.[1] || titleMatch?.[1] || tagName.replace(/^v/i, "");
+	let versionCode = tagMatch?.[2] ? Number.parseInt(tagMatch[2], 10) : null;
+	if (versionCode === null) {
+		const mTitle = releaseName.match(/Build\s+(\d+)/i);
+		if (mTitle?.[1]) versionCode = Number.parseInt(mTitle[1], 10);
+	}
+	if (versionCode === null) {
+		const mBody = body.match(/Build\s+(\d+)/i);
+		if (mBody?.[1]) versionCode = Number.parseInt(mBody[1], 10);
+	}
+	return {
+		versionName,
+		versionCode: Number.isFinite(versionCode) ? versionCode : null
+	};
+}
+function pickApkAssetFromRaw(assets) {
+	const apks = assets.filter((a) => typeof a?.name === "string" && a.name.toLowerCase().endsWith(".apk") && Boolean(a.browser_download_url));
+	if (apks.length === 0) return null;
+	return apks.find((a) => a.name.toLowerCase() === "e-smart-pos-release.apk") || apks.find((a) => a.name.toLowerCase().includes("release") && !a.name.toLowerCase().includes("unsigned") && !a.name.toLowerCase().includes("debug")) || apks[0];
+}
+async function fetchPublicGithubReleaseDirect(repo) {
+	const controller = new AbortController();
+	const timer = window.setTimeout(() => controller.abort(), 9e3);
+	try {
+		const headers = { Accept: "application/vnd.github+json" };
+		let release = null;
+		const resp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+			headers,
+			signal: controller.signal
+		});
+		if (resp.ok) release = await resp.json();
+		else if (resp.status === 404) {
+			const listResp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
+				headers,
+				signal: controller.signal
+			});
+			if (listResp.ok) {
+				const list = await listResp.json();
+				if (Array.isArray(list)) release = list.find((r) => r && !r.draft) || null;
+			}
+		} else if (resp.status === 403 || resp.status === 401) throw new GithubReleaseSyncError("GitHub API giới hạn truy cập hoặc repository ở chế độ Private.", "AUTH_REQUIRED", repo);
+		else throw new GithubReleaseSyncError(`GitHub API trả về mã lỗi HTTP ${resp.status}.`, "UPSTREAM_ERROR", repo);
+		if (!release) throw new GithubReleaseSyncError(`Repository "${repo}" chưa có bản phát hành GitHub Release nào.`, "NO_RELEASE_FOUND", repo);
+		const assets = Array.isArray(release.assets) ? release.assets : [];
+		const apk = pickApkAssetFromRaw(assets);
+		const { versionName, versionCode } = parseVersionFromGithubPayload(release.tag_name || "", release.name || "", release.body || "");
+		return {
+			repository: repo,
+			repositorySource: "build-env",
+			isPrivateRepo: false,
+			tagName: release.tag_name,
+			releaseName: release.name || release.tag_name,
+			versionName,
+			versionCode,
+			publishedAt: release.published_at || release.created_at || null,
+			releaseNotes: release.body || "",
+			prerelease: Boolean(release.prerelease),
+			hasAssets: assets.length > 0,
+			apkAsset: apk ? {
+				id: apk.id,
+				name: apk.name,
+				size: apk.size,
+				updatedAt: apk.updated_at || null,
+				contentType: apk.content_type || "application/vnd.android.package-archive",
+				directAssetUrl: apk.browser_download_url || null,
+				githubBrowserDownloadUrl: apk.browser_download_url || null,
+				proxyDownloadUrl: null
+			} : null,
+			apkSha256: null,
+			certSha256: null,
+			keyAlgorithm: null,
+			signerDn: null,
+			syncedAt: (/* @__PURE__ */ new Date()).toISOString()
+		};
+	} catch (err) {
+		if (err instanceof GithubReleaseSyncError) throw err;
+		if (err instanceof Error && err.name === "AbortError") throw new GithubReleaseSyncError("Quá thời gian kết nối tới GitHub Releases.", "TIMEOUT", repo);
+		throw new GithubReleaseSyncError("Không thể kết nối tới GitHub API để kiểm tra cập nhật.", "NETWORK_ERROR", repo);
+	} finally {
+		window.clearTimeout(timer);
+	}
+}
+async function fetchLatestGithubRelease() {
+	const apiBase = getConfiguredBackendBaseUrl();
+	if (apiBase !== null) {
+		const controller = new AbortController();
+		const timer = window.setTimeout(() => controller.abort(), 1e4);
+		try {
+			const resp = await fetch(`${apiBase}/api/github/releases/latest?t=${Date.now()}`, {
+				cache: "no-store",
+				headers: { "Cache-Control": "no-cache" },
+				signal: controller.signal
+			});
+			const data = await resp.json().catch(() => null);
+			if (!resp.ok || !data || data.error) throw new GithubReleaseSyncError(data?.error || `Không thể kiểm tra GitHub Releases (HTTP ${resp.status}).`, data?.errorCode || `HTTP_${resp.status}`, data?.repository);
+			if (apiBase && data.apkAsset?.proxyDownloadUrl?.startsWith("/")) {
+				data.apkAsset.proxyDownloadUrl = `${apiBase}${data.apkAsset.proxyDownloadUrl}`;
+				if (data.isPrivateRepo) data.apkAsset.directAssetUrl = data.apkAsset.proxyDownloadUrl;
+			}
+			return data;
+		} catch (err) {
+			if (err instanceof GithubReleaseSyncError) throw err;
+			const publicRepo = await resolveFrontendPublicGithubRepo();
+			if (publicRepo) return fetchPublicGithubReleaseDirect(publicRepo);
+			if (err instanceof Error && err.name === "AbortError") throw new GithubReleaseSyncError("Quá thời gian kết nối tới máy chủ kiểm tra cập nhật.", "TIMEOUT");
+			throw new GithubReleaseSyncError("Không thể kết nối tới máy chủ kiểm tra cập nhật GitHub Releases.", "NETWORK_ERROR");
+		} finally {
+			window.clearTimeout(timer);
+		}
+	}
+	const repo = await resolveFrontendPublicGithubRepo();
+	if (!repo) throw new GithubReleaseSyncError("Chưa cấu hình repository GitHub trong bản dựng APK (VITE_GITHUB_REPOSITORY / release-info.json).", "REPO_NOT_CONFIGURED");
+	return fetchPublicGithubReleaseDirect(repo);
+}
+function getEffectiveApkDownloadUrl(release) {
+	if (!release?.apkAsset) return null;
+	if (release.isPrivateRepo && release.apkAsset.proxyDownloadUrl) return release.apkAsset.proxyDownloadUrl;
+	return release.apkAsset.githubBrowserDownloadUrl || release.apkAsset.directAssetUrl || release.apkAsset.proxyDownloadUrl || null;
+}
+function getShareableApkDownloadUrl(release) {
+	const raw = getEffectiveApkDownloadUrl(release);
+	if (!raw) return null;
+	if (raw.startsWith("/") && typeof window !== "undefined") return `${window.location.origin}${raw}`;
+	return raw;
+}
+function formatBytesCompact(bytes) {
+	if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return "—";
+	const mb = bytes / 1048576;
+	if (mb >= 1) return `${mb.toFixed(2)} MB`;
+	const kb = bytes / 1024;
+	return `${Math.max(1, Math.round(kb))} KB`;
+}
+function formatReleaseDateVi(isoDate) {
+	if (!isoDate) return "—";
+	const dt = new Date(isoDate);
+	if (Number.isNaN(dt.getTime())) return isoDate;
+	return dt.toLocaleString("vi-VN", {
+		day: "2-digit",
+		month: "2-digit",
+		year: "numeric",
+		hour: "2-digit",
+		minute: "2-digit"
+	});
+}
+async function downloadReleaseApkWithProgress(params) {
+	const { release, onProgress, abortController } = params;
+	const asset = release.apkAsset;
+	if (!asset) throw new GithubReleaseSyncError("Bản phát hành mới nhất chưa có tệp APK trong mục Assets.", "NO_APK_ASSET", release.repository);
+	const fileName = asset.name || "e-smart-pos-release.apk";
+	const bridge = getAndroidBridge();
+	if (bridge?.startApkDownload) {
+		const startApkDownload = bridge.startApkDownload.bind(bridge);
+		const directUrl = getEffectiveApkDownloadUrl(release);
+		if (!directUrl) throw new GithubReleaseSyncError("Không có đường dẫn tải APK hợp lệ từ GitHub Releases Assets.", "NO_APK_ASSET", release.repository);
+		const resolvedUrl = directUrl.startsWith("/") && typeof window !== "undefined" ? `${window.location.origin}${directUrl}` : directUrl;
+		return await new Promise((resolve, reject) => {
+			const win = window;
+			const cleanup = () => {
+				if (win.__esmartApkDownloadProgress) delete win.__esmartApkDownloadProgress;
+			};
+			if (abortController) abortController.signal.addEventListener("abort", () => {
+				bridge.cancelApkDownload?.();
+			}, { once: true });
+			win.__esmartApkDownloadProgress = (percent, loadedBytes, totalBytes, status, message, savedName) => {
+				if (status === "downloading") onProgress({
+					phase: "downloading",
+					percent: Math.max(0, Math.min(100, percent)),
+					loadedBytes,
+					totalBytes: totalBytes > 0 ? totalBytes : asset.size,
+					message
+				});
+				else if (status === "completed") {
+					cleanup();
+					const finalName = savedName || fileName;
+					onProgress({
+						phase: "completed",
+						percent: 100,
+						loadedBytes: loadedBytes || asset.size,
+						totalBytes: totalBytes || asset.size,
+						message: message || "Đã tải xong tệp APK.",
+						savedFileName: finalName
+					});
+					resolve({
+						mode: "android-native",
+						savedFileName: finalName
+					});
+				} else if (status === "cancelled") {
+					cleanup();
+					onProgress({
+						phase: "cancelled",
+						percent: 0,
+						loadedBytes: 0,
+						totalBytes: asset.size,
+						message: "Đã hủy tải bản cập nhật."
+					});
+					reject(new GithubReleaseSyncError("Đã hủy tải bản cập nhật.", "CANCELLED"));
+				} else if (status === "error") {
+					cleanup();
+					const errMsg = message || "Không thể tải APK từ GitHub Releases.";
+					onProgress({
+						phase: "error",
+						percent: 0,
+						loadedBytes: 0,
+						totalBytes: asset.size,
+						message: errMsg
+					});
+					reject(new GithubReleaseSyncError(errMsg, "DOWNLOAD_ERROR"));
+				}
+			};
+			const startResult = startApkDownload(resolvedUrl, fileName);
+			if (startResult && startResult.startsWith("ERR:")) {
+				cleanup();
+				const errMsg = startResult.slice(4) || "Không thể bắt đầu tải APK.";
+				onProgress({
+					phase: "error",
+					percent: 0,
+					loadedBytes: 0,
+					totalBytes: asset.size,
+					message: errMsg
+				});
+				reject(new GithubReleaseSyncError(errMsg, "DOWNLOAD_ERROR"));
+			}
+		});
+	}
+	const streamUrl = asset.proxyDownloadUrl || asset.directAssetUrl;
+	if (!streamUrl) throw new GithubReleaseSyncError("Không tìm thấy đường dẫn tải APK trong GitHub Release Assets.", "NO_APK_ASSET", release.repository);
+	try {
+		onProgress({
+			phase: "downloading",
+			percent: 0,
+			loadedBytes: 0,
+			totalBytes: asset.size || 0,
+			message: `Đang kết nối tới GitHub Release Assets (${fileName})...`
+		});
+		const resp = await fetch(streamUrl, {
+			cache: "no-store",
+			signal: abortController?.signal
+		});
+		if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+		const headerLen = Number.parseInt(resp.headers.get("content-length") || "0", 10);
+		const totalBytes = headerLen > 0 ? headerLen : asset.size || 0;
+		if (!resp.body) {
+			const blob = await resp.blob();
+			triggerBrowserApkSave(blob, fileName);
+			onProgress({
+				phase: "completed",
+				percent: 100,
+				loadedBytes: blob.size,
+				totalBytes: blob.size,
+				message: "Đã tải xuống tệp APK từ GitHub Releases.",
+				savedFileName: fileName
+			});
+			return {
+				mode: "browser",
+				savedFileName: fileName
+			};
+		}
+		const reader = resp.body.getReader();
+		const chunks = [];
+		let loadedBytes = 0;
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (value) {
+				chunks.push(value);
+				loadedBytes += value.byteLength;
+				onProgress({
+					phase: "downloading",
+					percent: totalBytes > 0 ? Math.min(99, Math.round(loadedBytes / totalBytes * 100)) : 0,
+					loadedBytes,
+					totalBytes,
+					message: `Đang tải ${fileName}...`
+				});
+			}
+		}
+		const blobParts = chunks.map((chunk) => {
+			const copy = new Uint8Array(chunk.byteLength);
+			copy.set(chunk);
+			return copy.buffer;
+		});
+		const apkBlob = new Blob(blobParts, { type: "application/vnd.android.package-archive" });
+		triggerBrowserApkSave(apkBlob, fileName);
+		onProgress({
+			phase: "completed",
+			percent: 100,
+			loadedBytes: apkBlob.size,
+			totalBytes: apkBlob.size,
+			message: "Đã tải xuống tệp APK từ GitHub Releases.",
+			savedFileName: fileName
+		});
+		return {
+			mode: "browser",
+			savedFileName: fileName
+		};
+	} catch (err) {
+		if (err instanceof Error && err.name === "AbortError") {
+			onProgress({
+				phase: "cancelled",
+				percent: 0,
+				loadedBytes: 0,
+				totalBytes: asset.size || 0,
+				message: "Đã hủy tải xuống."
+			});
+			throw new GithubReleaseSyncError("Đã hủy tải xuống.", "CANCELLED");
+		}
+		if (asset.githubBrowserDownloadUrl) {
+			const anchor = document.createElement("a");
+			anchor.href = asset.githubBrowserDownloadUrl;
+			anchor.download = fileName;
+			anchor.target = "_blank";
+			anchor.rel = "noopener noreferrer";
+			document.body.appendChild(anchor);
+			anchor.click();
+			document.body.removeChild(anchor);
+			onProgress({
+				phase: "completed",
+				percent: 100,
+				loadedBytes: asset.size || 0,
+				totalBytes: asset.size || 0,
+				message: "Đã mở tải xuống trực tiếp từ GitHub Releases Assets.",
+				savedFileName: fileName
+			});
+			return {
+				mode: "browser",
+				savedFileName: fileName
+			};
+		}
+		const errMsg = err instanceof Error ? `Không thể tải APK (${err.message}).` : "Không thể tải APK từ GitHub Releases.";
+		onProgress({
+			phase: "error",
+			percent: 0,
+			loadedBytes: 0,
+			totalBytes: asset.size || 0,
+			message: errMsg
+		});
+		throw new GithubReleaseSyncError(errMsg, "DOWNLOAD_ERROR");
+	}
+}
+function triggerBrowserApkSave(blob, fileName) {
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = fileName;
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+	window.setTimeout(() => URL.revokeObjectURL(url), 1e4);
+}
+// src/hooks/usePWAInstall.ts
+function usePWAInstall() {
+	const [deferredPrompt, setDeferredPrompt] = (0, import_react.useState)(null);
+	const [isInstalled, setIsInstalled] = (0, import_react.useState)(false);
+	const [isIOS, setIsIOS] = (0, import_react.useState)(false);
+	(0, import_react.useEffect)(() => {
+		const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+		setIsInstalled(isStandalone);
+		const ua = window.navigator.userAgent.toLowerCase();
+		setIsIOS(/iphone|ipad|ipod/.test(ua));
+		const onBeforeInstallPrompt = (e) => {
+			e.preventDefault();
+			setDeferredPrompt(e);
+		};
+		const onAppInstalled = () => {
+			setIsInstalled(true);
+			setDeferredPrompt(null);
+		};
+		window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+		window.addEventListener("appinstalled", onAppInstalled);
+		return () => {
+			window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+			window.removeEventListener("appinstalled", onAppInstalled);
+		};
+	}, []);
+	const install = async () => {
+		if (!deferredPrompt) return false;
+		await deferredPrompt.prompt();
+		const { outcome } = await deferredPrompt.userChoice;
+		if (outcome === "accepted") {
+			setIsInstalled(true);
+			setDeferredPrompt(null);
+			return true;
+		}
+		return false;
+	};
+	return {
+		isInstallable: !!deferredPrompt,
+		isInstalled,
+		isIOS,
+		install
+	};
+}
+function useOnlineStatus() {
+	const [isOnline, setIsOnline] = (0, import_react.useState)(typeof navigator !== "undefined" ? navigator.onLine : true);
+	(0, import_react.useEffect)(() => {
+		const handleOnline = () => setIsOnline(true);
+		const handleOffline = () => setIsOnline(false);
+		window.addEventListener("online", handleOnline);
+		window.addEventListener("offline", handleOffline);
+		return () => {
+			window.removeEventListener("online", handleOnline);
+			window.removeEventListener("offline", handleOffline);
+		};
+	}, []);
+	return isOnline;
+}
 // src/utils/storagePaths.ts
 /**
 * Unified storage folder constants and path helpers for E-SMART POS.
@@ -17788,37 +18231,71 @@ function normalizeLegacyBackupFolderLabel(label) {
 // src/components/ApkSetupPanel.tsx
 var APK_META = {
 	fileName: "e-smart-pos-release.apk",
-	downloadUrl: "/downloads/e-smart-pos-release.apk",
 	targetPackageId: "com.esmartpos.app",
 	targetAppName: "E-SMART POS",
-	version: "2.5.4 (build 15)",
-	sizeLabel: "4.4 MB",
-	signerDn: "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN",
-	sha256: "",
-	fileSha256: ""
+	version: `${CURRENT_APP_VERSION_NAME} (build 16)`,
+	signerDn: "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN"
 };
 var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 	const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 	const [copiedLink, setCopiedLink] = (0, import_react.useState)(false);
 	const [showBuildScript, setShowBuildScript] = (0, import_react.useState)(false);
+	const [showReleaseNotes, setShowReleaseNotes] = (0, import_react.useState)(false);
 	const [pkgAppName, setPkgAppName] = (0, import_react.useState)("E-SMART POS");
 	const [pkgAppId, setPkgAppId] = (0, import_react.useState)("com.esmartpos.app");
-	const [pkgVersionName, setPkgVersionName] = (0, import_react.useState)("2.5.5");
-	const [pkgVersionCode, setPkgVersionCode] = (0, import_react.useState)("16");
+	const [pkgVersionName, setPkgVersionName] = (0, import_react.useState)(CURRENT_APP_VERSION_NAME);
+	const [pkgVersionCode, setPkgVersionCode] = (0, import_react.useState)(String(16));
 	const [pkgAlias, setPkgAlias] = (0, import_react.useState)("E-SMART-POS");
 	const [pkgError, setPkgError] = (0, import_react.useState)(null);
-	const [liveMeta, setLiveMeta] = (0, import_react.useState)(null);
 	const bridge = getAndroidBridge();
+	const [installedVersion] = (0, import_react.useState)(() => getInstalledAppVersion());
 	const [storageGranted, setStorageGranted] = (0, import_react.useState)(() => bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null);
-	(0, import_react.useEffect)(() => {
-		let cancelled = false;
-		fetch(`/release-info.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((data) => {
-			if (!cancelled && data) setLiveMeta(data);
-		}).catch(() => {});
-		return () => {
-			cancelled = true;
-		};
+	const [canInstallPackages, setCanInstallPackages] = (0, import_react.useState)(() => bridge?.canRequestPackageInstalls ? bridge.canRequestPackageInstalls() : null);
+	const [isCheckingRelease, setIsCheckingRelease] = (0, import_react.useState)(true);
+	const [releaseInfo, setReleaseInfo] = (0, import_react.useState)(null);
+	const [syncError, setSyncError] = (0, import_react.useState)(null);
+	const [downloadProgress, setDownloadProgress] = (0, import_react.useState)({
+		phase: "idle",
+		percent: 0,
+		loadedBytes: 0,
+		totalBytes: 0
+	});
+	const [downloadedApkFile, setDownloadedApkFile] = (0, import_react.useState)(null);
+	const [installNotice, setInstallNotice] = (0, import_react.useState)(null);
+	const downloadAbortRef = (0, import_react.useRef)(null);
+	const checkLatestRelease = (0, import_react.useCallback)(async () => {
+		setIsCheckingRelease(true);
+		setSyncError(null);
+		try {
+			const data = await fetchLatestGithubRelease();
+			setReleaseInfo(data);
+		} catch (err) {
+			setReleaseInfo(null);
+			if (err instanceof GithubReleaseSyncError) setSyncError(err.message);
+			else if (err instanceof Error) setSyncError(err.message);
+			else setSyncError("Không thể kiểm tra bản phát hành mới từ GitHub Releases.");
+		} finally {
+			setIsCheckingRelease(false);
+		}
 	}, []);
+	(0, import_react.useEffect)(() => {
+		checkLatestRelease();
+		return () => {
+			downloadAbortRef.current?.abort();
+		};
+	}, [checkLatestRelease]);
+	(0, import_react.useEffect)(() => {
+		const refreshPermissions = () => {
+			if (bridge?.hasStoragePermission) setStorageGranted(bridge.hasStoragePermission());
+			if (bridge?.canRequestPackageInstalls) setCanInstallPackages(bridge.canRequestPackageInstalls());
+		};
+		window.addEventListener("focus", refreshPermissions);
+		document.addEventListener("visibilitychange", refreshPermissions);
+		return () => {
+			window.removeEventListener("focus", refreshPermissions);
+			document.removeEventListener("visibilitychange", refreshPermissions);
+		};
+	}, [bridge]);
 	const handleRequestStorage = () => {
 		if (!bridge?.requestStoragePermission) return;
 		const grantedNow = bridge.requestStoragePermission();
@@ -17827,34 +18304,80 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 			if (bridge.hasStoragePermission) setStorageGranted(bridge.hasStoragePermission());
 		}, 1200);
 	};
-	const fullApkUrl = typeof window !== "undefined" ? `${window.location.origin}${APK_META.downloadUrl}` : APK_META.downloadUrl;
+	const handleOpenInstallPermissionSettings = () => {
+		bridge?.openInstallUnknownAppsSettings?.();
+		window.setTimeout(() => {
+			if (bridge?.canRequestPackageInstalls) setCanInstallPackages(bridge.canRequestPackageInstalls());
+		}, 1200);
+	};
+	const comparisonStatus = releaseInfo ? compareWithInstalledVersion(releaseInfo, installedVersion) : null;
+	const shareableApkUrl = getShareableApkDownloadUrl(releaseInfo);
+	const apkAsset = releaseInfo?.apkAsset ?? null;
 	const handleCopyApkLink = async () => {
+		if (!shareableApkUrl) return;
 		try {
-			await navigator.clipboard.writeText(fullApkUrl);
+			await navigator.clipboard.writeText(shareableApkUrl);
 			setCopiedLink(true);
 			window.setTimeout(() => setCopiedLink(false), 1800);
 		} catch {}
 	};
 	const handleShareApkLink = async () => {
+		if (!shareableApkUrl) return;
 		if (typeof navigator.share === "function") try {
 			await navigator.share({
-				title: "Cài đặt E-SMART POS (.APK)",
-				text: "Tải file APK đã ký để cài đặt trực tiếp trên Android (không cần Google Play):",
-				url: fullApkUrl
+				title: `Cài đặt E-SMART POS ${releaseInfo?.versionName || ""} (.APK)`.trim(),
+				text: `Tải trực tiếp tệp ${apkAsset?.name || APK_META.fileName} từ GitHub Releases:`,
+				url: shareableApkUrl
 			});
 			return;
 		} catch {}
 		await handleCopyApkLink();
 	};
+	const handleDownloadReleaseApk = async () => {
+		if (!releaseInfo?.apkAsset || downloadProgress.phase === "downloading") return;
+		setInstallNotice(null);
+		setDownloadedApkFile(null);
+		const controller = new AbortController();
+		downloadAbortRef.current = controller;
+		try {
+			const result = await downloadReleaseApkWithProgress({
+				release: releaseInfo,
+				onProgress: (p) => setDownloadProgress(p),
+				abortController: controller
+			});
+			if (result.mode === "android-native" && result.savedFileName) {
+				setDownloadedApkFile(result.savedFileName);
+				if (bridge?.canRequestPackageInstalls) setCanInstallPackages(bridge.canRequestPackageInstalls());
+			}
+		} catch {} finally {
+			downloadAbortRef.current = null;
+		}
+	};
+	const handleCancelDownload = () => {
+		downloadAbortRef.current?.abort();
+		bridge?.cancelApkDownload?.();
+	};
+	const handleConfirmInstallDownloadedApk = () => {
+		if (!downloadedApkFile || !bridge?.installDownloadedApk) return;
+		if (bridge.canRequestPackageInstalls && !bridge.canRequestPackageInstalls()) {
+			setCanInstallPackages(false);
+			setInstallNotice("Thiết bị chưa cấp quyền \"Cài đặt ứng dụng không xác định\" cho E-SMART POS. Hãy bật quyền này rồi nhấn xác nhận lại.");
+			bridge.openInstallUnknownAppsSettings?.();
+			return;
+		}
+		const res = bridge.installDownloadedApk(downloadedApkFile);
+		if (res === "NEED_PERMISSION") {
+			setCanInstallPackages(false);
+			setInstallNotice("Đang mở Cài đặt Android để cấp quyền cài đặt APK. Sau khi bật, quay lại và nhấn \"Xác nhận cài đặt bản cập nhật\".");
+		} else if (res.startsWith("ERR:")) setInstallNotice(res.slice(4) || "Không thể mở trình cài đặt APK.");
+		else setInstallNotice("Đã mở trình cài đặt gói APK của hệ thống Android.");
+	};
 	const sanitizedAppName = pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, "") || "E-SMART POS";
 	const sanitizedAppId = pkgAppId.trim() || "com.esmartpos.app";
 	const sanitizedVersionName = pkgVersionName.trim() || "2.5.5";
-	const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim()) ? pkgVersionCode.trim() : "16";
+	const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim()) ? pkgVersionCode.trim() : String(16);
 	const sanitizedAlias = pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, "") || "E-SMART-POS";
-	const displayVersionLabel = liveMeta?.versionName && liveMeta?.versionCode ? `${liveMeta.versionName} (build ${liveMeta.versionCode})` : APK_META.version;
-	const displaySizeLabel = liveMeta?.apkSizeBytes && liveMeta.apkSizeBytes > 0 ? `${(liveMeta.apkSizeBytes / 1048576).toFixed(2)} MB` : APK_META.sizeLabel;
-	const displayCertSha256 = liveMeta?.certSha256 || APK_META.sha256 || "Đang xác minh từ release-info.json";
-	const displayFileSha256 = liveMeta?.apkSha256 || APK_META.fileSha256 || "Đang xác minh từ release-info.json";
+	const releaseVersionLabel = releaseInfo ? `${releaseInfo.versionName}${releaseInfo.versionCode ? ` (Build ${releaseInfo.versionCode})` : ""}` : "Chưa xác định";
 	const releaseFileName = `${sanitizedAppName.replace(/\s+/g, "-").replace(/-+/g, "-") || "E-SMART-POS"}-v${sanitizedVersionName}-b${sanitizedVersionCode}-release.apk`;
 	const capacitorConfigSnippet = JSON.stringify({
 		appId: sanitizedAppId,
@@ -17869,7 +18392,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 			return false;
 		}
 		if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-			setPkgError("Version Name phải theo định dạng số phiên bản (VD: 2.5.3).");
+			setPkgError("Version Name phải theo định dạng số phiên bản (VD: 2.5.5).");
 			return false;
 		}
 		if (Number.parseInt(sanitizedVersionCode, 10) <= 15) {
@@ -17933,33 +18456,135 @@ keytool -genkeypair -v \\
 `;
 		downloadTextAsFile(script, "create-esmart-keystore.sh");
 	};
+	const isDownloading = downloadProgress.phase === "downloading";
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "space-y-4",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "rounded-2xl border border-slate-200 bg-white overflow-hidden",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "p-4 sm:p-5 border-b border-slate-100 flex items-start gap-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BrandMark, {
-						size: 44,
-						label: "E-SMART POS",
-						className: "w-11 h-11 rounded-xl shrink-0"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex-1 min-w-0",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: "text-base font-semibold text-slate-900 truncate",
-							children: "Cài đặt APK Android"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed",
-							children: "Cài trực tiếp trên Android 6–15+ không cần Google Play."
+					className: "p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-3",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-start gap-3 min-w-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BrandMark, {
+							size: 44,
+							label: "E-SMART POS",
+							className: "w-11 h-11 rounded-xl shrink-0"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex-1 min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+								className: "text-base font-semibold text-slate-900 truncate",
+								children: "Cập nhật APK từ GitHub Releases"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed",
+								children: "Tự động đồng bộ phiên bản và link tải APK chính thức từ Assets."
+							})]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: () => void checkLatestRelease(),
+						disabled: isCheckingRelease || isDownloading,
+						"aria-label": "Kiểm tra cập nhật",
+						title: "Kiểm tra cập nhật",
+						className: "min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-3.5 h-3.5 ${isCheckingRelease ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "hidden sm:inline",
+							children: "Kiểm tra"
 						})]
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "p-4 sm:p-5 space-y-3.5",
 					children: [
+						isCheckingRelease ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 flex items-center gap-2.5 text-xs text-slate-700",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconLoading, { className: "w-4 h-4 text-[#008080] animate-spin shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đang kiểm tra bản phát hành mới nhất trên GitHub Releases..." })]
+						}) : syncError ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-3 flex items-start justify-between gap-2.5 text-xs text-red-900",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start gap-2 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconError, { className: "w-4 h-4 text-red-600 mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0 space-y-0.5 leading-relaxed",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "font-semibold",
+										children: "Không thể đồng bộ GitHub Releases"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "text-red-800",
+										children: syncError
+									})]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => void checkLatestRelease(),
+								className: "min-h-[34px] px-2.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-800 hover:bg-red-50 shrink-0",
+								children: "Thử lại"
+							})]
+						}) : comparisonStatus === "update-available" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-teal-950",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080] mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 space-y-0.5 leading-relaxed",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "font-semibold",
+									children: ["Có phiên bản mới: ", releaseVersionLabel]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "Sẵn sàng tải trực tiếp từ GitHub Release Assets để cập nhật đè giữ nguyên dữ liệu." })]
+							})]
+						}) : comparisonStatus === "missing-apk-asset" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-amber-950",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconWarning, { className: "w-4 h-4 text-amber-600 mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 space-y-0.5 leading-relaxed",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "font-semibold",
+									children: [
+										"Bản phát hành ",
+										releaseInfo?.tagName,
+										" chưa có tệp APK"
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+									"GitHub Release mới nhất chưa đính kèm tệp ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+										className: "font-mono",
+										children: ".apk"
+									}),
+									" trong mục Assets. Hãy chờ GitHub Actions hoàn tất đóng gói rồi thử lại."
+								] })]
+							})]
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-3 flex items-start gap-2.5 text-xs text-emerald-950",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-emerald-700 mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 space-y-0.5 leading-relaxed",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "font-semibold",
+									children: [
+										"Bạn đang dùng phiên bản mới nhất (v",
+										installedVersion.versionName,
+										" · Build ",
+										installedVersion.versionCode,
+										")"
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+									"Khớp với bản phát hành chính thức ",
+									releaseInfo?.tagName,
+									" trên GitHub Releases."
+								] })]
+							})]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs",
 							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-slate-500 shrink-0",
+										children: "Đang cài đặt"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "font-semibold text-slate-900 tabular-nums text-right",
+										children: [
+											"v",
+											installedVersion.versionName,
+											" · Build ",
+											installedVersion.versionCode
+										]
+									})]
+								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-center justify-between gap-2",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
@@ -17974,115 +18599,201 @@ keytool -genkeypair -v \\
 									className: "flex items-center justify-between gap-2",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "text-slate-500 shrink-0",
-										children: "Tên ứng dụng"
+										children: "Nguồn phát hành"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "font-semibold text-slate-900 min-w-0 truncate text-right",
-										children: APK_META.targetAppName
+										className: "font-mono text-slate-800 min-w-0 truncate text-right",
+										children: releaseInfo?.repository ? `${releaseInfo.repository}${releaseInfo.isPrivateRepo ? " (Private)" : ""}` : "GitHub Releases"
 									})]
 								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center justify-between gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-slate-500 shrink-0",
-										children: "Phiên bản · Dung lượng"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "font-medium text-slate-900 tabular-nums text-right",
-										children: [
-											displayVersionLabel,
-											" · ",
-											displaySizeLabel
-										]
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center justify-between gap-2",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-slate-500 shrink-0",
-										children: "Chuẩn chữ ký"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "font-medium text-[#007070] text-right",
-										children: [
-											"Đã ký V1/V2/V3 (",
-											liveMeta?.keyAlgorithm || "RSA 4096-bit",
-											")"
-										]
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								releaseInfo && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-slate-500 shrink-0",
+											children: "Phiên bản Release"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "font-semibold text-[#007070] tabular-nums text-right",
+											children: [
+												releaseInfo.tagName,
+												" (",
+												releaseVersionLabel,
+												")"
+											]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-slate-500 shrink-0",
+											children: "Tệp APK (Assets)"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "font-mono font-medium text-slate-900 min-w-0 truncate text-right",
+											children: apkAsset ? `${apkAsset.name} · ${formatBytesCompact(apkAsset.size)}` : "Chưa có tệp .apk"
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-slate-500 shrink-0",
+											children: "Ngày phát hành"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-slate-800 tabular-nums text-right",
+											children: formatReleaseDateVi(releaseInfo.publishedAt)
+										})]
+									})
+								] }),
+								(releaseInfo?.certSha256 || releaseInfo?.apkSha256) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "pt-1.5 border-t border-slate-200/70 space-y-0.5",
 									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "text-[11px] text-slate-500",
-											children: "Chứng thư số & SHA-256"
+											children: [
+												"Chữ ký V1/V2/V3 (",
+												releaseInfo.keyAlgorithm || "RSA",
+												") & SHA-256"
+											]
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "text-[11px] text-slate-700 break-all",
-											children: liveMeta?.signerDn || APK_META.signerDn
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										releaseInfo.certSha256 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "font-mono text-[10px] text-slate-500 break-all tabular-nums",
-											children: ["Cert SHA-256: ", displayCertSha256]
+											children: ["Cert SHA-256: ", releaseInfo.certSha256]
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										releaseInfo.apkSha256 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "font-mono text-[10px] text-slate-500 break-all tabular-nums",
-											children: ["File SHA-256: ", displayFileSha256]
+											children: ["APK SHA-256: ", releaseInfo.apkSha256]
 										})
 									]
 								})
 							]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed",
+						releaseInfo?.releaseNotes && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl border border-slate-200 bg-white overflow-hidden",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setShowReleaseNotes((prev) => !prev),
+								className: "w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+									"Nội dung cập nhật (",
+									releaseInfo.tagName,
+									")"
+								] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: `w-4 h-4 text-slate-500 transition-transform ${showReleaseNotes ? "rotate-180" : ""}` })]
+							}), showReleaseNotes && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "px-3.5 pb-3 pt-1 border-t border-slate-100 max-h-48 overflow-y-auto text-xs text-slate-700 whitespace-pre-wrap leading-relaxed",
+								children: releaseInfo.releaseNotes
+							})]
+						}),
+						downloadProgress.phase !== "idle" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `rounded-xl border p-3 text-xs space-y-2 ${downloadProgress.phase === "error" ? "border-red-200 bg-red-50/70 text-red-900" : downloadProgress.phase === "completed" ? "border-emerald-200 bg-emerald-50/70 text-emerald-950" : "border-teal-200 bg-teal-50/70 text-teal-950"}`,
 							children: [
-								"Bản ",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: ["E-SMART POS v", displayVersionLabel] }),
-								" (",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
-									className: "font-mono font-semibold",
-									children: APK_META.targetPackageId
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-semibold truncate",
+										children: downloadProgress.message || (isDownloading ? "Đang tải APK từ GitHub Releases..." : "Trạng thái tải xuống")
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-2 shrink-0 tabular-nums",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [formatBytesCompact(downloadProgress.loadedBytes), downloadProgress.totalBytes > 0 ? ` / ${formatBytesCompact(downloadProgress.totalBytes)}` : ""] }), isDownloading && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "font-bold text-[#007070]",
+											children: [downloadProgress.percent, "%"]
+										})]
+									})]
 								}),
-								") đã được build với cầu nối Android gốc (tải sao lưu, chia sẻ Zalo/Mail qua FileProvider) và xác minh chữ ký ",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "V1/V2/V3" }),
-								". Bản phát hành chính thức qua GitHub Actions ký cố định bằng 4 GitHub Secrets để cài đè giữ nguyên toàn bộ dữ liệu."
+								(isDownloading || downloadProgress.phase === "completed") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-full h-2 rounded-full bg-black/10 overflow-hidden",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: `h-full rounded-full transition-all duration-200 ${downloadProgress.phase === "completed" ? "bg-emerald-600" : "bg-[#008080]"}`,
+										style: { width: `${downloadProgress.percent}%` }
+									})
+								}),
+								isDownloading && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "flex justify-end",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: handleCancelDownload,
+										className: "min-h-[32px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconClose, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Hủy tải" })]
+									})
+								})
 							]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-							href: APK_META.downloadUrl,
-							download: APK_META.fileName,
-							target: "_blank",
-							rel: "noopener noreferrer",
-							className: "w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDownload, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						downloadedApkFile && bridge?.installDownloadedApk && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl border border-[#008080]/30 bg-teal-50/70 p-3.5 space-y-2.5 text-xs text-teal-950",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShield, { className: "w-4 h-4 text-[#007070] mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0 space-y-0.5 leading-relaxed",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "font-semibold",
+											children: ["Đã tải xong tệp ", downloadedApkFile]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "Nhấn xác nhận bên dưới để mở trình cài đặt gói Android. Dữ liệu hóa đơn, danh bạ và cấu hình của bạn sẽ được giữ nguyên." })]
+									})]
+								}),
+								canInstallPackages === false && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleOpenInstallPermissionSettings,
+									className: "w-full min-h-[40px] rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-semibold flex items-center justify-center gap-2 px-3",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconWarning, { className: "w-4 h-4 text-amber-700" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cấp quyền cài đặt APK trong Cài đặt Android" })]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: handleConfirmInstallDownloadedApk,
+									className: "w-full min-h-[44px] rounded-xl bg-[#007070] hover:bg-[#005e5e] text-white font-semibold flex items-center justify-center gap-2 px-4",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconCheck, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Xác nhận cài đặt bản cập nhật" })]
+								}),
+								installNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] text-teal-900 leading-relaxed",
+									children: installNotice
+								})
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							onClick: () => void handleDownloadReleaseApk(),
+							disabled: !apkAsset || isCheckingRelease || isDownloading,
+							className: "w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] disabled:bg-slate-300 disabled:text-slate-600 active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center",
+							children: isDownloading ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconLoading, { className: "w-4 h-4 animate-spin" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 								className: "truncate",
 								children: [
-									"Tải APK (",
-									displaySizeLabel,
+									"Đang tải (",
+									downloadProgress.percent,
+									"%)..."
+								]
+							})] }) : comparisonStatus === "update-available" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDownload, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "truncate",
+								children: [
+									"Tải xuống và cập nhật (",
+									formatBytesCompact(apkAsset?.size),
 									")"
 								]
-							})]
+							})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconDownload, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "truncate",
+								children: apkAsset ? `Tải tệp APK mới nhất (${formatBytesCompact(apkAsset.size)})` : "Chưa có tệp APK để tải"
+							})] })
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "grid grid-cols-2 gap-2",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
-								onClick: handleShareApkLink,
-								title: "Chia sẻ link tải APK",
-								className: "min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3",
+								onClick: () => void handleShareApkLink(),
+								disabled: !shareableApkUrl,
+								title: "Chia sẻ link tải APK trực tiếp",
+								className: "min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShare, { className: "w-3.5 h-3.5 text-[#008080]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "truncate",
-									children: "Chia sẻ"
+									children: "Chia sẻ link APK"
 								})]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
-								onClick: handleCopyApkLink,
-								title: "Sao chép link APK",
-								className: "min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3",
+								onClick: () => void handleCopyApkLink(),
+								disabled: !shareableApkUrl,
+								title: "Sao chép link APK trực tiếp",
+								className: "min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3",
 								children: copiedLink ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconCheck, { className: "w-3.5 h-3.5 text-[#007070]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "text-[#007070] truncate",
 									children: "Đã chép"
 								})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconCopy, { className: "w-3.5 h-3.5 text-slate-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "truncate",
-									children: "Sao chép"
+									children: "Sao chép link"
 								})] })
 							})]
 						}),
@@ -18091,22 +18802,30 @@ keytool -genkeypair -v \\
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "font-semibold",
-									children: "Hướng dẫn cài trên nhiều máy Android (không cần CH Play):"
+									children: "Hướng dẫn cài đặt & cập nhật trên Android:"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-									"1. Tải file ",
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: APK_META.fileName }),
-									" hoặc gửi file này qua Zalo / Google Drive cho các máy khác."
+									"1. Nhấn ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Tải xuống và cập nhật" }),
+									" để lấy tệp",
+									" ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: apkAsset?.name || APK_META.fileName }),
+									" trực tiếp từ GitHub Releases Assets."
 								] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-									"2. Mở file APK trên điện thoại → bật ",
+									"2. Khi mở file APK trên điện thoại, bật",
+									" ",
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Cho phép cài đặt ứng dụng không xác định" }),
-									" (từ Chrome / Zalo / Tệp) nếu được hỏi."
+									" nếu hệ thống yêu cầu."
 								] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-									"3. Nếu Google Play Protect hiện thông báo xác nhận ứng dụng tự ký, chọn ",
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Chi tiết → Vẫn cài đặt" }),
-									" để hoàn tất."
+									"3. Bản phát hành được ký bằng Keystore cố định cho gói",
+									" ",
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+										className: "font-mono",
+										children: APK_META.targetPackageId
+									}),
+									" nên có thể cài đè trực tiếp không mất dữ liệu."
 								] })
 							]
 						})
@@ -18176,34 +18895,40 @@ keytool -genkeypair -v \\
 						className: "flex-1 min-w-0",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
 							className: "text-base font-semibold text-slate-900",
-							children: "Quyền truy cập bộ nhớ máy (Lưu ảnh hóa đơn)"
+							children: "Quyền bộ nhớ & cài đặt bản cập nhật"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 							className: "text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed",
 							children: [
-								"Cho phép lưu trực tiếp hình ảnh hóa đơn vào thư mục",
+								"Cho phép lưu hóa đơn vào",
 								" ",
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "font-mono text-slate-800",
 									children: DEFAULT_IMAGES_FOLDER_LABEL
 								}),
 								" ",
-								"hoặc ",
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "font-mono text-slate-800",
-									children: "Download"
-								}),
-								" trên điện thoại."
+								"và mở trình cài đặt APK khi bạn xác nhận cập nhật."
 							]
 						})]
 					})]
-				}), bridge?.requestStoragePermission ? storageGranted ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đã cấp quyền truy cập bộ nhớ máy." })]
-				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-					type: "button",
-					onClick: handleRequestStorage,
-					className: "w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-4",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconStorage, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cấp quyền truy cập bộ nhớ máy" })]
+				}), bridge?.requestStoragePermission ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "space-y-2",
+					children: [storageGranted ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đã cấp quyền truy cập bộ nhớ máy." })]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: handleRequestStorage,
+						className: "w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-4",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconStorage, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cấp quyền truy cập bộ nhớ máy" })]
+					}), bridge?.canRequestPackageInstalls && (canInstallPackages ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đã cấp quyền cài đặt tệp APK cập nhật." })]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: handleOpenInstallPermissionSettings,
+						className: "w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs sm:text-sm font-semibold transition-colors px-4",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShield, { className: "w-4 h-4 text-amber-700" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cấp quyền cài đặt APK từ ứng dụng này" })]
+					}))]
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 leading-relaxed",
 					children: [
@@ -18217,7 +18942,12 @@ keytool -genkeypair -v \\
 							className: "font-mono",
 							children: "WRITE_EXTERNAL_STORAGE"
 						}),
-						"). Trên trình duyệt web, hình hóa đơn sẽ lưu tự động vào thư mục ",
+						") và quyền cài gói (",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+							className: "font-mono",
+							children: "REQUEST_INSTALL_PACKAGES"
+						}),
+						"). Trên trình duyệt web, tệp APK được tải về thư mục ",
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Tải xuống (Downloads)" }),
 						"."
 					]
@@ -18350,7 +19080,7 @@ keytool -genkeypair -v \\
 												type: "text",
 												value: pkgVersionCode,
 												onChange: (e) => setPkgVersionCode(e.target.value),
-												placeholder: "16",
+												placeholder: String(16),
 												className: "w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
 											})]
 										})] }),
@@ -22281,14 +23011,6 @@ var APP_SOLUTIONS = [
 		description: "Dữ liệu lưu an toàn trên thiết bị, hỗ trợ sao lưu/khôi phục JSON và cài đặt APK độc lập trên Android."
 	}
 ];
-function parseDynamicVersionInfo(rawVersion) {
-	const versionMatch = rawVersion.match(/^\s*([0-9]+(?:\.[0-9]+)*)/);
-	const buildMatch = rawVersion.match(/build\s*([0-9]+)/i);
-	return {
-		versionName: versionMatch?.[1] || rawVersion.trim() || "—",
-		buildNumber: buildMatch?.[1] || "—"
-	};
-}
 function getConfiguredWebsite() {
 	return null;
 }
@@ -22318,24 +23040,33 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 	const [tosJustConfirmed, setTosJustConfirmed] = (0, import_react.useState)(false);
 	const [changelogState, setChangelogState] = (0, import_react.useState)(() => getImmediateChangelogSnapshot());
 	const [isLoadingChangelog, setIsLoadingChangelog] = (0, import_react.useState)(false);
-	const handleReloadChangelog = async () => {
+	const [latestGithubRelease, setLatestGithubRelease] = (0, import_react.useState)(null);
+	const syncChangelogAndGithub = async (isCancelled) => {
 		setIsLoadingChangelog(true);
 		try {
-			const fresh = await refreshChangelogHistory();
-			setChangelogState(fresh);
+			const [fresh, githubRel] = await Promise.all([refreshChangelogHistory(), fetchLatestGithubRelease().catch(() => null)]);
+			if (isCancelled?.()) return;
+			setLatestGithubRelease(githubRel);
+			const relEntry = githubRel ? buildChangelogEntryFromRelease(githubRel) : null;
+			if (relEntry) setChangelogState({
+				...fresh,
+				entries: mergeChangelogEntries({
+					cached: fresh.entries,
+					remote: [relEntry]
+				})
+			});
+			else setChangelogState(fresh);
 		} finally {
-			setIsLoadingChangelog(false);
+			if (!isCancelled?.()) setIsLoadingChangelog(false);
 		}
+	};
+	const handleReloadChangelog = async () => {
+		await syncChangelogAndGithub();
 	};
 	(0, import_react.useEffect)(() => {
 		if (activeSheet !== "changelog") return;
 		let cancelled = false;
-		setIsLoadingChangelog(true);
-		refreshChangelogHistory().then((fresh) => {
-			if (!cancelled) setChangelogState(fresh);
-		}).finally(() => {
-			if (!cancelled) setIsLoadingChangelog(false);
-		});
+		syncChangelogAndGithub(() => cancelled);
 		return () => {
 			cancelled = true;
 		};
@@ -22350,10 +23081,10 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 		}, 450);
 	};
 	const { versionName, buildNumber } = (0, import_react.useMemo)(() => {
-		const parsed = parseDynamicVersionInfo(APK_META.version);
+		const installed = getInstalledAppVersion();
 		return {
-			versionName: parsed.versionName !== "—" ? parsed.versionName : CURRENT_APP_VERSION_NAME,
-			buildNumber: parsed.buildNumber !== "—" ? parsed.buildNumber : String(16)
+			versionName: installed.versionName || "2.5.5",
+			buildNumber: String(installed.versionCode || 16)
 		};
 	}, []);
 	const officialWebsite = (0, import_react.useMemo)(() => getConfiguredWebsite(), []);
@@ -22540,6 +23271,34 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 								title: "Tải lại",
 								className: "min-h-[38px] px-2.5 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-xs font-semibold text-[#007070] dark:text-[#5EEAD4] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-3.5 h-3.5 ${isLoadingChangelog ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Tải lại" })]
+							})]
+						}),
+						latestGithubRelease && compareWithInstalledVersion(latestGithubRelease, {
+							versionName,
+							versionCode: installedBuildNum
+						}) === "update-available" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-[16px] border border-[#008080]/30 bg-[#008080]/10 px-3.5 py-3 text-xs text-[#004D4D] dark:text-[#CCFBF1] flex items-center justify-between gap-3",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "font-semibold",
+									children: [
+										"Có bản cập nhật mới ",
+										latestGithubRelease.tagName,
+										" từ GitHub Releases"
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "opacity-85 truncate",
+									children: latestGithubRelease.apkAsset?.name || APK_META.fileName
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									setActiveSheet(null);
+									onChangeSection("apk");
+								},
+								className: "min-h-[36px] px-3 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-[11px] font-semibold shrink-0",
+								children: "Tải & cập nhật"
 							})]
 						}),
 						changelogState.errorMessage && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -23107,16 +23866,15 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 									className: "min-w-0",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 										className: "text-[14px] font-semibold text-[#1C1C1E] dark:text-white truncate",
-										children: "Cài APK & Cấu hình"
+										children: "Cài APK & Cập nhật"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "text-[12px] text-[#6E6E73] dark:text-[#8E8E93] truncate tabular-nums",
 										children: [
 											"v",
 											versionName,
-											" · ",
-											APK_META.sizeLabel,
-											" · ",
-											APK_META.targetPackageId
+											" (Build ",
+											buildNumber,
+											") · GitHub Releases"
 										]
 									})]
 								})]

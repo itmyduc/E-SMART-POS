@@ -469,6 +469,12 @@ export interface AndroidPosBridgeInterface {
     title: string,
     text: string
   ) => boolean;
+  getInstalledAppVersionInfo?: () => string;
+  canRequestPackageInstalls?: () => boolean;
+  openInstallUnknownAppsSettings?: () => void;
+  startApkDownload?: (downloadUrl: string, fileName: string) => string;
+  cancelApkDownload?: () => void;
+  installDownloadedApk?: (fileName: string) => string;
 }
 
 export function getAndroidBridge(): AndroidPosBridgeInterface | undefined {

@@ -7,6 +7,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.media.MediaScannerConnection;
@@ -26,14 +27,22 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.List;
 import java.util.Locale;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_STORAGE_PERMISSION = 4102;
+    private volatile boolean apkDownloadCancelled = false;
+    private volatile boolean apkDownloadInProgress = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -480,6 +489,266 @@ public class MainActivity extends BridgeActivity {
                 return deletedAny;
             } catch (Exception ignored) {
                 return false;
+            }
+        }
+
+        private void emitApkProgress(
+            final int percent,
+            final long loadedBytes,
+            final long totalBytes,
+            final String status,
+            final String message,
+            final String savedFileName
+        ) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (getBridge() == null || getBridge().getWebView() == null) return;
+                    String js =
+                        "window.__esmartApkDownloadProgress && window.__esmartApkDownloadProgress("
+                            + percent + ","
+                            + loadedBytes + ","
+                            + totalBytes + ","
+                            + JSONObject.quote(status != null ? status : "") + ","
+                            + JSONObject.quote(message != null ? message : "") + ","
+                            + JSONObject.quote(savedFileName != null ? savedFileName : "")
+                            + ");";
+                    getBridge().getWebView().evaluateJavascript(js, null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getInstalledAppVersionInfo() {
+            try {
+                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                long vc = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? info.getLongVersionCode()
+                    : (long) info.versionCode;
+                JSONObject json = new JSONObject();
+                json.put("versionName", info.versionName != null ? info.versionName : "");
+                json.put("versionCode", vc);
+                return json.toString();
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean canRequestPackageInstalls() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                return true;
+            }
+            try {
+                return getPackageManager().canRequestPackageInstalls();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void openInstallUnknownAppsSettings() {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                } else {
+                    openAppSettings();
+                }
+            } catch (Exception ignored) {
+                openAppSettings();
+            }
+        }
+
+        @JavascriptInterface
+        public void cancelApkDownload() {
+            apkDownloadCancelled = true;
+        }
+
+        @JavascriptInterface
+        public String startApkDownload(final String downloadUrl, final String fileName) {
+            if (TextUtils.isEmpty(downloadUrl) || !downloadUrl.trim().toLowerCase(Locale.US).startsWith("https://")) {
+                return "ERR:Đường dẫn tải APK phải sử dụng HTTPS hợp lệ.";
+            }
+            if (apkDownloadInProgress) {
+                return "ERR:Đang có tiến trình tải APK khác.";
+            }
+            final String safeName = sanitizeFileName(fileName, "e-smart-pos-release.apk");
+            if (!safeName.toLowerCase(Locale.US).endsWith(".apk")) {
+                return "ERR:Tên tệp cập nhật phải có phần mở rộng .apk.";
+            }
+
+            apkDownloadCancelled = false;
+            apkDownloadInProgress = true;
+
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    HttpURLConnection conn = null;
+                    File tempFile = null;
+                    try {
+                        emitApkProgress(0, 0L, 0L, "downloading", "Đang kết nối tới GitHub Releases...", "");
+                        String currentUrl = downloadUrl.trim();
+                        int redirects = 0;
+
+                        while (true) {
+                            URL url = new URL(currentUrl);
+                            if (!"https".equalsIgnoreCase(url.getProtocol())) {
+                                throw new IllegalStateException("Chuyển hướng không dùng HTTPS an toàn.");
+                            }
+                            conn = (HttpURLConnection) url.openConnection();
+                            conn.setInstanceFollowRedirects(false);
+                            conn.setConnectTimeout(15000);
+                            conn.setReadTimeout(60000);
+                            conn.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*");
+                            conn.setRequestProperty("User-Agent", "E-SMART-POS-Android-Updater");
+
+                            int code = conn.getResponseCode();
+                            if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                                || code == HttpURLConnection.HTTP_MOVED_PERM
+                                || code == HttpURLConnection.HTTP_SEE_OTHER
+                                || code == 307
+                                || code == 308) {
+                                String location = conn.getHeaderField("Location");
+                                conn.disconnect();
+                                conn = null;
+                                if (TextUtils.isEmpty(location) || redirects >= 6) {
+                                    throw new IllegalStateException("Quá nhiều chuyển hướng khi tải APK.");
+                                }
+                                currentUrl = new URL(url, location).toString();
+                                redirects++;
+                                continue;
+                            }
+                            if (code < 200 || code >= 300) {
+                                throw new IllegalStateException("Máy chủ trả về mã lỗi HTTP " + code + ".");
+                            }
+                            break;
+                        }
+
+                        long totalBytes = conn.getContentLengthLong();
+                        File updatesDir = new File(getCacheDir(), "apk-updates");
+                        if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                            throw new IllegalStateException("Không thể tạo thư mục lưu APK tạm thời.");
+                        }
+
+                        File finalFile = new File(updatesDir, safeName);
+                        tempFile = new File(updatesDir, safeName + ".part");
+                        if (tempFile.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            tempFile.delete();
+                        }
+
+                        byte[] buffer = new byte[16384];
+                        long loaded = 0L;
+                        long lastEmitTime = 0L;
+                        int lastPercent = -1;
+
+                        try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                             FileOutputStream out = new FileOutputStream(tempFile)) {
+                            int read;
+                            while ((read = in.read(buffer)) != -1) {
+                                if (apkDownloadCancelled) {
+                                    throw new InterruptedException("CANCELLED");
+                                }
+                                out.write(buffer, 0, read);
+                                loaded += read;
+                                int pct = totalBytes > 0
+                                    ? (int) Math.min(99L, (loaded * 100L) / totalBytes)
+                                    : 0;
+                                long now = System.currentTimeMillis();
+                                if (pct != lastPercent || now - lastEmitTime >= 150L) {
+                                    lastPercent = pct;
+                                    lastEmitTime = now;
+                                    emitApkProgress(pct, loaded, totalBytes, "downloading", "Đang tải " + safeName + "...", "");
+                                }
+                            }
+                            out.flush();
+                        }
+
+                        if (loaded < 100 * 1024L) {
+                            throw new IllegalStateException("Tệp APK tải về quá nhỏ hoặc không hợp lệ.");
+                        }
+
+                        byte[] magic = new byte[4];
+                        try (FileInputStream fis = new FileInputStream(tempFile)) {
+                            int n = fis.read(magic);
+                            if (n < 4 || magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04) {
+                                throw new IllegalStateException("Dữ liệu tải về không phải gói APK hợp lệ (sai header ZIP/APK).");
+                            }
+                        }
+
+                        if (finalFile.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            finalFile.delete();
+                        }
+                        if (!tempFile.renameTo(finalFile)) {
+                            throw new IllegalStateException("Không thể hoàn tất lưu tệp APK đã tải.");
+                        }
+
+                        emitApkProgress(100, loaded, totalBytes > 0 ? totalBytes : loaded, "completed", "Đã tải xong " + safeName + ". Nhấn cài đặt để tiếp tục.", safeName);
+                    } catch (InterruptedException cancelledEx) {
+                        if (tempFile != null && tempFile.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            tempFile.delete();
+                        }
+                        emitApkProgress(0, 0L, 0L, "cancelled", "Đã hủy tải bản cập nhật.", "");
+                    } catch (Exception ex) {
+                        if (tempFile != null && tempFile.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            tempFile.delete();
+                        }
+                        String msg = ex.getMessage();
+                        emitApkProgress(
+                            0,
+                            0L,
+                            0L,
+                            "error",
+                            msg != null && !msg.trim().isEmpty() ? msg : "Không thể tải APK từ GitHub Releases.",
+                            ""
+                        );
+                    } finally {
+                        if (conn != null) {
+                            conn.disconnect();
+                        }
+                        apkDownloadInProgress = false;
+                    }
+                }
+            }).start();
+
+            return "STARTED";
+        }
+
+        @JavascriptInterface
+        public String installDownloadedApk(String fileName) {
+            try {
+                if (!canRequestPackageInstalls()) {
+                    return "INSTALL_PERMISSION_REQUIRED";
+                }
+                String safeName = sanitizeFileName(fileName, "");
+                if (safeName.isEmpty() || !safeName.toLowerCase(Locale.US).endsWith(".apk")) {
+                    return "ERR:Tên tệp APK không hợp lệ.";
+                }
+                File updatesDir = new File(getCacheDir(), "apk-updates");
+                File apkFile = new File(updatesDir, safeName);
+                String canonicalDir = updatesDir.getCanonicalPath() + File.separator;
+                if (!apkFile.getCanonicalPath().startsWith(canonicalDir) || !apkFile.exists() || apkFile.length() == 0L) {
+                    return "ERR:Không tìm thấy tệp APK đã tải. Vui lòng tải lại.";
+                }
+
+                String authority = getPackageName() + ".fileprovider";
+                Uri apkUri = FileProvider.getUriForFile(MainActivity.this, authority, apkFile);
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
+                );
+                startActivity(installIntent);
+                return "OK";
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                return "ERR:" + (msg != null && !msg.trim().isEmpty() ? msg : "Không thể mở trình cài đặt APK.");
             }
         }
     }

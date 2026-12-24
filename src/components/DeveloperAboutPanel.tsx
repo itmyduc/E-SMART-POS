@@ -39,10 +39,18 @@ import {
 } from '../data/changelog';
 import {
   ChangelogLoadResult,
+  buildChangelogEntryFromRelease,
   formatChangelogDateVi,
   getImmediateChangelogSnapshot,
+  mergeChangelogEntries,
   refreshChangelogHistory,
 } from '../utils/changelogManager';
+import {
+  GithubLatestReleaseInfo,
+  compareWithInstalledVersion,
+  fetchLatestGithubRelease,
+  getInstalledAppVersion,
+} from '../utils/githubReleases';
 import {
   DriverProfile,
   PaperWidth,
@@ -153,18 +161,6 @@ const APP_SOLUTIONS = [
   },
 ];
 
-function parseDynamicVersionInfo(rawVersion: string): {
-  versionName: string;
-  buildNumber: string;
-} {
-  const versionMatch = rawVersion.match(/^\s*([0-9]+(?:\.[0-9]+)*)/);
-  const buildMatch = rawVersion.match(/build\s*([0-9]+)/i);
-  return {
-    versionName: versionMatch?.[1] || rawVersion.trim() || '—',
-    buildNumber: buildMatch?.[1] || '—',
-  };
-}
-
 function getConfiguredWebsite(): string | null {
   const envUrl = import.meta.env.VITE_OFFICIAL_WEBSITE;
   if (typeof envUrl !== 'string') return null;
@@ -229,32 +225,46 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
     getImmediateChangelogSnapshot()
   );
   const [isLoadingChangelog, setIsLoadingChangelog] = useState(false);
+  const [latestGithubRelease, setLatestGithubRelease] =
+    useState<GithubLatestReleaseInfo | null>(null);
 
-  const handleReloadChangelog = async () => {
+  const syncChangelogAndGithub = async (isCancelled?: () => boolean) => {
     setIsLoadingChangelog(true);
     try {
-      const fresh = await refreshChangelogHistory();
-      setChangelogState(fresh);
+      const [fresh, githubRel] = await Promise.all([
+        refreshChangelogHistory(),
+        fetchLatestGithubRelease().catch(() => null),
+      ]);
+      if (isCancelled?.()) return;
+      setLatestGithubRelease(githubRel);
+
+      const relEntry = githubRel ? buildChangelogEntryFromRelease(githubRel) : null;
+      if (relEntry) {
+        setChangelogState({
+          ...fresh,
+          entries: mergeChangelogEntries({
+            cached: fresh.entries,
+            remote: [relEntry],
+          }),
+        });
+      } else {
+        setChangelogState(fresh);
+      }
     } finally {
-      setIsLoadingChangelog(false);
+      if (!isCancelled?.()) {
+        setIsLoadingChangelog(false);
+      }
     }
+  };
+
+  const handleReloadChangelog = async () => {
+    await syncChangelogAndGithub();
   };
 
   useEffect(() => {
     if (activeSheet !== 'changelog') return;
     let cancelled = false;
-    setIsLoadingChangelog(true);
-    refreshChangelogHistory()
-      .then((fresh) => {
-        if (!cancelled) {
-          setChangelogState(fresh);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoadingChangelog(false);
-        }
-      });
+    void syncChangelogAndGithub(() => cancelled);
     return () => {
       cancelled = true;
     };
@@ -271,14 +281,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
   };
 
   const { versionName, buildNumber } = useMemo(() => {
-    const parsed = parseDynamicVersionInfo(APK_META.version);
+    const installed = getInstalledAppVersion();
     return {
-      versionName:
-        parsed.versionName !== '—' ? parsed.versionName : CURRENT_APP_VERSION_NAME,
-      buildNumber:
-        parsed.buildNumber !== '—'
-          ? parsed.buildNumber
-          : String(CURRENT_APP_BUILD_NUMBER),
+      versionName: installed.versionName || CURRENT_APP_VERSION_NAME,
+      buildNumber: String(installed.versionCode || CURRENT_APP_BUILD_NUMBER),
     };
   }, []);
 
@@ -485,6 +491,34 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                 <span>Tải lại</span>
               </button>
             </div>
+
+            {/* Live GitHub Release Update Banner */}
+            {latestGithubRelease &&
+              compareWithInstalledVersion(latestGithubRelease, {
+                versionName,
+                versionCode: installedBuildNum,
+              }) === 'update-available' && (
+                <div className="rounded-[16px] border border-[#008080]/30 bg-[#008080]/10 px-3.5 py-3 text-xs text-[#004D4D] dark:text-[#CCFBF1] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold">
+                      Có bản cập nhật mới {latestGithubRelease.tagName} từ GitHub Releases
+                    </div>
+                    <div className="opacity-85 truncate">
+                      {latestGithubRelease.apkAsset?.name || APK_META.fileName}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSheet(null);
+                      onChangeSection('apk');
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-[11px] font-semibold shrink-0"
+                  >
+                    Tải &amp; cập nhật
+                  </button>
+                </div>
+              )}
 
             {/* Error Banner with Retry Notice */}
             {changelogState.errorMessage && (
@@ -1089,10 +1123,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   </IconTile>
                   <div className="min-w-0">
                     <div className="text-[14px] font-semibold text-[#1C1C1E] dark:text-white truncate">
-                      Cài APK &amp; Cấu hình
+                      Cài APK &amp; Cập nhật
                     </div>
                     <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93] truncate tabular-nums">
-                      v{versionName} · {APK_META.sizeLabel} · {APK_META.targetPackageId}
+                      v{versionName} (Build {buildNumber}) · GitHub Releases
                     </div>
                   </div>
                 </div>

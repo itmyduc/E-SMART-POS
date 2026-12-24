@@ -1,19 +1,41 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IconCheck,
   IconChevronDown,
+  IconClose,
   IconCopy,
   IconDevice,
   IconDownload,
+  IconError,
   IconFileCode,
+  IconLoading,
   IconPrinter,
+  IconRefresh,
   IconShare,
+  IconShield,
   IconStorage,
   IconSuccess,
   IconTile,
+  IconWarning,
 } from './AppIcons';
 import { DriverProfile, PaperWidth } from '../types/receipt';
+import {
+  CURRENT_APP_BUILD_NUMBER,
+  CURRENT_APP_VERSION_NAME,
+} from '../data/changelog';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import {
+  ApkDownloadProgress,
+  GithubLatestReleaseInfo,
+  GithubReleaseSyncError,
+  compareWithInstalledVersion,
+  downloadReleaseApkWithProgress,
+  fetchLatestGithubRelease,
+  formatBytesCompact,
+  formatReleaseDateVi,
+  getInstalledAppVersion,
+  getShareableApkDownloadUrl,
+} from '../utils/githubReleases';
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { DEFAULT_IMAGES_FOLDER_LABEL } from '../utils/storagePaths';
 import { BrandMark } from './BrandLogo';
@@ -25,28 +47,12 @@ interface ApkSetupPanelProps {
 
 export const APK_META = {
   fileName: 'e-smart-pos-release.apk',
-  downloadUrl: '/downloads/e-smart-pos-release.apk',
   targetPackageId: 'com.esmartpos.app',
   targetAppName: 'E-SMART POS',
-  version: '2.5.4 (build 15)',
-  sizeLabel: '4.4 MB',
+  version: `${CURRENT_APP_VERSION_NAME} (build ${CURRENT_APP_BUILD_NUMBER})`,
   signerDn:
     'CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
-  sha256: '',
-  fileSha256: '',
 };
-
-interface ReleaseInfoPayload {
-  versionName?: string;
-  versionCode?: number;
-  apkSha256?: string;
-  certSha256?: string;
-  apkSizeBytes?: number;
-  keystoreMode?: string;
-  keyAlgorithm?: string;
-  keyAlias?: string;
-  signerDn?: string;
-}
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   profile,
@@ -55,32 +61,87 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [copiedLink, setCopiedLink] = useState(false);
   const [showBuildScript, setShowBuildScript] = useState(false);
+  const [showReleaseNotes, setShowReleaseNotes] = useState(false);
   const [pkgAppName, setPkgAppName] = useState('E-SMART POS');
   const [pkgAppId, setPkgAppId] = useState('com.esmartpos.app');
-  const [pkgVersionName, setPkgVersionName] = useState('2.5.5');
-  const [pkgVersionCode, setPkgVersionCode] = useState('16');
+  const [pkgVersionName, setPkgVersionName] = useState(CURRENT_APP_VERSION_NAME);
+  const [pkgVersionCode, setPkgVersionCode] = useState(
+    String(CURRENT_APP_BUILD_NUMBER)
+  );
   const [pkgAlias, setPkgAlias] = useState('E-SMART-POS');
   const [pkgError, setPkgError] = useState<string | null>(null);
-  const [liveMeta, setLiveMeta] = useState<ReleaseInfoPayload | null>(null);
+
   const bridge = getAndroidBridge();
+  const [installedVersion] = useState(() => getInstalledAppVersion());
   const [storageGranted, setStorageGranted] = useState<boolean | null>(() =>
     bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null
   );
+  const [canInstallPackages, setCanInstallPackages] = useState<boolean | null>(
+    () => (bridge?.canRequestPackageInstalls ? bridge.canRequestPackageInstalls() : null)
+  );
+
+  // GitHub Releases sync state
+  const [isCheckingRelease, setIsCheckingRelease] = useState(true);
+  const [releaseInfo, setReleaseInfo] = useState<GithubLatestReleaseInfo | null>(
+    null
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  // APK download & install confirmation state
+  const [downloadProgress, setDownloadProgress] = useState<ApkDownloadProgress>({
+    phase: 'idle',
+    percent: 0,
+    loadedBytes: 0,
+    totalBytes: 0,
+  });
+  const [downloadedApkFile, setDownloadedApkFile] = useState<string | null>(null);
+  const [installNotice, setInstallNotice] = useState<string | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
+
+  const checkLatestRelease = useCallback(async () => {
+    setIsCheckingRelease(true);
+    setSyncError(null);
+    try {
+      const data = await fetchLatestGithubRelease();
+      setReleaseInfo(data);
+    } catch (err) {
+      setReleaseInfo(null);
+      if (err instanceof GithubReleaseSyncError) {
+        setSyncError(err.message);
+      } else if (err instanceof Error) {
+        setSyncError(err.message);
+      } else {
+        setSyncError('Không thể kiểm tra bản phát hành mới từ GitHub Releases.');
+      }
+    } finally {
+      setIsCheckingRelease(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch(`/release-info.json?t=${Date.now()}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: ReleaseInfoPayload | null) => {
-        if (!cancelled && data) setLiveMeta(data);
-      })
-      .catch(() => {
-        // Keep bundled APK_META fallback when offline
-      });
+    void checkLatestRelease();
     return () => {
-      cancelled = true;
+      downloadAbortRef.current?.abort();
     };
-  }, []);
+  }, [checkLatestRelease]);
+
+  // Refresh Android permissions when returning from system settings
+  useEffect(() => {
+    const refreshPermissions = () => {
+      if (bridge?.hasStoragePermission) {
+        setStorageGranted(bridge.hasStoragePermission());
+      }
+      if (bridge?.canRequestPackageInstalls) {
+        setCanInstallPackages(bridge.canRequestPackageInstalls());
+      }
+    };
+    window.addEventListener('focus', refreshPermissions);
+    document.addEventListener('visibilitychange', refreshPermissions);
+    return () => {
+      window.removeEventListener('focus', refreshPermissions);
+      document.removeEventListener('visibilitychange', refreshPermissions);
+    };
+  }, [bridge]);
 
   const handleRequestStorage = () => {
     if (!bridge?.requestStoragePermission) return;
@@ -93,14 +154,26 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     }, 1200);
   };
 
-  const fullApkUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${APK_META.downloadUrl}`
-      : APK_META.downloadUrl;
+  const handleOpenInstallPermissionSettings = () => {
+    bridge?.openInstallUnknownAppsSettings?.();
+    window.setTimeout(() => {
+      if (bridge?.canRequestPackageInstalls) {
+        setCanInstallPackages(bridge.canRequestPackageInstalls());
+      }
+    }, 1200);
+  };
+
+  const comparisonStatus = releaseInfo
+    ? compareWithInstalledVersion(releaseInfo, installedVersion)
+    : null;
+
+  const shareableApkUrl = getShareableApkDownloadUrl(releaseInfo);
+  const apkAsset = releaseInfo?.apkAsset ?? null;
 
   const handleCopyApkLink = async () => {
+    if (!shareableApkUrl) return;
     try {
-      await navigator.clipboard.writeText(fullApkUrl);
+      await navigator.clipboard.writeText(shareableApkUrl);
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
@@ -109,12 +182,13 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   };
 
   const handleShareApkLink = async () => {
+    if (!shareableApkUrl) return;
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: 'Cài đặt E-SMART POS (.APK)',
-          text: 'Tải file APK đã ký để cài đặt trực tiếp trên Android (không cần Google Play):',
-          url: fullApkUrl,
+          title: `Cài đặt E-SMART POS ${releaseInfo?.versionName || ''} (.APK)`.trim(),
+          text: `Tải trực tiếp tệp ${apkAsset?.name || APK_META.fileName} từ GitHub Releases:`,
+          url: shareableApkUrl,
         });
         return;
       } catch {
@@ -124,26 +198,82 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     await handleCopyApkLink();
   };
 
+  const handleDownloadReleaseApk = async () => {
+    if (!releaseInfo?.apkAsset || downloadProgress.phase === 'downloading') {
+      return;
+    }
+
+    setInstallNotice(null);
+    setDownloadedApkFile(null);
+
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+
+    try {
+      const result = await downloadReleaseApkWithProgress({
+        release: releaseInfo,
+        onProgress: (p) => setDownloadProgress(p),
+        abortController: controller,
+      });
+
+      if (result.mode === 'android-native' && result.savedFileName) {
+        setDownloadedApkFile(result.savedFileName);
+        if (bridge?.canRequestPackageInstalls) {
+          setCanInstallPackages(bridge.canRequestPackageInstalls());
+        }
+      }
+    } catch {
+      // Progress error/cancel state already propagated via onProgress
+    } finally {
+      downloadAbortRef.current = null;
+    }
+  };
+
+  const handleCancelDownload = () => {
+    downloadAbortRef.current?.abort();
+    bridge?.cancelApkDownload?.();
+  };
+
+  const handleConfirmInstallDownloadedApk = () => {
+    if (!downloadedApkFile || !bridge?.installDownloadedApk) return;
+    if (bridge.canRequestPackageInstalls && !bridge.canRequestPackageInstalls()) {
+      setCanInstallPackages(false);
+      setInstallNotice(
+        'Thiết bị chưa cấp quyền "Cài đặt ứng dụng không xác định" cho E-SMART POS. Hãy bật quyền này rồi nhấn xác nhận lại.'
+      );
+      bridge.openInstallUnknownAppsSettings?.();
+      return;
+    }
+    const res = bridge.installDownloadedApk(downloadedApkFile);
+    if (res === 'NEED_PERMISSION') {
+      setCanInstallPackages(false);
+      setInstallNotice(
+        'Đang mở Cài đặt Android để cấp quyền cài đặt APK. Sau khi bật, quay lại và nhấn "Xác nhận cài đặt bản cập nhật".'
+      );
+    } else if (res.startsWith('ERR:')) {
+      setInstallNotice(res.slice(4) || 'Không thể mở trình cài đặt APK.');
+    } else {
+      setInstallNotice('Đã mở trình cài đặt gói APK của hệ thống Android.');
+    }
+  };
+
   const sanitizedAppName =
     pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, '') || 'E-SMART POS';
   const sanitizedAppId = pkgAppId.trim() || 'com.esmartpos.app';
-  const sanitizedVersionName = pkgVersionName.trim() || '2.5.5';
+  const sanitizedVersionName =
+    pkgVersionName.trim() || CURRENT_APP_VERSION_NAME;
   const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim())
     ? pkgVersionCode.trim()
-    : '16';
+    : String(CURRENT_APP_BUILD_NUMBER);
   const sanitizedAlias =
     pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, '') || 'E-SMART-POS';
 
-  const displayVersionLabel =
-    liveMeta?.versionName && liveMeta?.versionCode
-      ? `${liveMeta.versionName} (build ${liveMeta.versionCode})`
-      : APK_META.version;
-  const displaySizeLabel =
-    liveMeta?.apkSizeBytes && liveMeta.apkSizeBytes > 0
-      ? `${(liveMeta.apkSizeBytes / (1024 * 1024)).toFixed(2)} MB`
-      : APK_META.sizeLabel;
-  const displayCertSha256 = liveMeta?.certSha256 || APK_META.sha256 || 'Đang xác minh từ release-info.json';
-  const displayFileSha256 = liveMeta?.apkSha256 || APK_META.fileSha256 || 'Đang xác minh từ release-info.json';
+  const releaseVersionLabel = releaseInfo
+    ? `${releaseInfo.versionName}${
+        releaseInfo.versionCode ? ` (Build ${releaseInfo.versionCode})` : ''
+      }`
+    : 'Chưa xác định';
+
   const outputFilePrefix =
     sanitizedAppName.replace(/\s+/g, '-').replace(/-+/g, '-') || 'E-SMART-POS';
   const releaseFileName = `${outputFilePrefix}-v${sanitizedVersionName}-b${sanitizedVersionCode}-release.apk`;
@@ -168,7 +298,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return false;
     }
     if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.3).');
+      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.5).');
       return false;
     }
     if (Number.parseInt(sanitizedVersionCode, 10) <= 15) {
@@ -236,28 +366,116 @@ keytool -genkeypair -v \\
     downloadTextAsFile(script, 'create-esmart-keystore.sh');
   };
 
+  const isDownloading = downloadProgress.phase === 'downloading';
+
   return (
     <div className="space-y-4">
-      {/* Section 1: Signed APK Direct Download & Sideload Guide */}
+      {/* Section 1: Official GitHub Releases APK Sync & Direct Update */}
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start gap-3">
-          <BrandMark
-            size={44}
-            label="E-SMART POS"
-            className="w-11 h-11 rounded-xl shrink-0"
-          />
-          <div className="flex-1 min-w-0">
-            <h2 className="text-base font-semibold text-slate-900 truncate">
-              Cài đặt APK Android
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
-              Cài trực tiếp trên Android 6–15+ không cần Google Play.
-            </p>
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <BrandMark
+              size={44}
+              label="E-SMART POS"
+              className="w-11 h-11 rounded-xl shrink-0"
+            />
+            <div className="flex-1 min-w-0">
+              <h2 className="text-base font-semibold text-slate-900 truncate">
+                Cập nhật APK từ GitHub Releases
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
+                Tự động đồng bộ phiên bản và link tải APK chính thức từ Assets.
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void checkLatestRelease()}
+            disabled={isCheckingRelease || isDownloading}
+            aria-label="Kiểm tra cập nhật"
+            title="Kiểm tra cập nhật"
+            className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all"
+          >
+            <IconRefresh
+              className={`w-3.5 h-3.5 ${isCheckingRelease ? 'animate-spin' : ''}`}
+            />
+            <span className="hidden sm:inline">Kiểm tra</span>
+          </button>
         </div>
 
         <div className="p-4 sm:p-5 space-y-3.5">
+          {/* Status Banner */}
+          {isCheckingRelease ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 flex items-center gap-2.5 text-xs text-slate-700">
+              <IconLoading className="w-4 h-4 text-[#008080] animate-spin shrink-0" />
+              <span>Đang kiểm tra bản phát hành mới nhất trên GitHub Releases...</span>
+            </div>
+          ) : syncError ? (
+            <div className="rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-3 flex items-start justify-between gap-2.5 text-xs text-red-900">
+              <div className="flex items-start gap-2 min-w-0">
+                <IconError className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                <div className="min-w-0 space-y-0.5 leading-relaxed">
+                  <div className="font-semibold">
+                    Không thể đồng bộ GitHub Releases
+                  </div>
+                  <p className="text-red-800">{syncError}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void checkLatestRelease()}
+                className="min-h-[34px] px-2.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-800 hover:bg-red-50 shrink-0"
+              >
+                Thử lại
+              </button>
+            </div>
+          ) : comparisonStatus === 'update-available' ? (
+            <div className="rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-teal-950">
+              <IconSuccess className="w-4 h-4 text-[#008080] mt-0.5 shrink-0" />
+              <div className="min-w-0 space-y-0.5 leading-relaxed">
+                <div className="font-semibold">
+                  Có phiên bản mới: {releaseVersionLabel}
+                </div>
+                <p>
+                  Sẵn sàng tải trực tiếp từ GitHub Release Assets để cập nhật đè giữ nguyên dữ liệu.
+                </p>
+              </div>
+            </div>
+          ) : comparisonStatus === 'missing-apk-asset' ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-amber-950">
+              <IconWarning className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+              <div className="min-w-0 space-y-0.5 leading-relaxed">
+                <div className="font-semibold">
+                  Bản phát hành {releaseInfo?.tagName} chưa có tệp APK
+                </div>
+                <p>
+                  GitHub Release mới nhất chưa đính kèm tệp <code className="font-mono">.apk</code> trong mục Assets. Hãy chờ GitHub Actions hoàn tất đóng gói rồi thử lại.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-3 flex items-start gap-2.5 text-xs text-emerald-950">
+              <IconSuccess className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
+              <div className="min-w-0 space-y-0.5 leading-relaxed">
+                <div className="font-semibold">
+                  Bạn đang dùng phiên bản mới nhất (v{installedVersion.versionName} · Build {installedVersion.versionCode})
+                </div>
+                <p>
+                  Khớp với bản phát hành chính thức {releaseInfo?.tagName} trên GitHub Releases.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Synchronized Metadata Card */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 shrink-0">Đang cài đặt</span>
+              <span className="font-semibold text-slate-900 tabular-nums text-right">
+                v{installedVersion.versionName} · Build {installedVersion.versionCode}
+              </span>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500 shrink-0">Tên gói (Package ID)</span>
               <span className="font-mono font-semibold text-[#007070] min-w-0 truncate text-right">
@@ -265,70 +483,235 @@ keytool -genkeypair -v \\
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">Tên ứng dụng</span>
-              <span className="font-semibold text-slate-900 min-w-0 truncate text-right">
-                {APK_META.targetAppName}
+              <span className="text-slate-500 shrink-0">Nguồn phát hành</span>
+              <span className="font-mono text-slate-800 min-w-0 truncate text-right">
+                {releaseInfo?.repository
+                  ? `${releaseInfo.repository}${releaseInfo.isPrivateRepo ? ' (Private)' : ''}`
+                  : 'GitHub Releases'}
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">Phiên bản · Dung lượng</span>
-              <span className="font-medium text-slate-900 tabular-nums text-right">
-                {displayVersionLabel} · {displaySizeLabel}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 shrink-0">Chuẩn chữ ký</span>
-              <span className="font-medium text-[#007070] text-right">
-                Đã ký V1/V2/V3 ({liveMeta?.keyAlgorithm || 'RSA 4096-bit'})
-              </span>
-            </div>
-            <div className="pt-1.5 border-t border-slate-200/70 space-y-0.5">
-              <div className="text-[11px] text-slate-500">
-                Chứng thư số &amp; SHA-256
+
+            {releaseInfo && (
+              <>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70">
+                  <span className="text-slate-500 shrink-0">Phiên bản Release</span>
+                  <span className="font-semibold text-[#007070] tabular-nums text-right">
+                    {releaseInfo.tagName} ({releaseVersionLabel})
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">Tệp APK (Assets)</span>
+                  <span className="font-mono font-medium text-slate-900 min-w-0 truncate text-right">
+                    {apkAsset ? `${apkAsset.name} · ${formatBytesCompact(apkAsset.size)}` : 'Chưa có tệp .apk'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">Ngày phát hành</span>
+                  <span className="text-slate-800 tabular-nums text-right">
+                    {formatReleaseDateVi(releaseInfo.publishedAt)}
+                  </span>
+                </div>
+              </>
+            )}
+
+            {(releaseInfo?.certSha256 || releaseInfo?.apkSha256) && (
+              <div className="pt-1.5 border-t border-slate-200/70 space-y-0.5">
+                <div className="text-[11px] text-slate-500">
+                  Chữ ký V1/V2/V3 ({releaseInfo.keyAlgorithm || 'RSA'}) &amp; SHA-256
+                </div>
+                {releaseInfo.certSha256 && (
+                  <div className="font-mono text-[10px] text-slate-500 break-all tabular-nums">
+                    Cert SHA-256: {releaseInfo.certSha256}
+                  </div>
+                )}
+                {releaseInfo.apkSha256 && (
+                  <div className="font-mono text-[10px] text-slate-500 break-all tabular-nums">
+                    APK SHA-256: {releaseInfo.apkSha256}
+                  </div>
+                )}
               </div>
-              <div className="text-[11px] text-slate-700 break-all">
-                {liveMeta?.signerDn || APK_META.signerDn}
-              </div>
-              <div className="font-mono text-[10px] text-slate-500 break-all tabular-nums">
-                Cert SHA-256: {displayCertSha256}
-              </div>
-              <div className="font-mono text-[10px] text-slate-500 break-all tabular-nums">
-                File SHA-256: {displayFileSha256}
-              </div>
-            </div>
+            )}
           </div>
 
-          <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-            Bản <strong>E-SMART POS v{displayVersionLabel}</strong> (<code className="font-mono font-semibold">{APK_META.targetPackageId}</code>) đã được build với cầu nối Android gốc (tải sao lưu, chia sẻ Zalo/Mail qua FileProvider) và xác minh chữ ký <strong>V1/V2/V3</strong>. Bản phát hành chính thức qua GitHub Actions ký cố định bằng 4 GitHub Secrets để cài đè giữ nguyên toàn bộ dữ liệu.
-          </div>
+          {/* Release Notes Collapsible */}
+          {releaseInfo?.releaseNotes && (
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowReleaseNotes((prev) => !prev)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+              >
+                <span>Nội dung cập nhật ({releaseInfo.tagName})</span>
+                <IconChevronDown
+                  className={`w-4 h-4 text-slate-500 transition-transform ${
+                    showReleaseNotes ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {showReleaseNotes && (
+                <div className="px-3.5 pb-3 pt-1 border-t border-slate-100 max-h-48 overflow-y-auto text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                  {releaseInfo.releaseNotes}
+                </div>
+              )}
+            </div>
+          )}
 
-          <a
-            href={APK_META.downloadUrl}
-            download={APK_META.fileName}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center"
+          {/* Download Progress Bar & Status */}
+          {downloadProgress.phase !== 'idle' && (
+            <div
+              className={`rounded-xl border p-3 text-xs space-y-2 ${
+                downloadProgress.phase === 'error'
+                  ? 'border-red-200 bg-red-50/70 text-red-900'
+                  : downloadProgress.phase === 'completed'
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                    : 'border-teal-200 bg-teal-50/70 text-teal-950'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold truncate">
+                  {downloadProgress.message ||
+                    (isDownloading
+                      ? 'Đang tải APK từ GitHub Releases...'
+                      : 'Trạng thái tải xuống')}
+                </span>
+                <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                  <span>
+                    {formatBytesCompact(downloadProgress.loadedBytes)}
+                    {downloadProgress.totalBytes > 0
+                      ? ` / ${formatBytesCompact(downloadProgress.totalBytes)}`
+                      : ''}
+                  </span>
+                  {isDownloading && (
+                    <span className="font-bold text-[#007070]">
+                      {downloadProgress.percent}%
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {(isDownloading || downloadProgress.phase === 'completed') && (
+                <div className="w-full h-2 rounded-full bg-black/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-200 ${
+                      downloadProgress.phase === 'completed'
+                        ? 'bg-emerald-600'
+                        : 'bg-[#008080]'
+                    }`}
+                    style={{ width: `${downloadProgress.percent}%` }}
+                  />
+                </div>
+              )}
+
+              {isDownloading && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleCancelDownload}
+                    className="min-h-[32px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1"
+                  >
+                    <IconClose className="w-3.5 h-3.5" />
+                    <span>Hủy tải</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Native Android Install Confirmation (only after explicit user tap) */}
+          {downloadedApkFile && bridge?.installDownloadedApk && (
+            <div className="rounded-xl border border-[#008080]/30 bg-teal-50/70 p-3.5 space-y-2.5 text-xs text-teal-950">
+              <div className="flex items-start gap-2">
+                <IconShield className="w-4 h-4 text-[#007070] mt-0.5 shrink-0" />
+                <div className="min-w-0 space-y-0.5 leading-relaxed">
+                  <div className="font-semibold">
+                    Đã tải xong tệp {downloadedApkFile}
+                  </div>
+                  <p>
+                    Nhấn xác nhận bên dưới để mở trình cài đặt gói Android. Dữ liệu hóa đơn, danh bạ và cấu hình của bạn sẽ được giữ nguyên.
+                  </p>
+                </div>
+              </div>
+
+              {canInstallPackages === false && (
+                <button
+                  type="button"
+                  onClick={handleOpenInstallPermissionSettings}
+                  className="w-full min-h-[40px] rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-semibold flex items-center justify-center gap-2 px-3"
+                >
+                  <IconWarning className="w-4 h-4 text-amber-700" />
+                  <span>Cấp quyền cài đặt APK trong Cài đặt Android</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleConfirmInstallDownloadedApk}
+                className="w-full min-h-[44px] rounded-xl bg-[#007070] hover:bg-[#005e5e] text-white font-semibold flex items-center justify-center gap-2 px-4"
+              >
+                <IconCheck className="w-4 h-4" />
+                <span>Xác nhận cài đặt bản cập nhật</span>
+              </button>
+
+              {installNotice && (
+                <p className="text-[11px] text-teal-900 leading-relaxed">
+                  {installNotice}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Primary Download Button */}
+          <button
+            type="button"
+            onClick={() => void handleDownloadReleaseApk()}
+            disabled={!apkAsset || isCheckingRelease || isDownloading}
+            className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] disabled:bg-slate-300 disabled:text-slate-600 active:scale-[0.99] text-white text-xs sm:text-sm font-semibold transition-all px-3 sm:px-4 text-center"
           >
-            <IconDownload className="w-4 h-4" />
-            <span className="truncate">Tải APK ({displaySizeLabel})</span>
-          </a>
+            {isDownloading ? (
+              <>
+                <IconLoading className="w-4 h-4 animate-spin" />
+                <span className="truncate">
+                  Đang tải ({downloadProgress.percent}%)...
+                </span>
+              </>
+            ) : comparisonStatus === 'update-available' ? (
+              <>
+                <IconDownload className="w-4 h-4" />
+                <span className="truncate">
+                  Tải xuống và cập nhật ({formatBytesCompact(apkAsset?.size)})
+                </span>
+              </>
+            ) : (
+              <>
+                <IconDownload className="w-4 h-4" />
+                <span className="truncate">
+                  {apkAsset
+                    ? `Tải tệp APK mới nhất (${formatBytesCompact(apkAsset.size)})`
+                    : 'Chưa có tệp APK để tải'}
+                </span>
+              </>
+            )}
+          </button>
 
+          {/* Share & Copy Direct Release Asset URL */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={handleShareApkLink}
-              title="Chia sẻ link tải APK"
-              className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3"
+              onClick={() => void handleShareApkLink()}
+              disabled={!shareableApkUrl}
+              title="Chia sẻ link tải APK trực tiếp"
+              className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3"
             >
               <IconShare className="w-3.5 h-3.5 text-[#008080]" />
-              <span className="truncate">Chia sẻ</span>
+              <span className="truncate">Chia sẻ link APK</span>
             </button>
 
             <button
               type="button"
-              onClick={handleCopyApkLink}
-              title="Sao chép link APK"
-              className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3"
+              onClick={() => void handleCopyApkLink()}
+              disabled={!shareableApkUrl}
+              title="Sao chép link APK trực tiếp"
+              className="min-h-[44px] min-w-0 flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-xs font-medium transition-colors px-2 sm:px-3"
             >
               {copiedLink ? (
                 <>
@@ -338,7 +721,7 @@ keytool -genkeypair -v \\
               ) : (
                 <>
                   <IconCopy className="w-3.5 h-3.5 text-slate-500" />
-                  <span className="truncate">Sao chép</span>
+                  <span className="truncate">Sao chép link</span>
                 </>
               )}
             </button>
@@ -346,16 +729,19 @@ keytool -genkeypair -v \\
 
           <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 p-3.5 text-xs text-amber-950 space-y-1.5 leading-relaxed">
             <div className="font-semibold">
-              Hướng dẫn cài trên nhiều máy Android (không cần CH Play):
+              Hướng dẫn cài đặt &amp; cập nhật trên Android:
             </div>
             <p>
-              1. Tải file <strong>{APK_META.fileName}</strong> hoặc gửi file này qua Zalo / Google Drive cho các máy khác.
+              1. Nhấn <strong>Tải xuống và cập nhật</strong> để lấy tệp{' '}
+              <strong>{apkAsset?.name || APK_META.fileName}</strong> trực tiếp từ GitHub Releases Assets.
             </p>
             <p>
-              2. Mở file APK trên điện thoại → bật <strong>Cho phép cài đặt ứng dụng không xác định</strong> (từ Chrome / Zalo / Tệp) nếu được hỏi.
+              2. Khi mở file APK trên điện thoại, bật{' '}
+              <strong>Cho phép cài đặt ứng dụng không xác định</strong> nếu hệ thống yêu cầu.
             </p>
             <p>
-              3. Nếu Google Play Protect hiện thông báo xác nhận ứng dụng tự ký, chọn <strong>Chi tiết → Vẫn cài đặt</strong> để hoàn tất.
+              3. Bản phát hành được ký bằng Keystore cố định cho gói{' '}
+              <code className="font-mono">{APK_META.targetPackageId}</code> nên có thể cài đè trực tiếp không mất dữ liệu.
             </p>
           </div>
         </div>
@@ -409,7 +795,7 @@ keytool -genkeypair -v \\
         )}
       </div>
 
-      {/* Section 2.5: Storage Access Permission (Device Memory) */}
+      {/* Section 2.5: Storage & Install Permissions (Android Native / Web) */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
         <div className="flex items-start gap-3">
           <IconTile tone="brand" size="xl">
@@ -417,35 +803,55 @@ keytool -genkeypair -v \\
           </IconTile>
           <div className="flex-1 min-w-0">
             <h2 className="text-base font-semibold text-slate-900">
-              Quyền truy cập bộ nhớ máy (Lưu ảnh hóa đơn)
+              Quyền bộ nhớ &amp; cài đặt bản cập nhật
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-              Cho phép lưu trực tiếp hình ảnh hóa đơn vào thư mục{' '}
+              Cho phép lưu hóa đơn vào{' '}
               <span className="font-mono text-slate-800">{DEFAULT_IMAGES_FOLDER_LABEL}</span>{' '}
-              hoặc <span className="font-mono text-slate-800">Download</span> trên điện thoại.
+              và mở trình cài đặt APK khi bạn xác nhận cập nhật.
             </p>
           </div>
         </div>
 
         {bridge?.requestStoragePermission ? (
-          storageGranted ? (
-            <div className="flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900">
-              <IconSuccess className="w-4 h-4 text-[#008080]" />
-              <span>Đã cấp quyền truy cập bộ nhớ máy.</span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleRequestStorage}
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-4"
-            >
-              <IconStorage className="w-4 h-4" />
-              <span>Cấp quyền truy cập bộ nhớ máy</span>
-            </button>
-          )
+          <div className="space-y-2">
+            {storageGranted ? (
+              <div className="flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900">
+                <IconSuccess className="w-4 h-4 text-[#008080]" />
+                <span>Đã cấp quyền truy cập bộ nhớ máy.</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleRequestStorage}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white text-sm font-semibold transition-colors px-4"
+              >
+                <IconStorage className="w-4 h-4" />
+                <span>Cấp quyền truy cập bộ nhớ máy</span>
+              </button>
+            )}
+
+            {bridge?.canRequestPackageInstalls && (
+              canInstallPackages ? (
+                <div className="flex items-center gap-2 rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-teal-900">
+                  <IconSuccess className="w-4 h-4 text-[#008080]" />
+                  <span>Đã cấp quyền cài đặt tệp APK cập nhật.</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpenInstallPermissionSettings}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs sm:text-sm font-semibold transition-colors px-4"
+                >
+                  <IconShield className="w-4 h-4 text-amber-700" />
+                  <span>Cấp quyền cài đặt APK từ ứng dụng này</span>
+                </button>
+              )
+            )}
+          </div>
         ) : (
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 leading-relaxed">
-            Trong bản cài đặt APK Android, ứng dụng đã tích hợp sẵn quyền bộ nhớ (<code className="font-mono">READ_MEDIA_IMAGES</code>, <code className="font-mono">WRITE_EXTERNAL_STORAGE</code>). Trên trình duyệt web, hình hóa đơn sẽ lưu tự động vào thư mục <strong>Tải xuống (Downloads)</strong>.
+            Trong bản cài đặt APK Android, ứng dụng đã tích hợp sẵn quyền bộ nhớ (<code className="font-mono">READ_MEDIA_IMAGES</code>, <code className="font-mono">WRITE_EXTERNAL_STORAGE</code>) và quyền cài gói (<code className="font-mono">REQUEST_INSTALL_PACKAGES</code>). Trên trình duyệt web, tệp APK được tải về thư mục <strong>Tải xuống (Downloads)</strong>.
           </div>
         )}
       </div>
@@ -455,7 +861,7 @@ keytool -genkeypair -v \\
         <div className="flex items-center gap-2.5">
           <IconPrinter className="w-5 h-5 text-[#008080]" />
           <h2 className="text-base font-semibold text-slate-900">
-            Cấu hình mặc định cho tài xế & khổ giấy
+            Cấu hình mặc định cho tài xế &amp; khổ giấy
           </h2>
         </div>
 
@@ -593,14 +999,14 @@ keytool -genkeypair -v \\
                         type="text"
                         value={pkgVersionName}
                         onChange={(e) => setPkgVersionName(e.target.value)}
-                        placeholder="2.5.5"
+                        placeholder={CURRENT_APP_VERSION_NAME}
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                       <input
                         type="text"
                         value={pkgVersionCode}
                         onChange={(e) => setPkgVersionCode(e.target.value)}
-                        placeholder="16"
+                        placeholder={String(CURRENT_APP_BUILD_NUMBER)}
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
                       />
                     </div>
