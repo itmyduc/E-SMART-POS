@@ -38,12 +38,8 @@ import {
   formatRateLimitResetLabel,
   formatReleaseDateVi,
   getCachedGithubRelease,
-  getConfiguredBackendBaseUrl,
   getInstalledAppVersion,
-  getSavedBackendApiBaseUrl,
   getShareableApkDownloadUrl,
-  isRunningInNativeShell,
-  saveBackendApiBaseUrl,
 } from '../utils/githubReleases';
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { DEFAULT_IMAGES_FOLDER_LABEL } from '../utils/storagePaths';
@@ -102,13 +98,6 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [syncRateLimit, setSyncRateLimit] = useState<GithubRateLimitInfo | null>(null);
   const [syncTokenConfigured, setSyncTokenConfigured] = useState<boolean | null>(null);
   const [isUsingCachedFallback, setIsUsingCachedFallback] = useState(false);
-
-  // Optional HTTPS backend URL input (needed on standalone APK if not baked in at build time)
-  const [backendUrlInput, setBackendUrlInput] = useState<string>(
-    () => getSavedBackendApiBaseUrl() || getConfiguredBackendBaseUrl() || ''
-  );
-  const [backendUrlFeedback, setBackendUrlFeedback] = useState<string | null>(null);
-  const [showBackendConfig, setShowBackendConfig] = useState(false);
 
   // Diagnostic "Kiểm tra kết nối GitHub" state
   const [isTestingConnection, setIsTestingConnection] = useState(false);
@@ -171,23 +160,6 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       setIsCheckingRelease(false);
     }
   }, []);
-
-  const handleSaveBackendApiUrl = (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = saveBackendApiBaseUrl(backendUrlInput);
-    if (!res.ok) {
-      setBackendUrlFeedback(res.error || 'URL máy chủ không hợp lệ.');
-      return;
-    }
-    setBackendUrlInput(res.origin || '');
-    setBackendUrlFeedback(
-      res.origin
-        ? `Đã lưu máy chủ API: ${res.origin}`
-        : 'Đã xóa cấu hình máy chủ tùy chỉnh.'
-    );
-    setShowBackendConfig(false);
-    void checkLatestRelease(true);
-  };
 
   const handleTestGithubConnection = async () => {
     if (isTestingConnection) return;
@@ -453,13 +425,8 @@ keytool -genkeypair -v \\
 
   const isDownloading = downloadProgress.phase === 'downloading';
 
-  const isNativeApkShell = isRunningInNativeShell();
-  const hasSavedBackendUrl = Boolean(getSavedBackendApiBaseUrl());
-
   const getSyncErrorTitle = (code: string | null, fallbackMsg: string): string => {
     switch (code) {
-      case 'BACKEND_NOT_CONFIGURED':
-        return 'Máy chủ chưa được cấu hình';
       case 'REPO_NOT_FOUND':
       case 'REPO_NOT_FOUND_OR_PRIVATE':
       case 'REPO_OR_RELEASE_NOT_FOUND':
@@ -570,12 +537,11 @@ keytool -genkeypair -v \\
                             : ''}
                         </p>
                       )}
-                    {syncTokenConfigured === false &&
-                      syncErrorCode !== 'BACKEND_NOT_CONFIGURED' && (
-                        <p className="text-[11px] text-red-900/95 bg-white/75 border border-red-200/80 rounded-lg px-2.5 py-1.5">
-                          Hướng dẫn: Thiết lập <code className="font-mono font-semibold">GITHUB_TOKEN</code> phía máy chủ (Fine-grained PAT chỉ cần quyền <span className="font-medium">Metadata: Read-only</span> &amp; <span className="font-medium">Contents: Read-only</span>) cùng <code className="font-mono font-semibold">GITHUB_REPO</code> / <code className="font-mono font-semibold">VITE_GITHUB_REPO</code>.
-                        </p>
-                      )}
+                    {syncTokenConfigured === false && (
+                      <p className="text-[11px] text-red-900/95 bg-white/75 border border-red-200/80 rounded-lg px-2.5 py-1.5">
+                        Hướng dẫn: Thiết lập <code className="font-mono font-semibold">GITHUB_TOKEN</code> phía máy chủ (Fine-grained PAT chỉ cần quyền <span className="font-medium">Metadata: Read-only</span> &amp; <span className="font-medium">Contents: Read-only</span>) cùng <code className="font-mono font-semibold">GITHUB_REPO</code> / <code className="font-mono font-semibold">VITE_GITHUB_REPO</code>.
+                      </p>
+                    )}
                     {isUsingCachedFallback && releaseInfo && (
                       <p className="text-amber-900 bg-amber-100/70 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-1">
                         Đang hiển thị bản phát hành đã lưu gần nhất ({releaseInfo.tagName}) từ lúc{' '}
@@ -637,56 +603,6 @@ keytool -genkeypair -v \\
                   Khớp với bản phát hành chính thức {releaseInfo?.tagName} trên GitHub Releases.
                 </p>
               </div>
-            </div>
-          )}
-
-          {/* Optional HTTPS Backend Endpoint Configuration (shown automatically if unconfigured on APK or toggled by native APK user) */}
-          {(syncErrorCode === 'BACKEND_NOT_CONFIGURED' ||
-            (isNativeApkShell && (showBackendConfig || hasSavedBackendUrl))) && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-800">
-                  Địa chỉ máy chủ đồng bộ API (HTTPS)
-                </span>
-                {syncErrorCode !== 'BACKEND_NOT_CONFIGURED' && (
-                  <button
-                    type="button"
-                    onClick={() => setShowBackendConfig((prev) => !prev)}
-                    className="text-[11px] font-medium text-[#007070] hover:underline"
-                  >
-                    {showBackendConfig ? 'Thu gọn' : 'Chỉnh sửa'}
-                  </button>
-                )}
-              </div>
-
-              {(syncErrorCode === 'BACKEND_NOT_CONFIGURED' || showBackendConfig) && (
-                <form onSubmit={handleSaveBackendApiUrl} className="space-y-2">
-                  <p className="text-[11px] text-slate-600 leading-relaxed">
-                    Nhập URL máy chủ HTTPS đang chạy API trung gian của E-SMART POS để ứng dụng APK đồng bộ GitHub Private Releases an toàn (không chứa token trong APK).
-                  </p>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="url"
-                      value={backendUrlInput}
-                      onChange={(e) => {
-                        setBackendUrlInput(e.target.value);
-                        setBackendUrlFeedback(null);
-                      }}
-                      placeholder="https://your-esmart-pos-server.example.com"
-                      className="flex-1 min-h-[38px] px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 font-mono focus:outline-none focus:border-[#008080]"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[38px] px-3.5 rounded-lg bg-[#007070] hover:bg-[#005e5e] text-white text-xs font-semibold shrink-0"
-                    >
-                      Lưu &amp; Đồng bộ
-                    </button>
-                  </div>
-                  {backendUrlFeedback && (
-                    <p className="text-[11px] text-slate-700">{backendUrlFeedback}</p>
-                  )}
-                </form>
-              )}
             </div>
           )}
 

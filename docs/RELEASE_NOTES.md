@@ -4,9 +4,9 @@ Ngày phát hành: 2026-12-24
 Mã gói (Application ID / Package Name): `com.esmartpos.app`
 
 ### Thay đổi chính trong bản cập nhật
-- **Kiến trúc GitHub Private API trung gian dùng chung Web & APK:** Hợp nhất mọi yêu cầu GitHub Releases và tải tệp `.apk` qua `/api/github/*` phía máy chủ sử dụng `GITHUB_TOKEN` runtime (`5.000` lượt/giờ), tuyệt đối không nhúng token vào mã nguồn frontend hay APK.
-- **8 trạng thái đồng bộ & kiểm tra Release nghiêm ngặt:** Phân biệt rõ ràng 8 trạng thái đồng bộ, phân tách Release trống vs chỉ có bản nháp Draft, kiểm tra file `.apk` hợp lệ (> 0 byte) và hỗ trợ nhập URL máy chủ HTTPS ngay trên APK khi chưa cấu hình `VITE_API_BASE_URL`.
-- **Đồng bộ Android WebView & WebAPK v2.5.13 (Build 24):** Sửa mã trả về quyền cài đặt APK (`INSTALL_PERMISSION_REQUIRED`), cập nhật pipeline truyền `VITE_API_BASE_URL` khi build APK và nâng cấp WebAPK lên `v2.5.13` (Build `24`).
+- **Đồng bộ trực tiếp GitHub Releases:** Lấy link tải APK và thông tin phiên bản trực tiếp từ GitHub Releases repo `itmyduc/E-SMART-POS`, hỗ trợ cache thông minh 5 phút và ETag (`If-None-Match`), tuyệt đối không đưa `GITHUB_TOKEN` vào mã nguồn frontend hay APK.
+- **Trạng thái đồng bộ & kiểm tra Release nghiêm ngặt:** Phân biệt rõ ràng các trạng thái đồng bộ, phân tách Release trống vs chỉ có bản nháp Draft, kiểm tra file `.apk` hợp lệ (> 0 byte) và loại bỏ hoàn toàn yêu cầu cấu hình máy chủ phụ bên ngoài.
+- **Đồng bộ Android WebView & WebAPK v2.5.13 (Build 24):** Sửa mã trả về quyền cài đặt APK (`INSTALL_PERMISSION_REQUIRED`), kết nối trực tiếp GitHub Releases và nâng cấp WebAPK lên `v2.5.13` (Build `24`).
 
 ### Bảo toàn dữ liệu & tương thích nâng cấp
 - Tuyệt đối không lưu hay làm lộ `GITHUB_TOKEN` ở mã nguồn giao diện, trình duyệt, APK hay thông báo lỗi.

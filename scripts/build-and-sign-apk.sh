@@ -202,7 +202,6 @@ echo "Xac nhan Keystore co dinh hop le: format=$KEYSTORE_FORMAT_LABEL, mode=$KEY
 echo "1/4 Building web bundle..."
 VITE_GITHUB_REPOSITORY="${VITE_GITHUB_REPOSITORY:-${GITHUB_REPOSITORY:-}}" \
 VITE_GITHUB_REPO="${VITE_GITHUB_REPO:-${GITHUB_REPO:-${GITHUB_REPOSITORY:-}}}" \
-VITE_API_BASE_URL="${VITE_API_BASE_URL:-${VITE_APP_URL:-}}" \
 VITE_APP_URL="${VITE_APP_URL:-}" \
 npm run build
 rm -rf dist/downloads

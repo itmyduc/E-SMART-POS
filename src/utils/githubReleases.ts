@@ -4,6 +4,8 @@ import {
 } from '../data/changelog';
 import { getAndroidBridge } from './thermalPrinter';
 
+export const DEFAULT_GITHUB_REPO = 'itmyduc/E-SMART-POS';
+
 export interface GithubRateLimitInfo {
   limit: number | null;
   remaining: number | null;
@@ -144,10 +146,8 @@ export class GithubReleaseSyncError extends Error {
 
 const REPO_SLUG_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const CLIENT_RELEASE_CACHE_KEY = 'esmartpos_github_releases_cache_v1';
-const BACKEND_API_URL_STORAGE_KEY = 'esmartpos_backend_api_url_v1';
+const CLIENT_ETAG_CACHE_KEY = 'esmartpos_github_etag_v1';
 const CLIENT_MEMORY_TTL_MS = 5 * 60 * 1000;
-const CLIENT_MAX_RETRY_ATTEMPTS = 2;
-const CLIENT_BACKOFF_BASE_MS = 500;
 
 let memoryReleaseCache: { data: GithubLatestReleaseInfo; cachedAtMs: number } | null = null;
 let inflightReleasePromise: Promise<GithubLatestReleaseInfo> | null = null;
@@ -158,28 +158,11 @@ export function resetClientGithubCachesForTest(): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(CLIENT_RELEASE_CACHE_KEY);
+      localStorage.removeItem(CLIENT_ETAG_CACHE_KEY);
     }
   } catch {
     // Ignore storage unavailability
   }
-}
-
-function normalizeBackendUrlCandidate(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase();
-    const isLocalDevHost =
-      host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2';
-    if (parsed.protocol === 'https:' || (isLocalDevHost && parsed.protocol === 'http:')) {
-      return parsed.origin;
-    }
-  } catch {
-    // Ignore malformed URL
-  }
-  return null;
 }
 
 export function isRunningInNativeShell(): boolean {
@@ -191,117 +174,35 @@ export function isRunningInNativeShell(): boolean {
   );
 }
 
-export function getSavedBackendApiBaseUrl(): string | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(BACKEND_API_URL_STORAGE_KEY);
-    return normalizeBackendUrlCandidate(raw);
-  } catch {
-    return null;
+export function normalizeRepoSlug(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/github\.com[:/]([^/]+\/[^/\s#?]+?)(?:\.git)?\/?$/i);
+  if (match?.[1]) {
+    trimmed = match[1];
   }
+  trimmed = trimmed.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  return REPO_SLUG_REGEX.test(trimmed) ? trimmed : null;
 }
 
-export function saveBackendApiBaseUrl(rawUrl: string): {
-  ok: boolean;
-  origin: string | null;
-  error?: string;
-} {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(BACKEND_API_URL_STORAGE_KEY);
-      }
-      memoryReleaseCache = null;
-    } catch {
-      // Ignore storage error
-    }
-    return { ok: true, origin: null };
+export function resolveConfiguredGithubRepo(): string {
+  const envCandidates = [
+    import.meta.env.VITE_GITHUB_REPO,
+    import.meta.env.VITE_GITHUB_REPOSITORY,
+  ];
+  for (const candidate of envCandidates) {
+    const slug = normalizeRepoSlug(candidate);
+    if (slug) return slug;
   }
-
-  const normalized = normalizeBackendUrlCandidate(trimmed);
-  if (!normalized) {
-    return {
-      ok: false,
-      origin: null,
-      error: 'Địa chỉ máy chủ phải bắt đầu bằng https:// hợp lệ (VD: https://api.example.com).',
-    };
+  if (
+    typeof __ESMART_BUILD_INFO__ !== 'undefined' &&
+    __ESMART_BUILD_INFO__?.githubRepo
+  ) {
+    const bundledSlug = normalizeRepoSlug(__ESMART_BUILD_INFO__.githubRepo);
+    if (bundledSlug) return bundledSlug;
   }
-
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(BACKEND_API_URL_STORAGE_KEY, normalized);
-    }
-    memoryReleaseCache = null;
-  } catch {
-    return {
-      ok: false,
-      origin: null,
-      error: 'Không thể lưu địa chỉ máy chủ vào bộ nhớ ứng dụng.',
-    };
-  }
-  return { ok: true, origin: normalized };
-}
-
-export function getConfiguredBackendBaseUrl(): string | null {
-  if (typeof window === 'undefined') return null;
-
-  if (!isRunningInNativeShell()) {
-    return '';
-  }
-
-  const savedUrl = getSavedBackendApiBaseUrl();
-  if (savedUrl) return savedUrl;
-
-  const envUrl =
-    normalizeBackendUrlCandidate(import.meta.env.VITE_API_BASE_URL) ||
-    normalizeBackendUrlCandidate(import.meta.env.VITE_APP_URL);
-  return envUrl || null;
-}
-
-function resolveBackendRelativeUrl(
-  rawUrl: string | null | undefined,
-  apiBase: string | null
-): string | null {
-  if (!rawUrl) return null;
-  if (!rawUrl.startsWith('/')) return rawUrl;
-  if (apiBase) return `${apiBase}${rawUrl}`;
-  if (apiBase === '') return rawUrl;
-  return null;
-}
-
-function normalizeReleaseUrlsForClient(
-  release: GithubLatestReleaseInfo,
-  apiBase = getConfiguredBackendBaseUrl()
-): GithubLatestReleaseInfo {
-  const clone: GithubLatestReleaseInfo = {
-    ...release,
-    apkAsset: release.apkAsset ? { ...release.apkAsset } : null,
-    recentReleases: release.recentReleases
-      ? release.recentReleases.map((item) => ({ ...item }))
-      : undefined,
-  };
-
-  if (apiBase && clone.apkAsset) {
-    if (clone.apkAsset.proxyDownloadUrl?.startsWith('/')) {
-      clone.apkAsset.proxyDownloadUrl = `${apiBase}${clone.apkAsset.proxyDownloadUrl}`;
-    }
-    if (clone.isPrivateRepo && clone.apkAsset.proxyDownloadUrl) {
-      clone.apkAsset.directAssetUrl = clone.apkAsset.proxyDownloadUrl;
-    } else if (clone.apkAsset.directAssetUrl?.startsWith('/')) {
-      clone.apkAsset.directAssetUrl = `${apiBase}${clone.apkAsset.directAssetUrl}`;
-    }
-  }
-
-  if (apiBase && clone.recentReleases) {
-    clone.recentReleases = clone.recentReleases.map((item) => ({
-      ...item,
-      directAssetUrl:
-        resolveBackendRelativeUrl(item.directAssetUrl, apiBase) || item.directAssetUrl,
-    }));
-  }
-
-  return clone;
+  return DEFAULT_GITHUB_REPO;
 }
 
 export function getFreshCachedGithubRelease(): GithubLatestReleaseInfo | null {
@@ -310,10 +211,10 @@ export function getFreshCachedGithubRelease(): GithubLatestReleaseInfo | null {
     memoryReleaseCache?.data &&
     now - memoryReleaseCache.cachedAtMs < CLIENT_MEMORY_TTL_MS
   ) {
-    return normalizeReleaseUrlsForClient({
+    return {
       ...memoryReleaseCache.data,
       fromCache: true,
-    });
+    };
   }
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -329,10 +230,9 @@ export function getFreshCachedGithubRelease(): GithubLatestReleaseInfo | null {
       typeof parsed.savedAtMs === 'number' &&
       now - parsed.savedAtMs < CLIENT_MEMORY_TTL_MS
     ) {
-      const normalized = normalizeReleaseUrlsForClient(parsed.data);
-      memoryReleaseCache = { data: normalized, cachedAtMs: parsed.savedAtMs };
+      memoryReleaseCache = { data: parsed.data, cachedAtMs: parsed.savedAtMs };
       return {
-        ...normalized,
+        ...parsed.data,
         fromCache: true,
       };
     }
@@ -344,7 +244,7 @@ export function getFreshCachedGithubRelease(): GithubLatestReleaseInfo | null {
 
 export function getCachedGithubRelease(): GithubLatestReleaseInfo | null {
   if (memoryReleaseCache?.data) {
-    return normalizeReleaseUrlsForClient(memoryReleaseCache.data);
+    return memoryReleaseCache.data;
   }
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -354,7 +254,7 @@ export function getCachedGithubRelease(): GithubLatestReleaseInfo | null {
       data?: GithubLatestReleaseInfo;
     } | null;
     if (parsed?.data && typeof parsed.data.tagName === 'string') {
-      return normalizeReleaseUrlsForClient(parsed.data);
+      return parsed.data;
     }
   } catch {
     // Ignore corrupted local cache
@@ -363,13 +263,12 @@ export function getCachedGithubRelease(): GithubLatestReleaseInfo | null {
 }
 
 function saveCachedGithubRelease(data: GithubLatestReleaseInfo): void {
-  const normalized = normalizeReleaseUrlsForClient(data);
-  memoryReleaseCache = { data: normalized, cachedAtMs: Date.now() };
+  memoryReleaseCache = { data, cachedAtMs: Date.now() };
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(
         CLIENT_RELEASE_CACHE_KEY,
-        JSON.stringify({ data: normalized, savedAtMs: Date.now() })
+        JSON.stringify({ data, savedAtMs: Date.now() })
       );
     }
   } catch {
@@ -377,16 +276,41 @@ function saveCachedGithubRelease(data: GithubLatestReleaseInfo): void {
   }
 }
 
-export function normalizeRepoSlug(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  let trimmed = raw.trim();
-  if (!trimmed) return null;
-  const match = trimmed.match(/github\.com[:/]([^/]+\/[^/\s#?]+?)(?:\.git)?\/?$/i);
-  if (match?.[1]) {
-    trimmed = match[1];
+function getStoredGithubEtag(repo: string): { etag: string; release: GithubLatestReleaseInfo } | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(CLIENT_ETAG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      repo?: string;
+      etag?: string;
+      release?: GithubLatestReleaseInfo;
+    } | null;
+    if (parsed?.repo === repo && parsed.etag && parsed.release) {
+      return { etag: parsed.etag, release: parsed.release };
+    }
+  } catch {
+    // Ignore malformed cache
   }
-  trimmed = trimmed.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
-  return REPO_SLUG_REGEX.test(trimmed) ? trimmed : null;
+  return null;
+}
+
+function saveStoredGithubEtag(
+  repo: string,
+  etag: string | null,
+  release: GithubLatestReleaseInfo
+): void {
+  if (!etag) return;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        CLIENT_ETAG_CACHE_KEY,
+        JSON.stringify({ repo, etag, release, savedAtMs: Date.now() })
+      );
+    }
+  } catch {
+    // Ignore quota errors
+  }
 }
 
 export function getInstalledAppVersion(): InstalledAppVersion {
@@ -443,7 +367,12 @@ export function compareWithInstalledVersion(
   release: GithubLatestReleaseInfo,
   installed: InstalledAppVersion = getInstalledAppVersion()
 ): ReleaseComparisonStatus {
-  if (!release.apkAsset || (!release.apkAsset.directAssetUrl && !release.apkAsset.proxyDownloadUrl)) {
+  if (
+    !release.apkAsset ||
+    (!release.apkAsset.directAssetUrl &&
+      !release.apkAsset.githubBrowserDownloadUrl &&
+      !release.apkAsset.proxyDownloadUrl)
+  ) {
     return 'missing-apk-asset';
   }
   if (
@@ -484,6 +413,360 @@ export function formatRateLimitResetLabel(
   return null;
 }
 
+function parseVersionFromGithubPayload(
+  tagName: string,
+  releaseName: string,
+  body: string
+): { versionName: string; versionCode: number | null } {
+  const tagMatch = tagName.match(/^v?(\d+\.\d+(?:\.\d+)?)(?:-b(\d+))?/i);
+  const titleMatch = releaseName.match(/v?(\d+\.\d+(?:\.\d+)?)/i);
+  const versionName =
+    tagMatch?.[1] || titleMatch?.[1] || tagName.replace(/^v/i, '');
+
+  let versionCode: number | null = tagMatch?.[2]
+    ? Number.parseInt(tagMatch[2], 10)
+    : null;
+  if (versionCode === null) {
+    const mTitle = releaseName.match(/Build\s+(\d+)/i);
+    if (mTitle?.[1]) versionCode = Number.parseInt(mTitle[1], 10);
+  }
+  if (versionCode === null) {
+    const mBody = body.match(/Build\s+(\d+)/i);
+    if (mBody?.[1]) versionCode = Number.parseInt(mBody[1], 10);
+  }
+  return {
+    versionName,
+    versionCode: Number.isFinite(versionCode as number) ? versionCode : null,
+  };
+}
+
+interface RawGithubAsset {
+  id: number;
+  name: string;
+  size: number;
+  content_type?: string;
+  updated_at?: string;
+  browser_download_url?: string;
+}
+
+interface RawGithubRelease {
+  id?: number;
+  tag_name: string;
+  name?: string;
+  body?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  published_at?: string;
+  created_at?: string;
+  assets?: RawGithubAsset[];
+}
+
+function pickApkAssetFromRaw(assets: RawGithubAsset[]): RawGithubAsset | null {
+  const apks = assets.filter(
+    (a) =>
+      typeof a?.name === 'string' &&
+      a.name.toLowerCase().endsWith('.apk') &&
+      (typeof a.size !== 'number' || a.size > 0) &&
+      Boolean(a.browser_download_url)
+  );
+  if (apks.length === 0) return null;
+  return (
+    apks.find((a) => a.name.toLowerCase() === 'e-smart-pos-release.apk') ||
+    apks.find(
+      (a) =>
+        a.name.toLowerCase().includes('release') &&
+        !a.name.toLowerCase().includes('unsigned') &&
+        !a.name.toLowerCase().includes('debug')
+    ) ||
+    apks[0]
+  );
+}
+
+function extractRateLimitFromHeaders(headers: Headers): GithubRateLimitInfo {
+  const limit = Number.parseInt(headers.get('x-ratelimit-limit') || '', 10);
+  const remaining = Number.parseInt(headers.get('x-ratelimit-remaining') || '', 10);
+  const used = Number.parseInt(headers.get('x-ratelimit-used') || '', 10);
+  const resetSec = Number.parseInt(headers.get('x-ratelimit-reset') || '', 10);
+  const resetEpochMs = Number.isFinite(resetSec) && resetSec > 0 ? resetSec * 1000 : null;
+  const retryAfterSec = Number.parseInt(headers.get('retry-after') || '', 10);
+  return {
+    limit: Number.isFinite(limit) ? limit : null,
+    remaining: Number.isFinite(remaining) ? remaining : null,
+    used: Number.isFinite(used) ? used : null,
+    resetEpochMs,
+    resetAt: resetEpochMs ? new Date(resetEpochMs).toISOString() : null,
+    retryAfterSeconds: Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec : null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function mapDirectClientGithubError(
+  status: number,
+  headers: Headers,
+  bodyText: string,
+  repo: string,
+  cachedFallback: GithubLatestReleaseInfo | null
+): GithubReleaseSyncError {
+  const rateLimit = extractRateLimitFromHeaders(headers);
+  const lower = bodyText.toLowerCase();
+  const rem = headers.get('x-ratelimit-remaining');
+  const isRateLimit =
+    status === 429 ||
+    rem === '0' ||
+    lower.includes('rate limit') ||
+    lower.includes('secondary rate limit');
+
+  if (status === 401) {
+    return new GithubReleaseSyncError(
+      'GitHub Token không hợp lệ hoặc đã hết hạn.',
+      'GITHUB_TOKEN_INVALID',
+      repo,
+      {
+        httpStatus: 401,
+        guidance:
+          'Kiểm tra GITHUB_TOKEN trên máy chủ với quyền Metadata: Read-only và Contents: Read-only.',
+        rateLimit,
+        cachedFallback,
+      }
+    );
+  }
+
+  if (status === 429 || (status === 403 && isRateLimit)) {
+    return new GithubReleaseSyncError(
+      status === 429
+        ? 'GitHub đang giới hạn số lượng yêu cầu.'
+        : 'GitHub API vượt giới hạn truy cập (Rate Limit).',
+      'GITHUB_RATE_LIMITED',
+      repo,
+      {
+        httpStatus: status,
+        guidance:
+          'Kết nối công khai không dùng Token giới hạn 60 lượt/giờ. Hãy đợi ít phút rồi thử lại hoặc cấu hình GITHUB_TOKEN trên máy chủ.',
+        rateLimit,
+        cachedFallback,
+      }
+    );
+  }
+
+  if (status === 403) {
+    return new GithubReleaseSyncError(
+      'Không đủ quyền truy cập repository hoặc vượt giới hạn API.',
+      'GITHUB_FORBIDDEN',
+      repo,
+      {
+        httpStatus: 403,
+        guidance:
+          'Repository đang giới hạn quyền hoặc ở chế độ Private. Cần máy chủ có GITHUB_TOKEN (Metadata: Read-only, Contents: Read-only).',
+        rateLimit,
+        cachedFallback,
+      }
+    );
+  }
+
+  if (status === 404) {
+    return new GithubReleaseSyncError(
+      'Không tìm thấy Repository hoặc Release.',
+      'REPO_OR_RELEASE_NOT_FOUND',
+      repo,
+      {
+        httpStatus: 404,
+        guidance: `Kiểm tra tên repository "${repo}" đúng định dạng OWNER/REPOSITORY. Nếu repository là Private, cần đồng bộ qua máy chủ có GITHUB_TOKEN.`,
+        rateLimit,
+        cachedFallback,
+      }
+    );
+  }
+
+  return new GithubReleaseSyncError(
+    `GitHub API trả về mã lỗi HTTP ${status}.`,
+    `GITHUB_HTTP_${status}`,
+    repo,
+    { httpStatus: status, rateLimit, cachedFallback }
+  );
+}
+
+async function fetchPublicGithubReleaseDirect(
+  repo: string
+): Promise<GithubLatestReleaseInfo> {
+  const cachedFallback = getCachedGithubRelease();
+  const etagEntry = getStoredGithubEtag(repo);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 9500);
+
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'e-smart-pos-sync',
+    };
+    if (etagEntry?.etag) {
+      headers['If-None-Match'] = etagEntry.etag;
+    }
+
+    const listUrl = `https://api.github.com/repos/${repo}/releases?per_page=10`;
+    let resp = await fetch(listUrl, { headers, signal: controller.signal });
+
+    if (resp.status === 429) {
+      const ra = Number.parseInt(resp.headers.get('retry-after') || '', 10);
+      if (Number.isFinite(ra) && ra > 0 && ra <= 2) {
+        await new Promise((r) => window.setTimeout(r, ra * 1000));
+        resp = await fetch(listUrl, { headers, signal: controller.signal });
+      }
+    }
+
+    const rateLimit = extractRateLimitFromHeaders(resp.headers);
+
+    if (resp.status === 304 && etagEntry?.release) {
+      const refreshed: GithubLatestReleaseInfo = {
+        ...etagEntry.release,
+        fromCache: true,
+        rateLimit,
+        syncedAt: new Date().toISOString(),
+      };
+      saveCachedGithubRelease(refreshed);
+      return refreshed;
+    }
+
+    if (!resp.ok) {
+      const bodyText = await resp.text().catch(() => '');
+      throw mapDirectClientGithubError(
+        resp.status,
+        resp.headers,
+        bodyText,
+        repo,
+        cachedFallback
+      );
+    }
+
+    const rawList = (await resp.json()) as RawGithubRelease[];
+    const allReleases = Array.isArray(rawList) ? rawList.filter(Boolean) : [];
+    const publishedList = allReleases.filter((r) => !r.draft);
+
+    if (allReleases.length === 0) {
+      throw new GithubReleaseSyncError(
+        'Chưa có Release nào trong Repository.',
+        'NO_RELEASE_FOUND',
+        repo,
+        {
+          httpStatus: 404,
+          guidance: `Repository "${repo}" chưa có bản phát hành GitHub Release nào.`,
+          rateLimit,
+          cachedFallback,
+        }
+      );
+    }
+
+    if (publishedList.length === 0) {
+      throw new GithubReleaseSyncError(
+        'Release chưa được xuất bản (chỉ có bản nháp Draft).',
+        'RELEASE_UNPUBLISHED',
+        repo,
+        {
+          httpStatus: 404,
+          guidance: `Repository "${repo}" chỉ có bản phát hành ở trạng thái Draft. Hãy Publish release trên GitHub kèm tệp .apk.`,
+          rateLimit,
+          cachedFallback,
+        }
+      );
+    }
+
+    const release = publishedList.find((r) => !r.prerelease) || publishedList[0];
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const apk = pickApkAssetFromRaw(assets);
+    const { versionName, versionCode } = parseVersionFromGithubPayload(
+      release.tag_name || '',
+      release.name || '',
+      release.body || ''
+    );
+
+    const recentReleases: GithubRecentReleaseSummary[] = publishedList.slice(0, 6).map((item, idx) => {
+      const itemAssets = Array.isArray(item.assets) ? item.assets : [];
+      const itemApk = pickApkAssetFromRaw(itemAssets);
+      const parsed = parseVersionFromGithubPayload(
+        item.tag_name || '',
+        item.name || '',
+        item.body || ''
+      );
+      return {
+        id: item.id ?? idx + 1,
+        tagName: item.tag_name,
+        releaseName: item.name || item.tag_name,
+        versionName: parsed.versionName,
+        versionCode: parsed.versionCode,
+        publishedAt: item.published_at || item.created_at || null,
+        prerelease: Boolean(item.prerelease),
+        apkName: itemApk?.name || null,
+        apkSize: itemApk?.size ?? null,
+        directAssetUrl: itemApk?.browser_download_url || null,
+      };
+    });
+
+    const result: GithubLatestReleaseInfo = {
+      repository: repo,
+      repositorySource: 'github-direct',
+      isPrivateRepo: false,
+      tagName: release.tag_name,
+      releaseName: release.name || release.tag_name,
+      versionName,
+      versionCode,
+      publishedAt: release.published_at || release.created_at || null,
+      releaseNotes: release.body || '',
+      prerelease: Boolean(release.prerelease),
+      hasAssets: assets.length > 0,
+      apkAsset: apk
+        ? {
+            id: apk.id,
+            name: apk.name,
+            size: apk.size,
+            updatedAt: apk.updated_at || null,
+            contentType:
+              apk.content_type || 'application/vnd.android.package-archive',
+            directAssetUrl: apk.browser_download_url || null,
+            githubBrowserDownloadUrl: apk.browser_download_url || null,
+            proxyDownloadUrl: null,
+          }
+        : null,
+      apkSha256: null,
+      certSha256: null,
+      keyAlgorithm: null,
+      signerDn: null,
+      recentReleases,
+      rateLimit,
+      fromCache: false,
+      syncedAt: new Date().toISOString(),
+    };
+
+    saveCachedGithubRelease(result);
+    saveStoredGithubEtag(repo, resp.headers.get('etag'), result);
+    return result;
+  } catch (err) {
+    if (err instanceof GithubReleaseSyncError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new GithubReleaseSyncError(
+        'Không thể kết nối GitHub (quá thời gian phản hồi).',
+        'TIMEOUT',
+        repo,
+        {
+          httpStatus: 504,
+          guidance: 'Kiểm tra kết nối mạng trên thiết bị rồi nhấn Thử lại đồng bộ.',
+          cachedFallback,
+        }
+      );
+    }
+    throw new GithubReleaseSyncError(
+      'Không thể kết nối GitHub.',
+      'NETWORK_ERROR',
+      repo,
+      {
+        httpStatus: 502,
+        guidance: 'Kiểm tra kết nối Internet hoặc Wi-Fi / 4G rồi nhấn Thử lại đồng bộ.',
+        cachedFallback,
+      }
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function fetchLatestGithubRelease(options?: {
   force?: boolean;
 }): Promise<GithubLatestReleaseInfo> {
@@ -501,117 +784,61 @@ export async function fetchLatestGithubRelease(options?: {
   }
 
   const runSync = async (): Promise<GithubLatestReleaseInfo> => {
-    const cachedFallback = getCachedGithubRelease();
-    const apiBase = getConfiguredBackendBaseUrl();
+    const repo = resolveConfiguredGithubRepo();
 
-    if (apiBase === null) {
-      throw new GithubReleaseSyncError(
-        'Máy chủ chưa được cấu hình cho ứng dụng APK.',
-        'BACKEND_NOT_CONFIGURED',
-        import.meta.env.VITE_GITHUB_REPO || import.meta.env.VITE_GITHUB_REPOSITORY || undefined,
-        {
-          httpStatus: 503,
-          guidance:
-            'Triển khai máy chủ API có GITHUB_TOKEN và cấu hình URL HTTPS (VITE_API_BASE_URL khi đóng gói APK hoặc nhập trực tiếp URL máy chủ HTTPS bên dưới).',
-          tokenConfigured: false,
-          cachedFallback,
-        }
-      );
-    }
-
-    let lastNetworkError: Error | null = null;
-    for (let attempt = 0; attempt <= CLIENT_MAX_RETRY_ATTEMPTS; attempt++) {
+    // In web browser served from backend, attempt relative same-origin /api/github/releases/latest first
+    if (!isRunningInNativeShell()) {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 11000);
+      const timer = window.setTimeout(() => controller.abort(), 9500);
       try {
         const query = force ? `?force=1&t=${Date.now()}` : `?t=${Date.now()}`;
-        const resp = await fetch(`${apiBase}/api/github/releases/latest${query}`, {
+        const resp = await fetch(`/api/github/releases/latest${query}`, {
           cache: 'no-store',
           headers: { 'Cache-Control': 'no-cache' },
           signal: controller.signal,
         });
-        const data = (await resp.json().catch(() => null)) as
-          | (GithubLatestReleaseInfo & {
-              error?: string;
-              errorCode?: string;
-              guidance?: string;
-              repository?: string;
-              tokenConfigured?: boolean;
-              cachedFallback?: GithubLatestReleaseInfo | null;
-            })
-          | null;
 
-        if (!resp.ok || !data || data.error) {
-          const isTransient = resp.status >= 502 && resp.status <= 504;
-          if (isTransient && attempt < CLIENT_MAX_RETRY_ATTEMPTS) {
-            await new Promise((r) =>
-              window.setTimeout(r, CLIENT_BACKOFF_BASE_MS * Math.pow(2, attempt))
+        if (resp.ok) {
+          const data = (await resp.json()) as GithubLatestReleaseInfo;
+          if (data && data.tagName) {
+            saveCachedGithubRelease(data);
+            return data;
+          }
+        } else {
+          const errData = (await resp.json().catch(() => null)) as {
+            error?: string;
+            errorCode?: string;
+            guidance?: string;
+            rateLimit?: GithubRateLimitInfo;
+            tokenConfigured?: boolean;
+            cachedFallback?: GithubLatestReleaseInfo | null;
+          } | null;
+
+          if (errData && errData.error) {
+            throw new GithubReleaseSyncError(
+              errData.error,
+              errData.errorCode || `HTTP_${resp.status}`,
+              repo,
+              {
+                httpStatus: resp.status,
+                guidance: errData.guidance,
+                rateLimit: errData.rateLimit,
+                tokenConfigured: errData.tokenConfigured,
+                cachedFallback: errData.cachedFallback || getCachedGithubRelease(),
+              }
             );
-            continue;
           }
-
-          const rawFallback = data?.cachedFallback || cachedFallback;
-          const fallbackCandidate = rawFallback
-            ? normalizeReleaseUrlsForClient(rawFallback, apiBase)
-            : null;
-          if (fallbackCandidate) {
-            saveCachedGithubRelease(fallbackCandidate);
-          }
-
-          throw new GithubReleaseSyncError(
-            data?.error || `Không thể kiểm tra GitHub Releases (HTTP ${resp.status}).`,
-            data?.errorCode || `HTTP_${resp.status}`,
-            data?.repository,
-            {
-              httpStatus: resp.status,
-              guidance: data?.guidance,
-              rateLimit: data?.rateLimit,
-              tokenConfigured: data?.tokenConfigured,
-              cachedFallback: fallbackCandidate,
-            }
-          );
         }
-
-        const normalized = normalizeReleaseUrlsForClient(data, apiBase);
-        saveCachedGithubRelease(normalized);
-        return normalized;
       } catch (err) {
         if (err instanceof GithubReleaseSyncError) throw err;
-        lastNetworkError = err instanceof Error ? err : new Error('Network error');
-        if (attempt < CLIENT_MAX_RETRY_ATTEMPTS) {
-          await new Promise((r) =>
-            window.setTimeout(r, CLIENT_BACKOFF_BASE_MS * Math.pow(2, attempt))
-          );
-          continue;
-        }
+        // If relative endpoint unavailable, fallback to direct GitHub REST API
       } finally {
         window.clearTimeout(timer);
       }
     }
 
-    if (lastNetworkError?.name === 'AbortError') {
-      throw new GithubReleaseSyncError(
-        'Không thể kết nối GitHub (quá thời gian phản hồi).',
-        'TIMEOUT',
-        undefined,
-        {
-          httpStatus: 504,
-          guidance: 'Kiểm tra kết nối mạng và địa chỉ máy chủ API rồi nhấn Thử lại đồng bộ.',
-          cachedFallback,
-        }
-      );
-    }
-
-    throw new GithubReleaseSyncError(
-      'Không thể kết nối tới máy chủ đồng bộ GitHub.',
-      'NETWORK_ERROR',
-      undefined,
-      {
-        httpStatus: 502,
-        guidance: 'Kiểm tra kết nối Internet và trạng thái máy chủ API trung gian rồi thử lại.',
-        cachedFallback,
-      }
-    );
+    // Direct GitHub REST API query (used by native Android APK & fallback)
+    return fetchPublicGithubReleaseDirect(repo);
   };
 
   inflightReleasePromise = runSync().finally(() => {
@@ -624,77 +851,75 @@ export async function checkGithubConnectionStatus(options?: {
   force?: boolean;
 }): Promise<GithubConnectionStatus> {
   const force = options?.force !== false;
-  const apiBase = getConfiguredBackendBaseUrl();
+  const repo = resolveConfiguredGithubRepo();
 
-  if (apiBase === null) {
-    return {
-      ok: false,
-      checkedAt: new Date().toISOString(),
-      repository:
-        import.meta.env.VITE_GITHUB_REPO ||
-        import.meta.env.VITE_GITHUB_REPOSITORY ||
-        null,
-      repositorySource: null,
-      isPrivateRepo: null,
-      tokenConfigured: false,
-      tokenValid: null,
-      tokenMessage:
-        'Ứng dụng APK cần kết nối tới máy chủ API trung gian HTTPS có cấu hình GITHUB_TOKEN.',
-      rateLimit: null,
-      releaseCount: 0,
-      latestTag: null,
-      latestVersionName: null,
-      latestVersionCode: null,
-      latestApkName: null,
-      errorCode: 'BACKEND_NOT_CONFIGURED',
-      error: 'Máy chủ chưa được cấu hình.',
-      guidance:
-        'Triển khai máy chủ Node.js (có GITHUB_REPO và GITHUB_TOKEN), sau đó cấu hình VITE_API_BASE_URL khi đóng gói APK hoặc nhập địa chỉ máy chủ HTTPS tại màn hình cập nhật.',
-    };
+  // Try relative backend status endpoint if not in native shell
+  if (!isRunningInNativeShell()) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 9500);
+    try {
+      const resp = await fetch(
+        `/api/github/status?force=${force ? '1' : '0'}&t=${Date.now()}`,
+        {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+          signal: controller.signal,
+        }
+      );
+      const data = (await resp.json().catch(() => null)) as GithubConnectionStatus | null;
+      if (data && typeof data.ok === 'boolean') {
+        return data;
+      }
+    } catch {
+      // Fallback to direct check
+    } finally {
+      window.clearTimeout(timer);
+    }
   }
 
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 11000);
+  // Direct GitHub API check for native APK shell or standalone
   try {
-    const resp = await fetch(
-      `${apiBase}/api/github/status?force=${force ? '1' : '0'}&t=${Date.now()}`,
-      {
-        cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' },
-        signal: controller.signal,
-      }
-    );
-    const data = (await resp.json().catch(() => null)) as GithubConnectionStatus | null;
-    if (data && typeof data.ok === 'boolean') {
-      return data;
-    }
-    throw new Error(`HTTP ${resp.status}`);
+    const rel = await fetchPublicGithubReleaseDirect(repo);
+    return {
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      repository: rel.repository,
+      repositorySource: 'github',
+      isPrivateRepo: false,
+      tokenConfigured: false,
+      tokenValid: null,
+      tokenMessage: 'Kết nối trực tiếp tới GitHub Releases (không dùng token phía client).',
+      rateLimit: rel.rateLimit || null,
+      releaseCount: rel.recentReleases?.length || 1,
+      latestTag: rel.tagName,
+      latestVersionName: rel.versionName,
+      latestVersionCode: rel.versionCode,
+      latestApkName: rel.apkAsset?.name || null,
+      errorCode: null,
+      error: null,
+      guidance: null,
+    };
   } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
+    const syncErr = err instanceof GithubReleaseSyncError ? err : null;
     return {
       ok: false,
       checkedAt: new Date().toISOString(),
-      repository: null,
-      repositorySource: null,
+      repository: repo,
+      repositorySource: 'github',
       isPrivateRepo: null,
       tokenConfigured: false,
       tokenValid: null,
-      tokenMessage: 'Không thể kết nối tới máy chủ API trung gian.',
-      rateLimit: null,
+      tokenMessage: 'Kết nối trực tiếp tới GitHub Releases.',
+      rateLimit: syncErr?.rateLimit || null,
       releaseCount: 0,
       latestTag: null,
       latestVersionName: null,
       latestVersionCode: null,
       latestApkName: null,
-      errorCode: isAbort ? 'TIMEOUT' : 'NETWORK_ERROR',
-      error: isAbort
-        ? 'Máy chủ API trung gian phản hồi quá lâu.'
-        : 'Không thể kết nối tới máy chủ API trung gian.',
-      guidance:
-        'Kiểm tra máy chủ API đang chạy, địa chỉ HTTPS và kết nối mạng rồi nhấn Kiểm tra kết nối GitHub.',
+      errorCode: syncErr?.code || 'SYNC_ERROR',
+      error: syncErr?.message || 'Không thể kết nối GitHub.',
+      guidance: syncErr?.guidance || null,
     };
-  } finally {
-    window.clearTimeout(timer);
   }
 }
 
@@ -702,13 +927,13 @@ export function getEffectiveApkDownloadUrl(
   release: GithubLatestReleaseInfo | null
 ): string | null {
   if (!release?.apkAsset) return null;
-  if (release.isPrivateRepo) {
-    return release.apkAsset.proxyDownloadUrl || release.apkAsset.directAssetUrl || null;
+  if (release.isPrivateRepo && release.apkAsset.proxyDownloadUrl) {
+    return release.apkAsset.proxyDownloadUrl;
   }
   return (
-    release.apkAsset.proxyDownloadUrl ||
-    release.apkAsset.directAssetUrl ||
     release.apkAsset.githubBrowserDownloadUrl ||
+    release.apkAsset.directAssetUrl ||
+    release.apkAsset.proxyDownloadUrl ||
     null
   );
 }
@@ -718,13 +943,8 @@ export function getShareableApkDownloadUrl(
 ): string | null {
   const raw = getEffectiveApkDownloadUrl(release);
   if (!raw) return null;
-  if (raw.startsWith('/')) {
-    const apiBase = getConfiguredBackendBaseUrl();
-    if (apiBase) return `${apiBase}${raw}`;
-    if (apiBase === '' && typeof window !== 'undefined') {
-      return `${window.location.origin}${raw}`;
-    }
-    return null;
+  if (raw.startsWith('/') && typeof window !== 'undefined') {
+    return `${window.location.origin}${raw}`;
   }
   return raw;
 }
@@ -767,33 +987,27 @@ export async function downloadReleaseApkWithProgress(params: {
 
   const fileName = asset.name || 'e-smart-pos-release.apk';
   const bridge = getAndroidBridge();
-  const apiBase = getConfiguredBackendBaseUrl();
 
-  const resolveStreamUrl = (raw: string | null | undefined): string | null => {
-    if (!raw) return null;
-    if (!raw.startsWith('/')) return raw;
-    if (apiBase) return `${apiBase}${raw}`;
-    if (apiBase === '' && typeof window !== 'undefined') {
-      return `${window.location.origin}${raw}`;
-    }
-    return null;
-  };
-
-  // Path 1: Native Android APK WebView via AndroidPosBridge (HTTPS backend stream -> FileProvider installer)
+  // Path 1: Native Android APK WebView via AndroidPosBridge
   if (bridge?.startApkDownload) {
     const startApkDownload = bridge.startApkDownload.bind(bridge);
-    const resolvedUrl =
-      resolveStreamUrl(getEffectiveApkDownloadUrl(release)) ||
-      resolveStreamUrl(asset.proxyDownloadUrl) ||
-      resolveStreamUrl(asset.directAssetUrl);
+    const directUrl =
+      asset.githubBrowserDownloadUrl ||
+      asset.directAssetUrl ||
+      getEffectiveApkDownloadUrl(release);
 
-    if (!resolvedUrl) {
+    if (!directUrl) {
       throw new GithubReleaseSyncError(
-        'Máy chủ chưa được cấu hình để tải APK.',
-        'BACKEND_NOT_CONFIGURED',
+        'Không tìm thấy liên kết tải APK từ GitHub Releases Assets.',
+        'NO_APK_ASSET',
         release.repository
       );
     }
+
+    const resolvedUrl =
+      directUrl.startsWith('/') && typeof window !== 'undefined'
+        ? `${window.location.origin}${directUrl}`
+        : directUrl;
 
     return await new Promise((resolve, reject) => {
       const win = window as Window & {
@@ -863,7 +1077,7 @@ export async function downloadReleaseApkWithProgress(params: {
           reject(new GithubReleaseSyncError('Đã hủy tải bản cập nhật.', 'CANCELLED'));
         } else if (status === 'error') {
           cleanup();
-          const errMsg = message || 'Không thể tải APK từ máy chủ.';
+          const errMsg = message || 'Không thể tải APK từ GitHub Releases.';
           onProgress({
             phase: 'error',
             percent: 0,
@@ -891,18 +1105,39 @@ export async function downloadReleaseApkWithProgress(params: {
     });
   }
 
-  // Path 2: Browser / PWA — unified backend Asset stream proxy (supports both private & public repos without exposing tokens)
+  // Path 2: Browser / PWA download directly or via server stream
   const streamUrl =
-    resolveStreamUrl(asset.proxyDownloadUrl) ||
-    resolveStreamUrl(asset.directAssetUrl) ||
-    (!release.isPrivateRepo ? asset.githubBrowserDownloadUrl : null);
+    asset.proxyDownloadUrl ||
+    asset.githubBrowserDownloadUrl ||
+    asset.directAssetUrl;
 
   if (!streamUrl) {
     throw new GithubReleaseSyncError(
-      'Không tìm thấy đường dẫn tải APK hợp lệ từ máy chủ.',
+      'Không tìm thấy đường dẫn tải APK hợp lệ.',
       'NO_APK_ASSET',
       release.repository
     );
+  }
+
+  // If browser direct download URL from GitHub is available and no local proxy, trigger direct link
+  if (asset.githubBrowserDownloadUrl && !asset.proxyDownloadUrl) {
+    const anchor = document.createElement('a');
+    anchor.href = asset.githubBrowserDownloadUrl;
+    anchor.download = fileName;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    onProgress({
+      phase: 'completed',
+      percent: 100,
+      loadedBytes: asset.size || 0,
+      totalBytes: asset.size || 0,
+      message: 'Đã mở tải xuống trực tiếp từ GitHub Releases Assets.',
+      savedFileName: fileName,
+    });
+    return { mode: 'browser', savedFileName: fileName };
   }
 
   try {
@@ -911,7 +1146,7 @@ export async function downloadReleaseApkWithProgress(params: {
       percent: 0,
       loadedBytes: 0,
       totalBytes: asset.size || 0,
-      message: `Đang kết nối tới máy chủ để tải ${fileName}...`,
+      message: `Đang kết nối tới GitHub Releases (${fileName})...`,
     });
 
     const resp = await fetch(streamUrl, {
@@ -995,6 +1230,27 @@ export async function downloadReleaseApkWithProgress(params: {
         message: 'Đã hủy tải xuống.',
       });
       throw new GithubReleaseSyncError('Đã hủy tải xuống.', 'CANCELLED');
+    }
+
+    // Fallback: direct anchor to githubBrowserDownloadUrl
+    if (asset.githubBrowserDownloadUrl) {
+      const anchor = document.createElement('a');
+      anchor.href = asset.githubBrowserDownloadUrl;
+      anchor.download = fileName;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      onProgress({
+        phase: 'completed',
+        percent: 100,
+        loadedBytes: asset.size || 0,
+        totalBytes: asset.size || 0,
+        message: 'Đã mở tải xuống trực tiếp từ GitHub Releases Assets.',
+        savedFileName: fileName,
+      });
+      return { mode: 'browser', savedFileName: fileName };
     }
 
     const errMsg =
