@@ -6,11 +6,16 @@ import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 function readBuildVersionMetadata() {
-  let versionName = '2.5.5';
-  let buildNumber = 16;
+  let versionName = '2.5.6';
+  let buildNumber = 17;
   let githubRepo: string | null =
-    (process.env.VITE_GITHUB_REPOSITORY || process.env.GITHUB_REPOSITORY || '').trim() ||
-    null;
+    (
+      process.env.VITE_GITHUB_REPOSITORY ||
+      process.env.VITE_GITHUB_REPO ||
+      process.env.GITHUB_REPOSITORY ||
+      process.env.GITHUB_REPO ||
+      ''
+    ).trim() || null;
 
   try {
     const pkg = JSON.parse(

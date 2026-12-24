@@ -14200,8 +14200,20 @@ var ServiceNotificationModal = ({ isOpen, isMandatory, onClose, onOpenTerms, onA
 	});
 };
 // src/data/changelog.ts
-var CURRENT_APP_VERSION_NAME = "2.5.5";
+var CURRENT_APP_VERSION_NAME = "2.5.6";
 var BUNDLED_CHANGELOG = [
+	{
+		versionName: "2.5.6",
+		buildNumber: 17,
+		releaseDate: "2026-12-24",
+		title: "Nâng cấp đồng bộ GitHub Releases (Public/Private, ETag, Rate Limit) & WebAPK v2.5.6",
+		packageId: "com.esmartpos.app",
+		highlights: [
+			"Khắc phục triệt để lỗi đồng bộ GitHub Releases: hỗ trợ chuẩn cả repository Public lẫn Private qua GITHUB_TOKEN bảo mật trên máy chủ, tối ưu ETag / If-None-Match và kiểm soát Rate Limit thông minh.",
+			"Bổ sung bộ nhớ đệm lưu phiên bản phát hành gần nhất kèm thời gian đồng bộ, nút Thử lại đồng bộ và công cụ Kiểm tra kết nối GitHub hiển thị hướng dẫn xử lý chi tiết cho từng mã lỗi 401/403/404/429.",
+			"Nâng cấp WebAPK (PWA) và Android APK lên cùng phiên bản đồng bộ cao nhất v2.5.6 (Build 17), làm mới bộ nhớ đệm tài nguyên an toàn và bảo toàn 100% hóa đơn, danh bạ và dữ liệu sao lưu."
+		]
+	},
 	{
 		versionName: "2.5.5",
 		buildNumber: 16,
@@ -14422,7 +14434,7 @@ function mergeChangelogEntries(params) {
 		const norm = normalizeEntry(item);
 		if (!norm) continue;
 		const existing = byBuild.get(norm.buildNumber);
-		if (!existing || norm.buildNumber >= 16) byBuild.set(norm.buildNumber, norm);
+		if (!existing || norm.buildNumber >= 17) byBuild.set(norm.buildNumber, norm);
 		else if (norm.highlights.length >= existing.highlights.length) byBuild.set(norm.buildNumber, norm);
 	}
 	return Array.from(byBuild.values()).sort((a, b) => {
@@ -14433,7 +14445,7 @@ function mergeChangelogEntries(params) {
 function buildChangelogEntryFromRelease(release) {
 	const vn = (release.versionName || "").trim();
 	if (!vn) return null;
-	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 17;
+	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 18;
 	const noteLines = (release.releaseNotes || "").split(/\r?\n/).map((line) => line.replace(/^[-*#>\s]+/, "").trim()).filter((line) => line.length >= 6 && !/^https?:\/\//i.test(line)).slice(0, 6);
 	return {
 		versionName: vn,
@@ -14460,7 +14472,7 @@ function readCachedMeta() {
 		const raw = localStorage.getItem(CHANGELOG_META_KEY);
 		if (!raw) return {
 			lastSyncedAt: null,
-			lastBundleBuild: 16
+			lastBundleBuild: 17
 		};
 		const parsed = JSON.parse(raw);
 		return {
@@ -14479,7 +14491,7 @@ function persistChangelogState(entries, lastSyncedAt) {
 		localStorage.setItem(CHANGELOG_CACHE_KEY, JSON.stringify(entries));
 		const meta = {
 			lastSyncedAt,
-			lastBundleBuild: 16
+			lastBundleBuild: 17
 		};
 		localStorage.setItem(CHANGELOG_META_KEY, JSON.stringify(meta));
 	} catch {}
@@ -14491,7 +14503,7 @@ function getImmediateChangelogSnapshot() {
 		cached,
 		bundled: BUNDLED_CHANGELOG
 	});
-	if (meta.lastBundleBuild < 16 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
+	if (meta.lastBundleBuild < 17 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
 	return {
 		entries: merged,
 		source: "cache",
@@ -17523,14 +17535,70 @@ async function printViaWebBluetooth(receipt, profile, paperWidth, paymentProfile
 }
 // src/utils/githubReleases.ts
 var GithubReleaseSyncError = class extends Error {
-	constructor(message, code = "SYNC_ERROR", repository) {
+	constructor(message, code = "SYNC_ERROR", repository, extra) {
 		super(message);
 		this.name = "GithubReleaseSyncError";
 		this.code = code;
 		this.repository = repository;
+		this.httpStatus = extra?.httpStatus;
+		this.guidance = extra?.guidance;
+		this.rateLimit = extra?.rateLimit;
+		this.cachedFallback = extra?.cachedFallback;
 	}
 };
 var REPO_SLUG_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+var CLIENT_RELEASE_CACHE_KEY = "esmartpos_github_releases_cache_v1";
+var CLIENT_ETAG_CACHE_KEY = "esmartpos_github_etag_v1";
+var CLIENT_MEMORY_TTL_MS = 6e4;
+var memoryReleaseCache = null;
+var inflightReleasePromise = null;
+function getCachedGithubRelease() {
+	if (memoryReleaseCache?.data) return memoryReleaseCache.data;
+	try {
+		if (typeof localStorage === "undefined") return null;
+		const raw = localStorage.getItem(CLIENT_RELEASE_CACHE_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw);
+		if (parsed?.data && typeof parsed.data.tagName === "string") return parsed.data;
+	} catch {}
+	return null;
+}
+function saveCachedGithubRelease(data) {
+	memoryReleaseCache = {
+		data,
+		cachedAtMs: Date.now()
+	};
+	try {
+		if (typeof localStorage !== "undefined") localStorage.setItem(CLIENT_RELEASE_CACHE_KEY, JSON.stringify({
+			data,
+			savedAtMs: Date.now()
+		}));
+	} catch {}
+}
+function getStoredGithubEtag(repo) {
+	try {
+		if (typeof localStorage === "undefined") return null;
+		const raw = localStorage.getItem(CLIENT_ETAG_CACHE_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw);
+		if (parsed?.repo === repo && parsed.etag && parsed.release) return {
+			etag: parsed.etag,
+			release: parsed.release
+		};
+	} catch {}
+	return null;
+}
+function saveStoredGithubEtag(repo, etag, release) {
+	if (!etag) return;
+	try {
+		if (typeof localStorage !== "undefined") localStorage.setItem(CLIENT_ETAG_CACHE_KEY, JSON.stringify({
+			repo,
+			etag,
+			release,
+			savedAtMs: Date.now()
+		}));
+	} catch {}
+}
 function normalizeRepoSlug(raw) {
 	if (typeof raw !== "string") return null;
 	let trimmed = raw.trim();
@@ -17548,7 +17616,7 @@ function getInstalledAppVersion() {
 			if (raw) {
 				const parsed = JSON.parse(raw);
 				const vn = typeof parsed.versionName === "string" && parsed.versionName.trim() ? parsed.versionName.trim() : CURRENT_APP_VERSION_NAME;
-				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 16;
+				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 17;
 				if (vc > 0) return {
 					versionName: vn,
 					versionCode: vc
@@ -17558,7 +17626,7 @@ function getInstalledAppVersion() {
 	} catch {}
 	return {
 		versionName: CURRENT_APP_VERSION_NAME,
-		versionCode: 16
+		versionCode: 17
 	};
 }
 function compareSemver(a, b) {
@@ -17587,10 +17655,30 @@ function getConfiguredBackendBaseUrl() {
 	return null;
 }
 async function resolveFrontendPublicGithubRepo() {
-	const envRepo = normalizeRepoSlug(void 0);
-	if (envRepo) return envRepo;
-	try {
-		const resp = await fetch(`/release-info.json?t=${Date.now()}`, { cache: "no-store" });
+	for (const candidate of [void 0, "itmyduc/E-SMART-POS"]) {
+		const slug = normalizeRepoSlug(candidate);
+		if (slug) return slug;
+	}
+	if ({
+		"appName": "E-SMART POS",
+		"versionName": "2.5.6",
+		"buildNumber": 17,
+		"buildId": "v2.5.6-b17-20261224174054",
+		"builtAt": "2026-12-24T17:40:54.214Z",
+		"githubRepo": "itmyduc/E-SMART-POS"
+	}.githubRepo) {
+		const bundledSlug = normalizeRepoSlug({
+			"appName": "E-SMART POS",
+			"versionName": "2.5.6",
+			"buildNumber": 17,
+			"buildId": "v2.5.6-b17-20261224174054",
+			"builtAt": "2026-12-24T17:40:54.214Z",
+			"githubRepo": "itmyduc/E-SMART-POS"
+		}.githubRepo);
+		if (bundledSlug) return bundledSlug;
+	}
+	for (const metaPath of ["/version.json", "/release-info.json"]) try {
+		const resp = await fetch(`${metaPath}?t=${Date.now()}`, { cache: "no-store" });
 		if (resp.ok) {
 			const payload = await resp.json();
 			const slug = normalizeRepoSlug(payload?.githubRepo) || normalizeRepoSlug(payload?.releaseUrl);
@@ -17622,33 +17710,123 @@ function pickApkAssetFromRaw(assets) {
 	if (apks.length === 0) return null;
 	return apks.find((a) => a.name.toLowerCase() === "e-smart-pos-release.apk") || apks.find((a) => a.name.toLowerCase().includes("release") && !a.name.toLowerCase().includes("unsigned") && !a.name.toLowerCase().includes("debug")) || apks[0];
 }
+function extractRateLimitFromHeaders(headers) {
+	const limit = Number.parseInt(headers.get("x-ratelimit-limit") || "", 10);
+	const remaining = Number.parseInt(headers.get("x-ratelimit-remaining") || "", 10);
+	const used = Number.parseInt(headers.get("x-ratelimit-used") || "", 10);
+	const resetSec = Number.parseInt(headers.get("x-ratelimit-reset") || "", 10);
+	const resetEpochMs = Number.isFinite(resetSec) && resetSec > 0 ? resetSec * 1e3 : null;
+	return {
+		limit: Number.isFinite(limit) ? limit : null,
+		remaining: Number.isFinite(remaining) ? remaining : null,
+		used: Number.isFinite(used) ? used : null,
+		resetEpochMs,
+		resetAt: resetEpochMs ? new Date(resetEpochMs).toISOString() : null,
+		updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+	};
+}
+function mapDirectClientGithubError(status, headers, bodyText, repo, cachedFallback) {
+	const rateLimit = extractRateLimitFromHeaders(headers);
+	const lower = bodyText.toLowerCase();
+	const rem = headers.get("x-ratelimit-remaining");
+	const isRateLimit = status === 429 || rem === "0" || lower.includes("rate limit") || lower.includes("secondary rate limit");
+	if (status === 401) return new GithubReleaseSyncError("GitHub Token không hợp lệ hoặc đã hết hạn.", "GITHUB_TOKEN_INVALID", repo, {
+		httpStatus: 401,
+		guidance: "Kiểm tra GITHUB_TOKEN trên máy chủ (hoặc kết nối qua địa chỉ web máy chủ đối với repository Private).",
+		rateLimit,
+		cachedFallback
+	});
+	if (status === 429 || status === 403 && isRateLimit) return new GithubReleaseSyncError(status === 429 ? "GitHub đang giới hạn số lượng yêu cầu." : "GitHub API vượt giới hạn truy cập (Rate Limit).", "GITHUB_RATE_LIMITED", repo, {
+		httpStatus: status,
+		guidance: "Kết nối công khai không dùng Token giới hạn 60 lượt/giờ. Hãy đợi ít phút rồi thử lại hoặc cấu hình GITHUB_TOKEN trên máy chủ.",
+		rateLimit,
+		cachedFallback
+	});
+	if (status === 403) return new GithubReleaseSyncError("Không đủ quyền truy cập repository hoặc vượt giới hạn API.", "GITHUB_FORBIDDEN", repo, {
+		httpStatus: 403,
+		guidance: "Repository đang giới hạn quyền hoặc ở chế độ Private. Cần máy chủ có GITHUB_TOKEN (Metadata: Read-only, Contents: Read-only).",
+		rateLimit,
+		cachedFallback
+	});
+	if (status === 404) return new GithubReleaseSyncError("Không tìm thấy Repository hoặc Release.", "REPO_OR_RELEASE_NOT_FOUND", repo, {
+		httpStatus: 404,
+		guidance: `Kiểm tra tên repository "${repo}" đúng định dạng OWNER/REPOSITORY. Nếu repository là Private, cần đồng bộ qua máy chủ có GITHUB_TOKEN.`,
+		rateLimit,
+		cachedFallback
+	});
+	return new GithubReleaseSyncError(`GitHub API trả về mã lỗi HTTP ${status}.`, `GITHUB_HTTP_${status}`, repo, {
+		httpStatus: status,
+		rateLimit,
+		cachedFallback
+	});
+}
 async function fetchPublicGithubReleaseDirect(repo) {
+	const cachedFallback = getCachedGithubRelease();
+	const etagEntry = getStoredGithubEtag(repo);
 	const controller = new AbortController();
 	const timer = window.setTimeout(() => controller.abort(), 9e3);
 	try {
 		const headers = { Accept: "application/vnd.github+json" };
-		let release = null;
-		const resp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+		if (etagEntry?.etag) headers["If-None-Match"] = etagEntry.etag;
+		const listUrl = `https://api.github.com/repos/${repo}/releases?per_page=10`;
+		let resp = await fetch(listUrl, {
 			headers,
 			signal: controller.signal
 		});
-		if (resp.ok) release = await resp.json();
-		else if (resp.status === 404) {
-			const listResp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
-				headers,
-				signal: controller.signal
-			});
-			if (listResp.ok) {
-				const list = await listResp.json();
-				if (Array.isArray(list)) release = list.find((r) => r && !r.draft) || null;
+		if (resp.status === 429) {
+			const ra = Number.parseInt(resp.headers.get("retry-after") || "", 10);
+			if (Number.isFinite(ra) && ra > 0 && ra <= 2) {
+				await new Promise((r) => window.setTimeout(r, ra * 1e3));
+				resp = await fetch(listUrl, {
+					headers,
+					signal: controller.signal
+				});
 			}
-		} else if (resp.status === 403 || resp.status === 401) throw new GithubReleaseSyncError("GitHub API giới hạn truy cập hoặc repository ở chế độ Private.", "AUTH_REQUIRED", repo);
-		else throw new GithubReleaseSyncError(`GitHub API trả về mã lỗi HTTP ${resp.status}.`, "UPSTREAM_ERROR", repo);
-		if (!release) throw new GithubReleaseSyncError(`Repository "${repo}" chưa có bản phát hành GitHub Release nào.`, "NO_RELEASE_FOUND", repo);
+		}
+		const rateLimit = extractRateLimitFromHeaders(resp.headers);
+		if (resp.status === 304 && etagEntry?.release) {
+			const refreshed = {
+				...etagEntry.release,
+				fromCache: true,
+				rateLimit,
+				syncedAt: (/* @__PURE__ */ new Date()).toISOString()
+			};
+			saveCachedGithubRelease(refreshed);
+			return refreshed;
+		}
+		if (!resp.ok) {
+			const bodyText = await resp.text().catch(() => "");
+			throw mapDirectClientGithubError(resp.status, resp.headers, bodyText, repo, cachedFallback);
+		}
+		const rawList = await resp.json();
+		const list = Array.isArray(rawList) ? rawList.filter((r) => Boolean(r && !r.draft)) : [];
+		const release = list[0] || null;
+		if (!release) throw new GithubReleaseSyncError("Không tìm thấy Repository hoặc Release.", "NO_RELEASE_FOUND", repo, {
+			httpStatus: 404,
+			guidance: `Repository "${repo}" chưa có bản phát hành GitHub Release công khai nào.`,
+			rateLimit,
+			cachedFallback
+		});
 		const assets = Array.isArray(release.assets) ? release.assets : [];
 		const apk = pickApkAssetFromRaw(assets);
 		const { versionName, versionCode } = parseVersionFromGithubPayload(release.tag_name || "", release.name || "", release.body || "");
-		return {
+		const recentReleases = list.slice(0, 6).map((item, idx) => {
+			const itemApk = pickApkAssetFromRaw(Array.isArray(item.assets) ? item.assets : []);
+			const parsed = parseVersionFromGithubPayload(item.tag_name || "", item.name || "", item.body || "");
+			return {
+				id: item.id ?? idx + 1,
+				tagName: item.tag_name,
+				releaseName: item.name || item.tag_name,
+				versionName: parsed.versionName,
+				versionCode: parsed.versionCode,
+				publishedAt: item.published_at || item.created_at || null,
+				prerelease: Boolean(item.prerelease),
+				apkName: itemApk?.name || null,
+				apkSize: itemApk?.size ?? null,
+				directAssetUrl: itemApk?.browser_download_url || null
+			};
+		});
+		const result = {
 			repository: repo,
 			repositorySource: "build-env",
 			isPrivateRepo: false,
@@ -17674,47 +17852,198 @@ async function fetchPublicGithubReleaseDirect(repo) {
 			certSha256: null,
 			keyAlgorithm: null,
 			signerDn: null,
+			recentReleases,
+			rateLimit,
+			fromCache: false,
 			syncedAt: (/* @__PURE__ */ new Date()).toISOString()
 		};
+		saveCachedGithubRelease(result);
+		saveStoredGithubEtag(repo, resp.headers.get("etag"), result);
+		return result;
 	} catch (err) {
 		if (err instanceof GithubReleaseSyncError) throw err;
-		if (err instanceof Error && err.name === "AbortError") throw new GithubReleaseSyncError("Quá thời gian kết nối tới GitHub Releases.", "TIMEOUT", repo);
-		throw new GithubReleaseSyncError("Không thể kết nối tới GitHub API để kiểm tra cập nhật.", "NETWORK_ERROR", repo);
+		if (err instanceof Error && err.name === "AbortError") throw new GithubReleaseSyncError("Không thể kết nối GitHub (quá thời gian phản hồi).", "TIMEOUT", repo, {
+			httpStatus: 504,
+			guidance: "Kiểm tra kết nối mạng trên thiết bị rồi nhấn Thử lại.",
+			cachedFallback
+		});
+		throw new GithubReleaseSyncError("Không thể kết nối GitHub.", "NETWORK_ERROR", repo, {
+			httpStatus: 502,
+			guidance: "Kiểm tra kết nối Internet hoặc Wi-Fi / 4G rồi nhấn Thử lại.",
+			cachedFallback
+		});
 	} finally {
 		window.clearTimeout(timer);
 	}
 }
-async function fetchLatestGithubRelease() {
+async function fetchLatestGithubRelease(options) {
+	const force = Boolean(options?.force);
+	if (!force && memoryReleaseCache && Date.now() - memoryReleaseCache.cachedAtMs < CLIENT_MEMORY_TTL_MS) return {
+		...memoryReleaseCache.data,
+		fromCache: true
+	};
+	if (!force && inflightReleasePromise) return inflightReleasePromise;
+	const runSync = async () => {
+		const cachedFallback = getCachedGithubRelease();
+		const apiBase = getConfiguredBackendBaseUrl();
+		if (apiBase !== null) {
+			const controller = new AbortController();
+			const timer = window.setTimeout(() => controller.abort(), 11e3);
+			try {
+				const query = force ? `?force=1&t=${Date.now()}` : `?t=${Date.now()}`;
+				const resp = await fetch(`${apiBase}/api/github/releases/latest${query}`, {
+					cache: "no-store",
+					headers: { "Cache-Control": "no-cache" },
+					signal: controller.signal
+				});
+				const data = await resp.json().catch(() => null);
+				if (!resp.ok || !data || data.error) {
+					const fallbackCandidate = data?.cachedFallback || cachedFallback;
+					if (data?.cachedFallback) saveCachedGithubRelease(data.cachedFallback);
+					throw new GithubReleaseSyncError(data?.error || `Không thể kiểm tra GitHub Releases (HTTP ${resp.status}).`, data?.errorCode || `HTTP_${resp.status}`, data?.repository, {
+						httpStatus: resp.status,
+						guidance: data?.guidance,
+						rateLimit: data?.rateLimit,
+						cachedFallback: fallbackCandidate
+					});
+				}
+				if (apiBase && data.apkAsset?.proxyDownloadUrl?.startsWith("/")) {
+					data.apkAsset.proxyDownloadUrl = `${apiBase}${data.apkAsset.proxyDownloadUrl}`;
+					if (data.isPrivateRepo) data.apkAsset.directAssetUrl = data.apkAsset.proxyDownloadUrl;
+				}
+				saveCachedGithubRelease(data);
+				return data;
+			} catch (err) {
+				if (err instanceof GithubReleaseSyncError) throw err;
+				const publicRepo = await resolveFrontendPublicGithubRepo();
+				if (publicRepo) return fetchPublicGithubReleaseDirect(publicRepo);
+				if (err instanceof Error && err.name === "AbortError") throw new GithubReleaseSyncError("Không thể kết nối GitHub (quá thời gian phản hồi).", "TIMEOUT", void 0, {
+					httpStatus: 504,
+					cachedFallback
+				});
+				throw new GithubReleaseSyncError("Không thể kết nối GitHub.", "NETWORK_ERROR", void 0, {
+					httpStatus: 502,
+					cachedFallback
+				});
+			} finally {
+				window.clearTimeout(timer);
+			}
+		}
+		const repo = await resolveFrontendPublicGithubRepo();
+		if (!repo) throw new GithubReleaseSyncError("Chưa cấu hình repository GitHub trong bản dựng APK (VITE_GITHUB_REPOSITORY / VITE_GITHUB_REPO).", "REPO_NOT_CONFIGURED", void 0, {
+			httpStatus: 422,
+			guidance: "Đặt VITE_GITHUB_REPOSITORY theo định dạng OWNER/REPOSITORY trước khi đóng gói APK.",
+			cachedFallback
+		});
+		return fetchPublicGithubReleaseDirect(repo);
+	};
+	inflightReleasePromise = runSync().finally(() => {
+		inflightReleasePromise = null;
+	});
+	return inflightReleasePromise;
+}
+async function checkGithubConnectionStatus(options) {
+	const force = options?.force !== false;
 	const apiBase = getConfiguredBackendBaseUrl();
 	if (apiBase !== null) {
 		const controller = new AbortController();
-		const timer = window.setTimeout(() => controller.abort(), 1e4);
+		const timer = window.setTimeout(() => controller.abort(), 11e3);
 		try {
-			const resp = await fetch(`${apiBase}/api/github/releases/latest?t=${Date.now()}`, {
+			const resp = await fetch(`${apiBase}/api/github/status?force=${force ? "1" : "0"}&t=${Date.now()}`, {
 				cache: "no-store",
 				headers: { "Cache-Control": "no-cache" },
 				signal: controller.signal
 			});
 			const data = await resp.json().catch(() => null);
-			if (!resp.ok || !data || data.error) throw new GithubReleaseSyncError(data?.error || `Không thể kiểm tra GitHub Releases (HTTP ${resp.status}).`, data?.errorCode || `HTTP_${resp.status}`, data?.repository);
-			if (apiBase && data.apkAsset?.proxyDownloadUrl?.startsWith("/")) {
-				data.apkAsset.proxyDownloadUrl = `${apiBase}${data.apkAsset.proxyDownloadUrl}`;
-				if (data.isPrivateRepo) data.apkAsset.directAssetUrl = data.apkAsset.proxyDownloadUrl;
-			}
-			return data;
-		} catch (err) {
-			if (err instanceof GithubReleaseSyncError) throw err;
-			const publicRepo = await resolveFrontendPublicGithubRepo();
-			if (publicRepo) return fetchPublicGithubReleaseDirect(publicRepo);
-			if (err instanceof Error && err.name === "AbortError") throw new GithubReleaseSyncError("Quá thời gian kết nối tới máy chủ kiểm tra cập nhật.", "TIMEOUT");
-			throw new GithubReleaseSyncError("Không thể kết nối tới máy chủ kiểm tra cập nhật GitHub Releases.", "NETWORK_ERROR");
+			if (data && typeof data.ok === "boolean") return data;
+			throw new Error(`HTTP ${resp.status}`);
+		} catch {
+			if (!await resolveFrontendPublicGithubRepo()) return {
+				ok: false,
+				checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+				repository: null,
+				repositorySource: null,
+				isPrivateRepo: null,
+				tokenConfigured: false,
+				tokenValid: null,
+				tokenMessage: "Không thể kết nối tới máy chủ kiểm tra trạng thái GitHub.",
+				rateLimit: null,
+				releaseCount: 0,
+				latestTag: null,
+				latestVersionName: null,
+				latestVersionCode: null,
+				latestApkName: null,
+				errorCode: "NETWORK_ERROR",
+				error: "Không thể kết nối GitHub.",
+				guidance: "Kiểm tra kết nối mạng hoặc trạng thái máy chủ rồi nhấn Kiểm tra lại."
+			};
 		} finally {
 			window.clearTimeout(timer);
 		}
 	}
 	const repo = await resolveFrontendPublicGithubRepo();
-	if (!repo) throw new GithubReleaseSyncError("Chưa cấu hình repository GitHub trong bản dựng APK (VITE_GITHUB_REPOSITORY / release-info.json).", "REPO_NOT_CONFIGURED");
-	return fetchPublicGithubReleaseDirect(repo);
+	if (!repo) return {
+		ok: false,
+		checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+		repository: null,
+		repositorySource: null,
+		isPrivateRepo: null,
+		tokenConfigured: false,
+		tokenValid: null,
+		tokenMessage: "Chế độ APK độc lập không dùng token cục bộ.",
+		rateLimit: null,
+		releaseCount: 0,
+		latestTag: null,
+		latestVersionName: null,
+		latestVersionCode: null,
+		latestApkName: null,
+		errorCode: "REPO_NOT_CONFIGURED",
+		error: "Chưa cấu hình repository GitHub trong ứng dụng.",
+		guidance: "Thiết lập GITHUB_REPOSITORY hoặc VITE_GITHUB_REPOSITORY theo định dạng OWNER/REPOSITORY."
+	};
+	try {
+		const rel = await fetchPublicGithubReleaseDirect(repo);
+		return {
+			ok: true,
+			checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			repository: rel.repository,
+			repositorySource: rel.repositorySource,
+			isPrivateRepo: false,
+			tokenConfigured: false,
+			tokenValid: null,
+			tokenMessage: "Kết nối công khai trực tiếp tới GitHub API (không chứa token trong ứng dụng).",
+			rateLimit: rel.rateLimit || null,
+			releaseCount: rel.recentReleases?.length || 1,
+			latestTag: rel.tagName,
+			latestVersionName: rel.versionName,
+			latestVersionCode: rel.versionCode,
+			latestApkName: rel.apkAsset?.name || null,
+			errorCode: null,
+			error: null,
+			guidance: null
+		};
+	} catch (err) {
+		const syncErr = err instanceof GithubReleaseSyncError ? err : null;
+		return {
+			ok: false,
+			checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			repository: repo,
+			repositorySource: "build-env",
+			isPrivateRepo: null,
+			tokenConfigured: false,
+			tokenValid: null,
+			tokenMessage: "Chế độ APK độc lập kết nối trực tiếp công khai (repository Private cần máy chủ có GITHUB_TOKEN).",
+			rateLimit: syncErr?.rateLimit || null,
+			releaseCount: 0,
+			latestTag: null,
+			latestVersionName: null,
+			latestVersionCode: null,
+			latestApkName: null,
+			errorCode: syncErr?.code || "SYNC_ERROR",
+			error: syncErr?.message || "Không thể kết nối GitHub.",
+			guidance: syncErr?.guidance || null
+		};
+	}
 }
 function getEffectiveApkDownloadUrl(release) {
 	if (!release?.apkAsset) return null;
@@ -18237,18 +18566,18 @@ function getLocalBuildVersion() {
 	try {
 		return {
 			"appName": "E-SMART POS",
-			"versionName": "2.5.5",
-			"buildNumber": 16,
-			"buildId": "v2.5.5-b16-20261224171124",
-			"builtAt": "2026-12-24T17:11:24.114Z",
+			"versionName": "2.5.6",
+			"buildNumber": 17,
+			"buildId": "v2.5.6-b17-20261224174054",
+			"builtAt": "2026-12-24T17:40:54.214Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		};
 	} catch {}
 	return {
 		appName: "E-SMART POS",
 		versionName: CURRENT_APP_VERSION_NAME,
-		buildNumber: 16,
-		buildId: `v${CURRENT_APP_VERSION_NAME}-b16`,
+		buildNumber: 17,
+		buildId: `v${CURRENT_APP_VERSION_NAME}-b17`,
 		builtAt: "",
 		githubRepo: null
 	};
@@ -18365,7 +18694,7 @@ async function checkForWebApkUpdate(options) {
 		const now = Date.now();
 		if (includeGithub || now - lastGithubCheckMs > 6e5) {
 			lastGithubCheckMs = now;
-			const fetchedRelease = await fetchLatestGithubRelease().catch(() => null);
+			const fetchedRelease = await fetchLatestGithubRelease({ force: Boolean(userInitiated) }).catch(() => null);
 			if (fetchedRelease) githubRelease = fetchedRelease;
 		}
 		const githubAheadOfWeb = isGithubReleaseAheadOfLocal(githubRelease, state.currentVersion);
@@ -18506,7 +18835,7 @@ var APK_META = {
 	fileName: "e-smart-pos-release.apk",
 	targetPackageId: "com.esmartpos.app",
 	targetAppName: "E-SMART POS",
-	version: `${CURRENT_APP_VERSION_NAME} (build 16)`,
+	version: `${CURRENT_APP_VERSION_NAME} (build 17)`,
 	signerDn: "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN"
 };
 var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
@@ -18518,7 +18847,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 	const [pkgAppName, setPkgAppName] = (0, import_react.useState)("E-SMART POS");
 	const [pkgAppId, setPkgAppId] = (0, import_react.useState)("com.esmartpos.app");
 	const [pkgVersionName, setPkgVersionName] = (0, import_react.useState)(CURRENT_APP_VERSION_NAME);
-	const [pkgVersionCode, setPkgVersionCode] = (0, import_react.useState)(String(16));
+	const [pkgVersionCode, setPkgVersionCode] = (0, import_react.useState)(String(17));
 	const [pkgAlias, setPkgAlias] = (0, import_react.useState)("E-SMART-POS");
 	const [pkgError, setPkgError] = (0, import_react.useState)(null);
 	const bridge = getAndroidBridge();
@@ -18526,8 +18855,12 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 	const [storageGranted, setStorageGranted] = (0, import_react.useState)(() => bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null);
 	const [canInstallPackages, setCanInstallPackages] = (0, import_react.useState)(() => bridge?.canRequestPackageInstalls ? bridge.canRequestPackageInstalls() : null);
 	const [isCheckingRelease, setIsCheckingRelease] = (0, import_react.useState)(true);
-	const [releaseInfo, setReleaseInfo] = (0, import_react.useState)(null);
+	const [releaseInfo, setReleaseInfo] = (0, import_react.useState)(() => getCachedGithubRelease());
 	const [syncError, setSyncError] = (0, import_react.useState)(null);
+	const [syncGuidance, setSyncGuidance] = (0, import_react.useState)(null);
+	const [isUsingCachedFallback, setIsUsingCachedFallback] = (0, import_react.useState)(false);
+	const [isTestingConnection, setIsTestingConnection] = (0, import_react.useState)(false);
+	const [connectionStatus, setConnectionStatus] = (0, import_react.useState)(null);
 	const [downloadProgress, setDownloadProgress] = (0, import_react.useState)({
 		phase: "idle",
 		percent: 0,
@@ -18537,23 +18870,43 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 	const [downloadedApkFile, setDownloadedApkFile] = (0, import_react.useState)(null);
 	const [installNotice, setInstallNotice] = (0, import_react.useState)(null);
 	const downloadAbortRef = (0, import_react.useRef)(null);
-	const checkLatestRelease = (0, import_react.useCallback)(async () => {
+	const checkLatestRelease = (0, import_react.useCallback)(async (force = false) => {
 		setIsCheckingRelease(true);
 		setSyncError(null);
+		setSyncGuidance(null);
+		setIsUsingCachedFallback(false);
 		try {
-			const data = await fetchLatestGithubRelease();
+			const data = await fetchLatestGithubRelease({ force });
 			setReleaseInfo(data);
 		} catch (err) {
-			setReleaseInfo(null);
-			if (err instanceof GithubReleaseSyncError) setSyncError(err.message);
-			else if (err instanceof Error) setSyncError(err.message);
-			else setSyncError("Không thể kiểm tra bản phát hành mới từ GitHub Releases.");
+			const cached = (err instanceof GithubReleaseSyncError ? err.cachedFallback : null) || getCachedGithubRelease();
+			setReleaseInfo((prev) => {
+				const preserved = prev || cached;
+				if (preserved) setIsUsingCachedFallback(true);
+				return preserved;
+			});
+			if (err instanceof GithubReleaseSyncError) {
+				setSyncError(err.message);
+				setSyncGuidance(err.guidance || null);
+			} else if (err instanceof Error) setSyncError(err.message);
+			else setSyncError("Không thể kết nối GitHub.");
 		} finally {
 			setIsCheckingRelease(false);
 		}
 	}, []);
+	const handleTestGithubConnection = async () => {
+		if (isTestingConnection) return;
+		setIsTestingConnection(true);
+		try {
+			const report = await checkGithubConnectionStatus({ force: true });
+			setConnectionStatus(report);
+			if (report.ok) checkLatestRelease(false);
+		} finally {
+			setIsTestingConnection(false);
+		}
+	};
 	(0, import_react.useEffect)(() => {
-		checkLatestRelease();
+		checkLatestRelease(false);
 		return () => {
 			downloadAbortRef.current?.abort();
 		};
@@ -18648,8 +19001,8 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 	};
 	const sanitizedAppName = pkgAppName.trim().replace(/[^a-zA-Z0-9 ._-]+/g, "") || "E-SMART POS";
 	const sanitizedAppId = pkgAppId.trim() || "com.esmartpos.app";
-	const sanitizedVersionName = pkgVersionName.trim() || "2.5.5";
-	const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim()) ? pkgVersionCode.trim() : String(16);
+	const sanitizedVersionName = pkgVersionName.trim() || "2.5.6";
+	const sanitizedVersionCode = /^\d+$/.test(pkgVersionCode.trim()) ? pkgVersionCode.trim() : String(17);
 	const sanitizedAlias = pkgAlias.trim().replace(/[^a-zA-Z0-9._-]+/g, "") || "E-SMART-POS";
 	const releaseVersionLabel = releaseInfo ? `${releaseInfo.versionName}${releaseInfo.versionCode ? ` (Build ${releaseInfo.versionCode})` : ""}` : "Chưa xác định";
 	const releaseFileName = `${sanitizedAppName.replace(/\s+/g, "-").replace(/-+/g, "-") || "E-SMART-POS"}-v${sanitizedVersionName}-b${sanitizedVersionCode}-release.apk`;
@@ -18666,11 +19019,11 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 			return false;
 		}
 		if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-			setPkgError("Version Name phải theo định dạng số phiên bản (VD: 2.5.5).");
+			setPkgError("Version Name phải theo định dạng số phiên bản (VD: 2.5.6).");
 			return false;
 		}
-		if (Number.parseInt(sanitizedVersionCode, 10) <= 15) {
-			setPkgError("Version Code phải lớn hơn phiên bản trước đó (Build > 15).");
+		if (Number.parseInt(sanitizedVersionCode, 10) <= 16) {
+			setPkgError("Version Code phải lớn hơn phiên bản trước đó (Build > 16).");
 			return false;
 		}
 		setPkgError(null);
@@ -18754,16 +19107,36 @@ keytool -genkeypair -v \\
 								children: "Tự động đồng bộ phiên bản và link tải APK chính thức từ Assets."
 							})]
 						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-						type: "button",
-						onClick: () => void checkLatestRelease(),
-						disabled: isCheckingRelease || isDownloading,
-						"aria-label": "Kiểm tra cập nhật",
-						title: "Kiểm tra cập nhật",
-						className: "min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-3.5 h-3.5 ${isCheckingRelease ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "hidden sm:inline",
-							children: "Kiểm tra"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-1.5 shrink-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => void handleTestGithubConnection(),
+							disabled: isTestingConnection || isDownloading,
+							title: "Kiểm tra kết nối GitHub",
+							className: "min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 disabled:opacity-60 active:scale-95 transition-all",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShield, { className: `w-3.5 h-3.5 text-[#008080] ${isTestingConnection ? "animate-pulse" : ""}` }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "hidden sm:inline",
+									children: "Kiểm tra kết nối GitHub"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "sm:hidden",
+									children: "Kết nối"
+								})
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => void checkLatestRelease(true),
+							disabled: isCheckingRelease || isDownloading,
+							"aria-label": "Kiểm tra cập nhật",
+							title: "Đồng bộ lại GitHub Releases",
+							className: "min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconRefresh, { className: `w-3.5 h-3.5 ${isCheckingRelease ? "animate-spin" : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "hidden sm:inline",
+								children: "Đồng bộ"
+							})]
 						})]
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -18772,26 +19145,43 @@ keytool -genkeypair -v \\
 						isCheckingRelease ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 flex items-center gap-2.5 text-xs text-slate-700",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconLoading, { className: "w-4 h-4 text-[#008080] animate-spin shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đang kiểm tra bản phát hành mới nhất trên GitHub Releases..." })]
-						}) : syncError ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-3 flex items-start justify-between gap-2.5 text-xs text-red-900",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-start gap-2 min-w-0",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconError, { className: "w-4 h-4 text-red-600 mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "min-w-0 space-y-0.5 leading-relaxed",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "font-semibold",
-										children: "Không thể đồng bộ GitHub Releases"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-red-800",
-										children: syncError
+						}) : syncError ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "rounded-xl border border-red-200 bg-red-50/85 px-3.5 py-3 space-y-2 text-xs text-red-900",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start justify-between gap-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start gap-2 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconError, { className: "w-4 h-4 text-red-600 mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0 space-y-1 leading-relaxed",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "font-semibold",
+												children: syncError
+											}),
+											syncGuidance && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-red-800/95",
+												children: syncGuidance
+											}),
+											isUsingCachedFallback && releaseInfo && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+												className: "text-amber-900 bg-amber-100/70 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-1",
+												children: [
+													"Đang hiển thị bản phát hành đã lưu gần nhất (",
+													releaseInfo.tagName,
+													") từ lúc",
+													" ",
+													formatReleaseDateVi(releaseInfo.syncedAt),
+													"."
+												]
+											})
+										]
 									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: () => void checkLatestRelease(true),
+									className: "min-h-[34px] px-2.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-800 hover:bg-red-50 shrink-0",
+									children: "Thử lại đồng bộ"
 								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onClick: () => void checkLatestRelease(),
-								className: "min-h-[34px] px-2.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-800 hover:bg-red-50 shrink-0",
-								children: "Thử lại"
-							})]
+							})
 						}) : comparisonStatus === "update-available" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-teal-950",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080] mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -18840,6 +19230,83 @@ keytool -genkeypair -v \\
 									" trên GitHub Releases."
 								] })]
 							})]
+						}),
+						connectionStatus && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `rounded-xl border p-3.5 space-y-2 text-xs ${connectionStatus.ok ? "border-teal-200 bg-teal-50/50 text-slate-800" : "border-amber-200 bg-amber-50/60 text-slate-800"}`,
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center gap-2 font-semibold",
+										children: [connectionStatus.ok ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconSuccess, { className: "w-4 h-4 text-[#008080]" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconWarning, { className: "w-4 h-4 text-amber-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: connectionStatus.ok ? "Kết nối GitHub API hoạt động bình thường" : connectionStatus.error || "Chưa đồng bộ được với GitHub API" })]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setConnectionStatus(null),
+										"aria-label": "Đóng kiểm tra kết nối",
+										className: "w-6 h-6 rounded-full hover:bg-black/5 flex items-center justify-center text-slate-500",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconClose, { className: "w-3.5 h-3.5" })
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-black/[0.06] text-[11px]",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-slate-500",
+												children: "Repository:"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "font-mono font-medium truncate",
+												children: [connectionStatus.repository || "Chưa cấu hình", connectionStatus.isPrivateRepo === true ? " (Private)" : connectionStatus.isPrivateRepo === false ? " (Public)" : ""]
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-slate-500",
+												children: "Xác thực máy chủ:"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "font-medium text-right",
+												children: connectionStatus.tokenConfigured ? connectionStatus.tokenValid === true ? "Token hợp lệ" : connectionStatus.tokenValid === false ? "Token lỗi / hết hạn" : "Đã cấu hình token" : "Chế độ công khai (không token)"
+											})]
+										}),
+										connectionStatus.rateLimit?.limit !== null && connectionStatus.rateLimit !== null && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-slate-500",
+												children: "Rate Limit còn lại:"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "font-mono tabular-nums",
+												children: [
+													connectionStatus.rateLimit.remaining ?? "—",
+													"/",
+													connectionStatus.rateLimit.limit ?? "—",
+													" lượt"
+												]
+											})]
+										}),
+										connectionStatus.latestTag && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-slate-500",
+												children: "Release gần nhất:"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "font-mono font-medium",
+												children: [
+													connectionStatus.latestTag,
+													" (",
+													connectionStatus.releaseCount,
+													" bản)"
+												]
+											})]
+										})
+									]
+								}),
+								connectionStatus.guidance && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] text-amber-950 leading-relaxed pt-1 border-t border-amber-200/70",
+									children: connectionStatus.guidance
+								})
+							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs",
@@ -18913,6 +19380,16 @@ keytool -genkeypair -v \\
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 											className: "text-slate-800 tabular-nums text-right",
 											children: formatReleaseDateVi(releaseInfo.publishedAt)
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-slate-500 shrink-0",
+											children: "Đồng bộ gần nhất"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "text-slate-700 tabular-nums text-right",
+											children: [formatReleaseDateVi(releaseInfo.syncedAt), releaseInfo.fromCache ? " (Cache)" : ""]
 										})]
 									})
 								] }),
@@ -19480,13 +19957,13 @@ keytool -genkeypair -v \\
 												type: "text",
 												value: pkgVersionName,
 												onChange: (e) => setPkgVersionName(e.target.value),
-												placeholder: "2.5.5",
+												placeholder: "2.5.6",
 												className: "w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 												type: "text",
 												value: pkgVersionCode,
 												onChange: (e) => setPkgVersionCode(e.target.value),
-												placeholder: String(16),
+												placeholder: String(17),
 												className: "w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#008080]"
 											})]
 										})] }),
@@ -23489,8 +23966,8 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 	const { versionName, buildNumber } = (0, import_react.useMemo)(() => {
 		const installed = getInstalledAppVersion();
 		return {
-			versionName: installed.versionName || "2.5.5",
-			buildNumber: String(installed.versionCode || 16)
+			versionName: installed.versionName || "2.5.6",
+			buildNumber: String(installed.versionCode || 17)
 		};
 	}, []);
 	const officialWebsite = (0, import_react.useMemo)(() => getConfiguredWebsite(), []);
@@ -23647,7 +24124,7 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 				});
 			}
 			case "changelog": {
-				const installedBuildNum = Number.parseInt(buildNumber, 10) || 16;
+				const installedBuildNum = Number.parseInt(buildNumber, 10) || 17;
 				const latestEntry = changelogState.entries[0];
 				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "space-y-3.5",

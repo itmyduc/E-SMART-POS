@@ -26,13 +26,16 @@ import {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   ApkDownloadProgress,
+  GithubConnectionStatus,
   GithubLatestReleaseInfo,
   GithubReleaseSyncError,
+  checkGithubConnectionStatus,
   compareWithInstalledVersion,
   downloadReleaseApkWithProgress,
   fetchLatestGithubRelease,
   formatBytesCompact,
   formatReleaseDateVi,
+  getCachedGithubRelease,
   getInstalledAppVersion,
   getShareableApkDownloadUrl,
 } from '../utils/githubReleases';
@@ -82,12 +85,19 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     () => (bridge?.canRequestPackageInstalls ? bridge.canRequestPackageInstalls() : null)
   );
 
-  // GitHub Releases sync state
+  // GitHub Releases sync state (pre-populated from persistent cache when available)
   const [isCheckingRelease, setIsCheckingRelease] = useState(true);
   const [releaseInfo, setReleaseInfo] = useState<GithubLatestReleaseInfo | null>(
-    null
+    () => getCachedGithubRelease()
   );
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncGuidance, setSyncGuidance] = useState<string | null>(null);
+  const [isUsingCachedFallback, setIsUsingCachedFallback] = useState(false);
+
+  // Diagnostic "Kiểm tra kết nối GitHub" state
+  const [isTestingConnection, setIsTestingConnection] = useState(false);
+  const [connectionStatus, setConnectionStatus] =
+    useState<GithubConnectionStatus | null>(null);
 
   // APK download & install confirmation state
   const [downloadProgress, setDownloadProgress] = useState<ApkDownloadProgress>({
@@ -100,28 +110,54 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [installNotice, setInstallNotice] = useState<string | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
 
-  const checkLatestRelease = useCallback(async () => {
+  const checkLatestRelease = useCallback(async (force = false) => {
     setIsCheckingRelease(true);
     setSyncError(null);
+    setSyncGuidance(null);
+    setIsUsingCachedFallback(false);
     try {
-      const data = await fetchLatestGithubRelease();
+      const data = await fetchLatestGithubRelease({ force });
       setReleaseInfo(data);
     } catch (err) {
-      setReleaseInfo(null);
+      const cached =
+        (err instanceof GithubReleaseSyncError ? err.cachedFallback : null) ||
+        getCachedGithubRelease();
+      setReleaseInfo((prev) => {
+        const preserved = prev || cached;
+        if (preserved) {
+          setIsUsingCachedFallback(true);
+        }
+        return preserved;
+      });
       if (err instanceof GithubReleaseSyncError) {
         setSyncError(err.message);
+        setSyncGuidance(err.guidance || null);
       } else if (err instanceof Error) {
         setSyncError(err.message);
       } else {
-        setSyncError('Không thể kiểm tra bản phát hành mới từ GitHub Releases.');
+        setSyncError('Không thể kết nối GitHub.');
       }
     } finally {
       setIsCheckingRelease(false);
     }
   }, []);
 
+  const handleTestGithubConnection = async () => {
+    if (isTestingConnection) return;
+    setIsTestingConnection(true);
+    try {
+      const report = await checkGithubConnectionStatus({ force: true });
+      setConnectionStatus(report);
+      if (report.ok) {
+        void checkLatestRelease(false);
+      }
+    } finally {
+      setIsTestingConnection(false);
+    }
+  };
+
   useEffect(() => {
-    void checkLatestRelease();
+    void checkLatestRelease(false);
     return () => {
       downloadAbortRef.current?.abort();
     };
@@ -300,11 +336,11 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       return false;
     }
     if (!/^\d+\.\d+(\.\d+)?$/.test(sanitizedVersionName)) {
-      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.5).');
+      setPkgError('Version Name phải theo định dạng số phiên bản (VD: 2.5.6).');
       return false;
     }
-    if (Number.parseInt(sanitizedVersionCode, 10) <= 15) {
-      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 15).');
+    if (Number.parseInt(sanitizedVersionCode, 10) <= 16) {
+      setPkgError('Version Code phải lớn hơn phiên bản trước đó (Build > 16).');
       return false;
     }
     setPkgError(null);
@@ -391,19 +427,35 @@ keytool -genkeypair -v \\
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void checkLatestRelease()}
-            disabled={isCheckingRelease || isDownloading}
-            aria-label="Kiểm tra cập nhật"
-            title="Kiểm tra cập nhật"
-            className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all"
-          >
-            <IconRefresh
-              className={`w-3.5 h-3.5 ${isCheckingRelease ? 'animate-spin' : ''}`}
-            />
-            <span className="hidden sm:inline">Kiểm tra</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleTestGithubConnection()}
+              disabled={isTestingConnection || isDownloading}
+              title="Kiểm tra kết nối GitHub"
+              className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 disabled:opacity-60 active:scale-95 transition-all"
+            >
+              <IconShield
+                className={`w-3.5 h-3.5 text-[#008080] ${isTestingConnection ? 'animate-pulse' : ''}`}
+              />
+              <span className="hidden sm:inline">Kiểm tra kết nối GitHub</span>
+              <span className="sm:hidden">Kết nối</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void checkLatestRelease(true)}
+              disabled={isCheckingRelease || isDownloading}
+              aria-label="Kiểm tra cập nhật"
+              title="Đồng bộ lại GitHub Releases"
+              className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#007070] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 active:scale-95 transition-all"
+            >
+              <IconRefresh
+                className={`w-3.5 h-3.5 ${isCheckingRelease ? 'animate-spin' : ''}`}
+              />
+              <span className="hidden sm:inline">Đồng bộ</span>
+            </button>
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 space-y-3.5">
@@ -414,23 +466,31 @@ keytool -genkeypair -v \\
               <span>Đang kiểm tra bản phát hành mới nhất trên GitHub Releases...</span>
             </div>
           ) : syncError ? (
-            <div className="rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-3 flex items-start justify-between gap-2.5 text-xs text-red-900">
-              <div className="flex items-start gap-2 min-w-0">
-                <IconError className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
-                <div className="min-w-0 space-y-0.5 leading-relaxed">
-                  <div className="font-semibold">
-                    Không thể đồng bộ GitHub Releases
+            <div className="rounded-xl border border-red-200 bg-red-50/85 px-3.5 py-3 space-y-2 text-xs text-red-900">
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2 min-w-0">
+                  <IconError className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                  <div className="min-w-0 space-y-1 leading-relaxed">
+                    <div className="font-semibold">{syncError}</div>
+                    {syncGuidance && (
+                      <p className="text-red-800/95">{syncGuidance}</p>
+                    )}
+                    {isUsingCachedFallback && releaseInfo && (
+                      <p className="text-amber-900 bg-amber-100/70 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-1">
+                        Đang hiển thị bản phát hành đã lưu gần nhất ({releaseInfo.tagName}) từ lúc{' '}
+                        {formatReleaseDateVi(releaseInfo.syncedAt)}.
+                      </p>
+                    )}
                   </div>
-                  <p className="text-red-800">{syncError}</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => void checkLatestRelease(true)}
+                  className="min-h-[34px] px-2.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-800 hover:bg-red-50 shrink-0"
+                >
+                  Thử lại đồng bộ
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => void checkLatestRelease()}
-                className="min-h-[34px] px-2.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-800 hover:bg-red-50 shrink-0"
-              >
-                Thử lại
-              </button>
             </div>
           ) : comparisonStatus === 'update-available' ? (
             <div className="rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-3 flex items-start gap-2.5 text-xs text-teal-950">
@@ -467,6 +527,90 @@ keytool -genkeypair -v \\
                   Khớp với bản phát hành chính thức {releaseInfo?.tagName} trên GitHub Releases.
                 </p>
               </div>
+            </div>
+          )}
+
+          {/* GitHub Connection Diagnostics Card */}
+          {connectionStatus && (
+            <div
+              className={`rounded-xl border p-3.5 space-y-2 text-xs ${
+                connectionStatus.ok
+                  ? 'border-teal-200 bg-teal-50/50 text-slate-800'
+                  : 'border-amber-200 bg-amber-50/60 text-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold">
+                  {connectionStatus.ok ? (
+                    <IconSuccess className="w-4 h-4 text-[#008080]" />
+                  ) : (
+                    <IconWarning className="w-4 h-4 text-amber-600" />
+                  )}
+                  <span>
+                    {connectionStatus.ok
+                      ? 'Kết nối GitHub API hoạt động bình thường'
+                      : connectionStatus.error || 'Chưa đồng bộ được với GitHub API'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConnectionStatus(null)}
+                  aria-label="Đóng kiểm tra kết nối"
+                  className="w-6 h-6 rounded-full hover:bg-black/5 flex items-center justify-center text-slate-500"
+                >
+                  <IconClose className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-black/[0.06] text-[11px]">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Repository:</span>
+                  <span className="font-mono font-medium truncate">
+                    {connectionStatus.repository || 'Chưa cấu hình'}
+                    {connectionStatus.isPrivateRepo === true
+                      ? ' (Private)'
+                      : connectionStatus.isPrivateRepo === false
+                        ? ' (Public)'
+                        : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Xác thực máy chủ:</span>
+                  <span className="font-medium text-right">
+                    {connectionStatus.tokenConfigured
+                      ? connectionStatus.tokenValid === true
+                        ? 'Token hợp lệ'
+                        : connectionStatus.tokenValid === false
+                          ? 'Token lỗi / hết hạn'
+                          : 'Đã cấu hình token'
+                      : 'Chế độ công khai (không token)'}
+                  </span>
+                </div>
+                {connectionStatus.rateLimit?.limit !== null &&
+                  connectionStatus.rateLimit !== null && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Rate Limit còn lại:</span>
+                      <span className="font-mono tabular-nums">
+                        {connectionStatus.rateLimit.remaining ?? '—'}/
+                        {connectionStatus.rateLimit.limit ?? '—'} lượt
+                      </span>
+                    </div>
+                  )}
+                {connectionStatus.latestTag && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Release gần nhất:</span>
+                    <span className="font-mono font-medium">
+                      {connectionStatus.latestTag} ({connectionStatus.releaseCount} bản)
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {connectionStatus.guidance && (
+                <p className="text-[11px] text-amber-950 leading-relaxed pt-1 border-t border-amber-200/70">
+                  {connectionStatus.guidance}
+                </p>
+              )}
             </div>
           )}
 
@@ -511,6 +655,13 @@ keytool -genkeypair -v \\
                   <span className="text-slate-500 shrink-0">Ngày phát hành</span>
                   <span className="text-slate-800 tabular-nums text-right">
                     {formatReleaseDateVi(releaseInfo.publishedAt)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">Đồng bộ gần nhất</span>
+                  <span className="text-slate-700 tabular-nums text-right">
+                    {formatReleaseDateVi(releaseInfo.syncedAt)}
+                    {releaseInfo.fromCache ? ' (Cache)' : ''}
                   </span>
                 </div>
               </>

@@ -239,7 +239,9 @@ export async function checkForWebApkUpdate(options?: {
     const now = Date.now();
     if (includeGithub || now - lastGithubCheckMs > 10 * 60 * 1000) {
       lastGithubCheckMs = now;
-      const fetchedRelease = await fetchLatestGithubRelease().catch(() => null);
+      const fetchedRelease = await fetchLatestGithubRelease({
+        force: Boolean(userInitiated),
+      }).catch(() => null);
       if (fetchedRelease) {
         githubRelease = fetchedRelease;
       }

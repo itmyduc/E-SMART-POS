@@ -175,6 +175,7 @@
     --radius-2xl: 1rem;
     --ease-out: cubic-bezier(0, 0, .2, 1);
     --animate-spin: spin 1s linear infinite;
+    --animate-pulse: pulse 2s cubic-bezier(.4, 0, .6, 1) infinite;
     --blur-md: 12px;
     --blur-xl: 24px;
     --blur-2xl: 40px;
@@ -1270,6 +1271,10 @@
     transform: var(--tw-rotate-x, ) var(--tw-rotate-y, ) var(--tw-rotate-z, ) var(--tw-skew-x, ) var(--tw-skew-y, );
   }
 
+  .animate-pulse {
+    animation: var(--animate-pulse);
+  }
+
   .animate-spin {
     animation: var(--animate-spin);
   }
@@ -2172,6 +2177,16 @@
     background-color: var(--color-amber-50);
   }
 
+  .bg-amber-50\/60 {
+    background-color: #fffbeb99;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-amber-50\/60 {
+      background-color: color-mix(in oklab, var(--color-amber-50) 60%, transparent);
+    }
+  }
+
   .bg-amber-50\/80 {
     background-color: #fffbebcc;
   }
@@ -2189,6 +2204,16 @@
   @supports (color: color-mix(in lab, red, red)) {
     .bg-amber-50\/90 {
       background-color: color-mix(in oklab, var(--color-amber-50) 90%, transparent);
+    }
+  }
+
+  .bg-amber-100\/70 {
+    background-color: #fef3c6b3;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-amber-100\/70 {
+      background-color: color-mix(in oklab, var(--color-amber-100) 70%, transparent);
     }
   }
 
@@ -2366,13 +2391,13 @@
     }
   }
 
-  .bg-red-50\/80 {
-    background-color: #fef2f2cc;
+  .bg-red-50\/85 {
+    background-color: #fef2f2d9;
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .bg-red-50\/80 {
-      background-color: color-mix(in oklab, var(--color-red-50) 80%, transparent);
+    .bg-red-50\/85 {
+      background-color: color-mix(in oklab, var(--color-red-50) 85%, transparent);
     }
   }
 
@@ -2557,6 +2582,16 @@
   @supports (color: color-mix(in lab, red, red)) {
     .bg-teal-50\/45 {
       background-color: color-mix(in oklab, var(--color-teal-50) 45%, transparent);
+    }
+  }
+
+  .bg-teal-50\/50 {
+    background-color: #f0fdfa80;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-teal-50\/50 {
+      background-color: color-mix(in oklab, var(--color-teal-50) 50%, transparent);
     }
   }
 
@@ -3384,6 +3419,16 @@
 
   .text-red-800 {
     color: var(--color-red-800);
+  }
+
+  .text-red-800\/95 {
+    color: #9f0712f2;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .text-red-800\/95 {
+      color: color-mix(in oklab, var(--color-red-800) 95%, transparent);
+    }
   }
 
   .text-red-900 {
@@ -5907,5 +5952,11 @@
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: .5;
   }
 }

@@ -196,39 +196,92 @@ const ALLOWED_GITHUB_REDIRECT_HOSTS = new Set([
   'github-releases.githubusercontent.com',
 ]);
 
-function normalizeGithubRepoSlug(raw: unknown): string | null {
+export interface GithubRateLimitSnapshot {
+  limit: number | null;
+  remaining: number | null;
+  used: number | null;
+  resetEpochMs: number | null;
+  resetAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface GithubMappedError {
+  httpStatus: number;
+  errorCode: string;
+  error: string;
+  guidance: string;
+  rateLimit: GithubRateLimitSnapshot;
+}
+
+export interface RepoResolutionResult {
+  repo: string | null;
+  source: string | null;
+  rawInvalidCandidate: string | null;
+}
+
+export function normalizeGithubRepoSlug(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   let trimmed = raw.trim();
   if (!trimmed) return null;
   const urlMatch = trimmed.match(/github\.com[:/]([^/]+\/[^/\s#?]+?)(?:\.git)?\/?$/i);
-  if (urlMatch?.[1]) {
+  if (matchHasGroup(urlMatch)) {
     trimmed = urlMatch[1];
   }
   trimmed = trimmed.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
   return REPO_SLUG_REGEX.test(trimmed) ? trimmed : null;
 }
 
-function resolveConfiguredGithubRepo(): {
-  repo: string | null;
-  source: string | null;
-} {
-  const envOwner = (process.env.GITHUB_OWNER || '').trim();
-  const envName = (process.env.GITHUB_REPO || '').trim();
-  const envCandidates = [
-    process.env.GITHUB_REPOSITORY,
-    process.env.VITE_GITHUB_REPOSITORY,
-    envOwner && envName ? `${envOwner}/${envName}` : '',
+function matchHasGroup(match: RegExpMatchArray | null): match is RegExpMatchArray {
+  return Boolean(match && match[1]);
+}
+
+export function resolveConfiguredGithubRepo(
+  envOverride: NodeJS.ProcessEnv = process.env
+): RepoResolutionResult {
+  const envOwner = (envOverride.GITHUB_OWNER || envOverride.VITE_GITHUB_OWNER || '').trim();
+  const envRepoRaw = (envOverride.GITHUB_REPO || '').trim();
+  const viteRepoRaw = (envOverride.VITE_GITHUB_REPO || '').trim();
+
+  const rawEnvPairs: Array<{ label: string; value: string }> = [
+    { label: 'GITHUB_REPOSITORY', value: (envOverride.GITHUB_REPOSITORY || '').trim() },
+    {
+      label: 'GITHUB_REPO',
+      value:
+        envRepoRaw && !envRepoRaw.includes('/') && envOwner
+          ? `${envOwner}/${envRepoRaw}`
+          : envRepoRaw,
+    },
+    { label: 'VITE_GITHUB_REPOSITORY', value: (envOverride.VITE_GITHUB_REPOSITORY || '').trim() },
+    {
+      label: 'VITE_GITHUB_REPO',
+      value:
+        viteRepoRaw && !viteRepoRaw.includes('/') && envOwner
+          ? `${envOwner}/${viteRepoRaw}`
+          : viteRepoRaw,
+    },
   ];
-  for (const candidate of envCandidates) {
-    const slug = normalizeGithubRepoSlug(candidate);
+
+  let rawInvalidCandidate: string | null = null;
+  for (const item of rawEnvPairs) {
+    if (!item.value) continue;
+    const slug = normalizeGithubRepoSlug(item.value);
     if (slug) {
-      return { repo: slug, source: 'env' };
+      return { repo: slug, source: `env:${item.label}`, rawInvalidCandidate: null };
     }
+    if (!rawInvalidCandidate) {
+      rawInvalidCandidate = `${item.label}=${item.value}`;
+    }
+  }
+
+  if (rawInvalidCandidate) {
+    return { repo: null, source: null, rawInvalidCandidate };
   }
 
   for (const relMetaPath of [
     path.resolve(__dirname, 'public/release-info.json'),
     path.resolve(__dirname, 'dist/release-info.json'),
+    path.resolve(__dirname, 'public/version.json'),
+    path.resolve(__dirname, 'dist/version.json'),
   ]) {
     if (fs.existsSync(relMetaPath)) {
       try {
@@ -240,10 +293,15 @@ function resolveConfiguredGithubRepo(): {
           normalizeGithubRepoSlug(parsed.githubRepo) ||
           normalizeGithubRepoSlug(parsed.releaseUrl);
         if (slug) {
-          return { repo: slug, source: 'release-info' };
+          const baseName = path.basename(relMetaPath);
+          return {
+            repo: slug,
+            source: baseName.includes('version') ? 'version.json' : 'release-info',
+            rawInvalidCandidate: null,
+          };
         }
       } catch {
-        // Ignore malformed release-info.json
+        // Ignore malformed metadata JSON
       }
     }
   }
@@ -262,7 +320,7 @@ function resolveConfiguredGithubRepo(): {
             : null;
       const slug = normalizeGithubRepoSlug(rawRepo);
       if (slug) {
-        return { repo: slug, source: 'package.json' };
+        return { repo: slug, source: 'package.json', rawInvalidCandidate: null };
       }
     } catch {
       // Ignore malformed package.json
@@ -276,23 +334,36 @@ function resolveConfiguredGithubRepo(): {
       const originMatch = gitCfg.match(/\[remote\s+"origin"\][\s\S]*?url\s*=\s*([^\r\n]+)/i);
       const slug = normalizeGithubRepoSlug(originMatch?.[1] || '');
       if (slug) {
-        return { repo: slug, source: 'git-remote' };
+        return { repo: slug, source: 'git-remote', rawInvalidCandidate: null };
       }
     } catch {
       // Ignore unreadable .git/config
     }
   }
 
-  return { repo: null, source: null };
+  return { repo: null, source: null, rawInvalidCandidate };
 }
 
-function getGithubRequestHeaders(acceptHeader = 'application/vnd.github+json'): Record<string, string> {
+function getServerGithubToken(envOverride: NodeJS.ProcessEnv = process.env): string {
+  return (envOverride.GITHUB_TOKEN || '').trim();
+}
+
+function scrubSensitiveToken(input: string, token: string): string {
+  if (!token || !input) return input;
+  return input.split(token).join('[REDACTED]');
+}
+
+function getGithubRequestHeaders(
+  acceptHeader = 'application/vnd.github+json',
+  extraHeaders?: Record<string, string>,
+  token = getServerGithubToken()
+): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: acceptHeader,
     'User-Agent': 'e-smart-pos-release-sync',
     'X-GitHub-Api-Version': '2022-11-28',
+    ...(extraHeaders || {}),
   };
-  const token = (process.env.GITHUB_TOKEN || '').trim();
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
@@ -319,6 +390,453 @@ interface GithubReleaseRaw {
   published_at?: string;
   created_at?: string;
   assets?: GithubAssetRaw[];
+}
+
+export interface GithubSyncPayload {
+  repository: string;
+  repositorySource: string | null;
+  isPrivateRepo: boolean;
+  tagName: string;
+  releaseName: string;
+  versionName: string;
+  versionCode: number | null;
+  publishedAt: string | null;
+  releaseNotes: string;
+  prerelease: boolean;
+  hasAssets: boolean;
+  apkAsset: {
+    id: number;
+    name: string;
+    size: number;
+    updatedAt: string | null;
+    contentType: string;
+    directAssetUrl: string | null;
+    githubBrowserDownloadUrl: string | null;
+    proxyDownloadUrl: string | null;
+  } | null;
+  apkSha256: string | null;
+  certSha256: string | null;
+  keyAlgorithm: string | null;
+  signerDn: string | null;
+  recentReleases: Array<{
+    id: number;
+    tagName: string;
+    releaseName: string;
+    versionName: string;
+    versionCode: number | null;
+    publishedAt: string | null;
+    prerelease: boolean;
+    apkName: string | null;
+    apkSize: number | null;
+    directAssetUrl: string | null;
+  }>;
+  rateLimit: GithubRateLimitSnapshot;
+  fromCache: boolean;
+  syncedAt: string;
+}
+
+interface GithubHttpCacheEntry {
+  etag: string | null;
+  data: unknown;
+  fetchedAtMs: number;
+  expiresAtMs: number;
+}
+
+const GITHUB_HTTP_CACHE_TTL_MS = 60 * 1000;
+const GITHUB_PAYLOAD_CACHE_TTL_MS = 60 * 1000;
+const MAX_GITHUB_RETRY_ATTEMPTS = 2;
+const MAX_AUTO_RETRY_DELAY_MS = 3500;
+
+const githubHttpCache = new Map<string, GithubHttpCacheEntry>();
+const githubPayloadCache = new Map<
+  string,
+  { payload: GithubSyncPayload; expiresAtMs: number }
+>();
+let trackedRateLimit: GithubRateLimitSnapshot = {
+  limit: null,
+  remaining: null,
+  used: null,
+  resetEpochMs: null,
+  resetAt: null,
+  updatedAt: null,
+};
+let cachedTokenValidation: {
+  checkedAtMs: number;
+  tokenFingerprint: string;
+  valid: boolean;
+  httpStatus: number;
+  message: string;
+  rateLimit: GithubRateLimitSnapshot;
+} | null = null;
+
+export function resetServerGithubCachesForTest(): void {
+  githubHttpCache.clear();
+  githubPayloadCache.clear();
+  trackedRateLimit = {
+    limit: null,
+    remaining: null,
+    used: null,
+    resetEpochMs: null,
+    resetAt: null,
+    updatedAt: null,
+  };
+  cachedTokenValidation = null;
+}
+
+function getHeaderCaseInsensitive(
+  headers: Headers | Record<string, string> | undefined,
+  name: string
+): string | null {
+  if (!headers) return null;
+  if (typeof (headers as Headers).get === 'function') {
+    return (headers as Headers).get(name);
+  }
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) return v;
+  }
+  return null;
+}
+
+function updateRateLimitFromHeaders(
+  headers: Headers | Record<string, string> | undefined
+): GithubRateLimitSnapshot {
+  if (!headers) return { ...trackedRateLimit };
+  const limitRaw = getHeaderCaseInsensitive(headers, 'x-ratelimit-limit');
+  const remRaw = getHeaderCaseInsensitive(headers, 'x-ratelimit-remaining');
+  const usedRaw = getHeaderCaseInsensitive(headers, 'x-ratelimit-used');
+  const resetRaw = getHeaderCaseInsensitive(headers, 'x-ratelimit-reset');
+
+  if (limitRaw !== null || remRaw !== null || resetRaw !== null) {
+    const limitNum = limitRaw !== null ? Number.parseInt(limitRaw, 10) : NaN;
+    const remNum = remRaw !== null ? Number.parseInt(remRaw, 10) : NaN;
+    const usedNum = usedRaw !== null ? Number.parseInt(usedRaw, 10) : NaN;
+    const resetSec = resetRaw !== null ? Number.parseInt(resetRaw, 10) : NaN;
+    const resetEpochMs =
+      Number.isFinite(resetSec) && resetSec > 0
+        ? resetSec * 1000
+        : trackedRateLimit.resetEpochMs;
+
+    trackedRateLimit = {
+      limit: Number.isFinite(limitNum) ? limitNum : trackedRateLimit.limit,
+      remaining: Number.isFinite(remNum) ? remNum : trackedRateLimit.remaining,
+      used: Number.isFinite(usedNum) ? usedNum : trackedRateLimit.used,
+      resetEpochMs,
+      resetAt: resetEpochMs ? new Date(resetEpochMs).toISOString() : trackedRateLimit.resetAt,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return { ...trackedRateLimit };
+}
+
+function formatResetTimeVi(resetEpochMs: number | null): string | null {
+  if (!resetEpochMs || !Number.isFinite(resetEpochMs)) return null;
+  const diffSec = Math.max(0, Math.ceil((resetEpochMs - Date.now()) / 1000));
+  const timeStr = new Date(resetEpochMs).toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  if (diffSec < 60) {
+    return `${timeStr} (còn ${diffSec} giây)`;
+  }
+  const diffMin = Math.ceil(diffSec / 60);
+  return `${timeStr} (còn khoảng ${diffMin} phút)`;
+}
+
+export function mapGithubHttpError(params: {
+  status: number;
+  bodyText?: string;
+  headers?: Headers | Record<string, string>;
+  repo: string;
+  hasToken: boolean;
+  context?: 'repo' | 'releases' | 'asset' | 'token';
+  tokenToScrub?: string;
+}): GithubMappedError {
+  const {
+    status,
+    bodyText = '',
+    headers,
+    repo,
+    hasToken,
+    context = 'releases',
+    tokenToScrub = '',
+  } = params;
+
+  const rateLimit = updateRateLimitFromHeaders(headers);
+  const safeBody = scrubSensitiveToken(bodyText, tokenToScrub).toLowerCase();
+  const remHeader = getHeaderCaseInsensitive(headers, 'x-ratelimit-remaining');
+  const retryAfterHeader = getHeaderCaseInsensitive(headers, 'retry-after');
+
+  const isRateLimitExhausted =
+    status === 429 ||
+    remHeader === '0' ||
+    rateLimit.remaining === 0 ||
+    safeBody.includes('rate limit') ||
+    safeBody.includes('secondary rate limit') ||
+    safeBody.includes('abuse detection');
+
+  const resetLabel = formatResetTimeVi(rateLimit.resetEpochMs);
+  const retryAfterSec = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : NaN;
+  const waitHint = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+    ? `Thử lại sau ${retryAfterSec} giây.`
+    : resetLabel
+      ? `Hạn mức sẽ đặt lại lúc ${resetLabel}.`
+      : 'Vui lòng chờ một lát rồi nhấn Thử lại.';
+
+  if (status === 401) {
+    return {
+      httpStatus: 401,
+      errorCode: 'GITHUB_TOKEN_INVALID',
+      error: 'GitHub Token không hợp lệ hoặc đã hết hạn.',
+      guidance: hasToken
+        ? 'Kiểm tra lại GITHUB_TOKEN trên máy chủ (hoặc tạo Fine-grained Personal Access Token mới còn hạn) với quyền Metadata: Read-only và Contents: Read-only.'
+        : 'Cần cấu hình GITHUB_TOKEN hợp lệ trên biến môi trường máy chủ.',
+      rateLimit,
+    };
+  }
+
+  if (status === 429) {
+    return {
+      httpStatus: 429,
+      errorCode: 'GITHUB_RATE_LIMITED',
+      error: 'GitHub đang giới hạn số lượng yêu cầu.',
+      guidance: hasToken
+        ? `${waitHint} Hệ thống đang dùng cache và ETag để giảm lượt gọi GitHub API.`
+        : `${waitHint} Cấu hình GITHUB_TOKEN trên máy chủ để nâng hạn mức từ 60 lên 5.000 lượt/giờ.`,
+      rateLimit,
+    };
+  }
+
+  if (status === 403) {
+    if (isRateLimitExhausted) {
+      return {
+        httpStatus: 403,
+        errorCode: 'GITHUB_RATE_LIMITED',
+        error: 'GitHub API vượt giới hạn truy cập (Rate Limit).',
+        guidance: hasToken
+          ? `${waitHint} Đã đạt hạn mức của token hiện tại.`
+          : `${waitHint} Hãy thêm GITHUB_TOKEN (chỉ cấp Metadata: Read-only, Contents: Read-only) trên máy chủ để nâng hạn mức lên 5.000 lượt/giờ.`,
+        rateLimit,
+      };
+    }
+    return {
+      httpStatus: 403,
+      errorCode: 'GITHUB_FORBIDDEN',
+      error: 'Không đủ quyền truy cập repository hoặc vượt giới hạn API.',
+      guidance: hasToken
+        ? `Kiểm tra GITHUB_TOKEN có được cấp quyền truy cập repository "${repo}" với tối thiểu Metadata: Read-only và Contents: Read-only (không cần quyền ghi hay Actions).`
+        : `Repository "${repo}" yêu cầu xác thực. Hãy cấu hình GITHUB_TOKEN trên máy chủ (Metadata: Read-only, Contents: Read-only).`,
+      rateLimit,
+    };
+  }
+
+  if (status === 404) {
+    if (context === 'repo') {
+      return {
+        httpStatus: 404,
+        errorCode: hasToken ? 'REPO_OR_RELEASE_NOT_FOUND' : 'REPO_NOT_FOUND_OR_PRIVATE',
+        error: 'Không tìm thấy Repository hoặc Release.',
+        guidance: hasToken
+          ? `Kiểm tra lại định dạng "OWNER/REPOSITORY" (${repo}) và đảm bảo GITHUB_TOKEN có quyền đọc repository này nếu là Private.`
+          : `Kiểm tra định dạng "${repo}". Nếu repository đang ở chế độ Private, cần cấu hình GITHUB_TOKEN trên máy chủ (Metadata: Read-only, Contents: Read-only).`,
+        rateLimit,
+      };
+    }
+    return {
+      httpStatus: 404,
+      errorCode: 'NO_RELEASE_FOUND',
+      error: 'Không tìm thấy Repository hoặc Release.',
+      guidance: `Repository "${repo}" chưa có bản phát hành GitHub Release công khai (non-draft) hoặc đường dẫn không hợp lệ.`,
+      rateLimit,
+    };
+  }
+
+  if (status >= 500) {
+    return {
+      httpStatus: 502,
+      errorCode: 'GITHUB_UPSTREAM_ERROR',
+      error: `Máy chủ GitHub tạm thời gián đoạn (HTTP ${status}).`,
+      guidance: 'Thử lại sau vài giây hoặc sử dụng dữ liệu Release đã lưu trong bộ nhớ đệm.',
+      rateLimit,
+    };
+  }
+
+  return {
+    httpStatus: status >= 400 ? status : 502,
+    errorCode: `GITHUB_HTTP_${status}`,
+    error: `GitHub API trả về mã lỗi HTTP ${status}.`,
+    guidance: 'Kiểm tra lại cấu hình kết nối GitHub Repository và thử đồng bộ lại.',
+    rateLimit,
+  };
+}
+
+function computeRetryDelayMs(
+  status: number,
+  attempt: number,
+  headers: Headers | undefined,
+  bodyText: string
+): number | null {
+  if (attempt >= MAX_GITHUB_RETRY_ATTEMPTS) return null;
+  if (status >= 500 && status <= 504) {
+    return 350 * (attempt + 1);
+  }
+  const rem = getHeaderCaseInsensitive(headers, 'x-ratelimit-remaining');
+  const lower = bodyText.toLowerCase();
+  const isRateOrAbuse =
+    status === 429 ||
+    (status === 403 &&
+      (rem === '0' || lower.includes('secondary rate') || lower.includes('retry')));
+  if (!isRateOrAbuse) return null;
+
+  const retryAfter = getHeaderCaseInsensitive(headers, 'retry-after');
+  if (retryAfter && /^\d+$/.test(retryAfter.trim())) {
+    const ms = Number.parseInt(retryAfter.trim(), 10) * 1000;
+    return ms > 0 && ms <= MAX_AUTO_RETRY_DELAY_MS ? ms : null;
+  }
+
+  const resetSec = getHeaderCaseInsensitive(headers, 'x-ratelimit-reset');
+  if (resetSec && /^\d+$/.test(resetSec.trim())) {
+    const ms = Number.parseInt(resetSec.trim(), 10) * 1000 - Date.now();
+    return ms > 0 && ms <= MAX_AUTO_RETRY_DELAY_MS ? ms : null;
+  }
+
+  // Brief backoff for 429 without explicit long Retry-After
+  return status === 429 ? 400 * (attempt + 1) : null;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+interface GithubFetchResult<T> {
+  ok: true;
+  data: T;
+  status: number;
+  fromCache: boolean;
+  rateLimit: GithubRateLimitSnapshot;
+}
+
+interface GithubFetchFailure {
+  ok: false;
+  mapped: GithubMappedError;
+}
+
+async function fetchGithubJsonCached<T>(params: {
+  url: string;
+  repo: string;
+  context: 'repo' | 'releases' | 'asset' | 'token';
+  token: string;
+  force?: boolean;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+  maxRetryWaitMs?: number;
+}): Promise<GithubFetchResult<T> | GithubFetchFailure> {
+  const {
+    url,
+    repo,
+    context,
+    token,
+    force = false,
+    signal,
+    fetchImpl = fetch,
+    sleepImpl = defaultSleep,
+    maxRetryWaitMs = MAX_AUTO_RETRY_DELAY_MS,
+  } = params;
+
+  const cacheKey = `${token ? 'auth' : 'anon'}:${url}`;
+  const cached = githubHttpCache.get(cacheKey);
+  const now = Date.now();
+
+  if (!force && cached && now < cached.expiresAtMs) {
+    return {
+      ok: true,
+      data: cached.data as T,
+      status: 200,
+      fromCache: true,
+      rateLimit: { ...trackedRateLimit },
+    };
+  }
+
+  // Pre-check tracked rate limit before wasting calls when quota is exhausted
+  if (
+    trackedRateLimit.remaining === 0 &&
+    trackedRateLimit.resetEpochMs &&
+    now < trackedRateLimit.resetEpochMs &&
+    !cached?.etag
+  ) {
+    return {
+      ok: false,
+      mapped: mapGithubHttpError({
+        status: 429,
+        repo,
+        hasToken: Boolean(token),
+        context,
+        tokenToScrub: token,
+      }),
+    };
+  }
+
+  let attempt = 0;
+  while (true) {
+    const reqHeaders = getGithubRequestHeaders(
+      'application/vnd.github+json',
+      cached?.etag ? { 'If-None-Match': cached.etag } : undefined,
+      token
+    );
+
+    const resp = await fetchImpl(url, { headers: reqHeaders, signal });
+    const rl = updateRateLimitFromHeaders(resp.headers);
+
+    if (resp.status === 304 && cached) {
+      cached.expiresAtMs = Date.now() + GITHUB_HTTP_CACHE_TTL_MS;
+      return {
+        ok: true,
+        data: cached.data as T,
+        status: 304,
+        fromCache: true,
+        rateLimit: rl,
+      };
+    }
+
+    if (resp.ok) {
+      const json = (await resp.json()) as T;
+      const etag = getHeaderCaseInsensitive(resp.headers, 'etag');
+      githubHttpCache.set(cacheKey, {
+        etag,
+        data: json,
+        fetchedAtMs: Date.now(),
+        expiresAtMs: Date.now() + GITHUB_HTTP_CACHE_TTL_MS,
+      });
+      return {
+        ok: true,
+        data: json,
+        status: resp.status,
+        fromCache: false,
+        rateLimit: rl,
+      };
+    }
+
+    const bodyText = await resp.text().catch(() => '');
+    const delayMs = computeRetryDelayMs(resp.status, attempt, resp.headers, bodyText);
+    if (delayMs !== null && delayMs <= maxRetryWaitMs && attempt < MAX_GITHUB_RETRY_ATTEMPTS) {
+      attempt += 1;
+      await sleepImpl(delayMs);
+      continue;
+    }
+
+    return {
+      ok: false,
+      mapped: mapGithubHttpError({
+        status: resp.status,
+        bodyText,
+        headers: resp.headers,
+        repo,
+        hasToken: Boolean(token),
+        context,
+        tokenToScrub: token,
+      }),
+    };
+  }
 }
 
 function parseVersionFromRelease(release: GithubReleaseRaw, releaseMeta?: Record<string, unknown> | null): {
@@ -404,7 +922,9 @@ function isAllowedGithubAssetRedirect(rawUrl: string): boolean {
 
 async function fetchGithubAssetJson(
   repo: string,
-  asset: GithubAssetRaw | undefined
+  asset: GithubAssetRaw | undefined,
+  token: string,
+  fetchImpl: typeof fetch = fetch
 ): Promise<Record<string, unknown> | null> {
   if (!asset || !Number.isInteger(asset.id) || asset.size > 512 * 1024) {
     return null;
@@ -413,8 +933,8 @@ async function fetchGithubAssetJson(
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const assetApiUrl = `https://api.github.com/repos/${repo}/releases/assets/${asset.id}`;
-    const firstResp = await fetch(assetApiUrl, {
-      headers: getGithubRequestHeaders('application/octet-stream'),
+    const firstResp = await fetchImpl(assetApiUrl, {
+      headers: getGithubRequestHeaders('application/octet-stream', undefined, token),
       redirect: 'manual',
       signal: controller.signal,
     });
@@ -422,7 +942,7 @@ async function fetchGithubAssetJson(
     if (firstResp.status >= 300 && firstResp.status < 400) {
       const loc = firstResp.headers.get('location') || '';
       if (!isAllowedGithubAssetRedirect(loc)) return null;
-      finalResp = await fetch(loc, {
+      finalResp = await fetchImpl(loc, {
         headers: { 'User-Agent': 'e-smart-pos-release-sync' },
         signal: controller.signal,
       });
@@ -436,115 +956,274 @@ async function fetchGithubAssetJson(
   }
 }
 
-app.get('/api/github/releases/latest', async (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-
-  const { repo, source } = resolveConfiguredGithubRepo();
-  if (!repo) {
-    return res.status(422).json({
-      errorCode: 'REPO_NOT_CONFIGURED',
-      error:
-        'Chưa cấu hình repository GitHub trong dự án (GITHUB_REPOSITORY hoặc release-info.json).',
-    });
+async function validateServerGithubToken(params: {
+  token: string;
+  force?: boolean;
+  fetchImpl?: typeof fetch;
+}): Promise<{
+  tokenConfigured: boolean;
+  tokenValid: boolean | null;
+  httpStatus: number | null;
+  message: string;
+  rateLimit: GithubRateLimitSnapshot;
+}> {
+  const { token, force = false, fetchImpl = fetch } = params;
+  if (!token) {
+    return {
+      tokenConfigured: false,
+      tokenValid: null,
+      httpStatus: null,
+      message: 'Chưa cấu hình GITHUB_TOKEN (chế độ đọc công khai tối đa 60 lượt/giờ).',
+      rateLimit: { ...trackedRateLimit },
+    };
   }
 
-  const hasServerToken = Boolean((process.env.GITHUB_TOKEN || '').trim());
+  const fingerprint = crypto.createHash('sha256').update(token).digest('hex').slice(0, 12);
+  if (
+    !force &&
+    cachedTokenValidation &&
+    cachedTokenValidation.tokenFingerprint === fingerprint &&
+    Date.now() - cachedTokenValidation.checkedAtMs < 60 * 1000
+  ) {
+    return {
+      tokenConfigured: true,
+      tokenValid: cachedTokenValidation.valid,
+      httpStatus: cachedTokenValidation.httpStatus,
+      message: cachedTokenValidation.message,
+      rateLimit: cachedTokenValidation.rateLimit,
+    };
+  }
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
-
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    // Check repository visibility (optional, falls back gracefully)
-    let isPrivateRepo = false;
-    try {
-      const repoResp = await fetch(`https://api.github.com/repos/${repo}`, {
-        headers: getGithubRequestHeaders(),
-        signal: controller.signal,
-      });
-      if (repoResp.ok) {
-        const repoJson = (await repoResp.json()) as { private?: boolean };
-        isPrivateRepo = Boolean(repoJson.private);
-      } else if (repoResp.status === 404 && !hasServerToken) {
-        return res.status(404).json({
-          errorCode: 'REPO_NOT_FOUND_OR_PRIVATE',
-          repository: repo,
-          error:
-            `Không tìm thấy repository "${repo}" hoặc repository đang ở chế độ Private (cần cấu hình GITHUB_TOKEN trên máy chủ).`,
-        });
-      } else if (repoResp.status === 401 || repoResp.status === 403) {
-        const rateLimitRem = repoResp.headers.get('x-ratelimit-remaining');
-        return res.status(repoResp.status).json({
-          errorCode: rateLimitRem === '0' ? 'RATE_LIMITED' : 'AUTH_REQUIRED',
-          repository: repo,
-          error:
-            rateLimitRem === '0'
-              ? 'GitHub API tạm thời vượt giới hạn truy cập. Vui lòng thử lại sau hoặc cấu hình GITHUB_TOKEN trên máy chủ.'
-              : 'Không có quyền truy cập GitHub API. Vui lòng kiểm tra GITHUB_TOKEN trên máy chủ.',
-        });
-      }
-    } catch {
-      // Proceed to releases endpoint even if repo metadata check fails
-    }
-
-    let release: GithubReleaseRaw | null = null;
-    const latestResp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-      headers: getGithubRequestHeaders(),
+    const resp = await fetchImpl('https://api.github.com/rate_limit', {
+      headers: getGithubRequestHeaders('application/vnd.github+json', undefined, token),
       signal: controller.signal,
     });
-
-    if (latestResp.ok) {
-      release = (await latestResp.json()) as GithubReleaseRaw;
-    } else if (latestResp.status === 404) {
-      const listResp = await fetch(
-        `https://api.github.com/repos/${repo}/releases?per_page=10`,
-        {
-          headers: getGithubRequestHeaders(),
-          signal: controller.signal,
-        }
-      );
-      if (listResp.ok) {
-        const list = (await listResp.json()) as GithubReleaseRaw[];
-        if (Array.isArray(list)) {
-          release = list.find((item) => item && !item.draft) || null;
-        }
-      } else if (listResp.status === 403 || listResp.status === 401) {
-        return res.status(listResp.status).json({
-          errorCode: 'AUTH_REQUIRED',
-          repository: repo,
-          error: 'Không có quyền đọc GitHub Releases (repository Private cần GITHUB_TOKEN trên máy chủ).',
-        });
+    const rl = updateRateLimitFromHeaders(resp.headers);
+    if (resp.ok) {
+      const body = (await resp.json().catch(() => null)) as {
+        resources?: { core?: { limit?: number; remaining?: number; used?: number; reset?: number } };
+      } | null;
+      const core = body?.resources?.core;
+      if (core) {
+        const resetEpochMs =
+          typeof core.reset === 'number' && core.reset > 0 ? core.reset * 1000 : rl.resetEpochMs;
+        trackedRateLimit = {
+          limit: typeof core.limit === 'number' ? core.limit : rl.limit,
+          remaining: typeof core.remaining === 'number' ? core.remaining : rl.remaining,
+          used: typeof core.used === 'number' ? core.used : rl.used,
+          resetEpochMs,
+          resetAt: resetEpochMs ? new Date(resetEpochMs).toISOString() : rl.resetAt,
+          updatedAt: new Date().toISOString(),
+        };
       }
-    } else if (latestResp.status === 403 || latestResp.status === 401) {
-      const rateLimitRem = latestResp.headers.get('x-ratelimit-remaining');
-      return res.status(latestResp.status).json({
-        errorCode: rateLimitRem === '0' ? 'RATE_LIMITED' : 'AUTH_REQUIRED',
-        repository: repo,
-        error:
-          rateLimitRem === '0'
-            ? 'GitHub API tạm giới hạn lượt gọi. Vui lòng thử lại sau.'
-            : 'GitHub API từ chối truy cập. Kiểm tra GITHUB_TOKEN trên máy chủ.',
-      });
+      cachedTokenValidation = {
+        checkedAtMs: Date.now(),
+        tokenFingerprint: fingerprint,
+        valid: true,
+        httpStatus: resp.status,
+        message: 'GITHUB_TOKEN hợp lệ và đang hoạt động.',
+        rateLimit: { ...trackedRateLimit },
+      };
+      return {
+        tokenConfigured: true,
+        tokenValid: true,
+        httpStatus: resp.status,
+        message: cachedTokenValidation.message,
+        rateLimit: { ...trackedRateLimit },
+      };
+    }
+
+    const msg =
+      resp.status === 401
+        ? 'GitHub Token không hợp lệ hoặc đã hết hạn.'
+        : `GitHub Token bị từ chối (HTTP ${resp.status}). Kiểm tra quyền Metadata/Contents Read-only.`;
+    cachedTokenValidation = {
+      checkedAtMs: Date.now(),
+      tokenFingerprint: fingerprint,
+      valid: false,
+      httpStatus: resp.status,
+      message: msg,
+      rateLimit: { ...trackedRateLimit },
+    };
+    return {
+      tokenConfigured: true,
+      tokenValid: false,
+      httpStatus: resp.status,
+      message: msg,
+      rateLimit: { ...trackedRateLimit },
+    };
+  } catch {
+    return {
+      tokenConfigured: true,
+      tokenValid: null,
+      httpStatus: null,
+      message: 'Không thể kết nối GitHub API để xác minh token.',
+      rateLimit: { ...trackedRateLimit },
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchGithubReleasesPayload(options?: {
+  force?: boolean;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+  maxRetryWaitMs?: number;
+}): Promise<
+  | { ok: true; payload: GithubSyncPayload }
+  | {
+      ok: false;
+      httpStatus: number;
+      errorCode: string;
+      error: string;
+      guidance: string;
+      repository: string | null;
+      rateLimit: GithubRateLimitSnapshot;
+      cachedFallback: GithubSyncPayload | null;
+    }
+> {
+  const {
+    force = false,
+    env = process.env,
+    fetchImpl = fetch,
+    sleepImpl = defaultSleep,
+    maxRetryWaitMs = MAX_AUTO_RETRY_DELAY_MS,
+  } = options || {};
+
+  const { repo, source, rawInvalidCandidate } = resolveConfiguredGithubRepo(env);
+  if (!repo) {
+    if (rawInvalidCandidate) {
+      return {
+        ok: false,
+        httpStatus: 422,
+        errorCode: 'INVALID_REPO_FORMAT',
+        error: 'Cấu hình tên repository GitHub không đúng định dạng "OWNER/REPOSITORY".',
+        guidance: `Giá trị hiện tại "${rawInvalidCandidate}" không hợp lệ. Hãy đặt GITHUB_REPOSITORY hoặc GITHUB_REPO theo đúng mẫu "ten-tai-khoan/ten-repo".`,
+        repository: null,
+        rateLimit: { ...trackedRateLimit },
+        cachedFallback: null,
+      };
+    }
+    return {
+      ok: false,
+      httpStatus: 422,
+      errorCode: 'REPO_NOT_CONFIGURED',
+      error: 'Chưa cấu hình repository GitHub trong dự án (GITHUB_REPOSITORY hoặc GITHUB_REPO).',
+      guidance: 'Thiết lập GITHUB_REPOSITORY (hoặc GITHUB_REPO) theo định dạng "OWNER/REPOSITORY" trong biến môi trường máy chủ.',
+      repository: null,
+      rateLimit: { ...trackedRateLimit },
+      cachedFallback: null,
+    };
+  }
+
+  const cachedPayloadEntry = githubPayloadCache.get(repo);
+  if (!force && cachedPayloadEntry && Date.now() < cachedPayloadEntry.expiresAtMs) {
+    return {
+      ok: true,
+      payload: {
+        ...cachedPayloadEntry.payload,
+        fromCache: true,
+        rateLimit: { ...trackedRateLimit },
+      },
+    };
+  }
+
+  const token = getServerGithubToken(env);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9500);
+
+  try {
+    // 1. Metadata & visibility check (also distinguishes Private repo & 401/403 cleanly)
+    let isPrivateRepo = false;
+    const repoResult = await fetchGithubJsonCached<{ private?: boolean }>({
+      url: `https://api.github.com/repos/${repo}`,
+      repo,
+      context: 'repo',
+      token,
+      force,
+      signal: controller.signal,
+      fetchImpl,
+      sleepImpl,
+      maxRetryWaitMs,
+    });
+
+    if (repoResult.ok) {
+      isPrivateRepo = Boolean(repoResult.data?.private);
     } else {
-      return res.status(502).json({
-        errorCode: 'UPSTREAM_ERROR',
-        repository: repo,
-        error: `GitHub API trả về mã lỗi HTTP ${latestResp.status}.`,
-      });
+      const m = repoResult.mapped;
+      if (m.httpStatus === 401 || m.httpStatus === 403 || m.httpStatus === 404 || m.httpStatus === 429) {
+        return {
+          ok: false,
+          httpStatus: m.httpStatus,
+          errorCode: m.errorCode,
+          error: m.error,
+          guidance: m.guidance,
+          repository: repo,
+          rateLimit: m.rateLimit,
+          cachedFallback: cachedPayloadEntry?.payload ?? null,
+        };
+      }
     }
 
-    if (!release) {
-      return res.status(404).json({
+    // 2. Single Releases list call (per_page=10) replaces 2 calls (latest + list) to save 50% quota
+    const listResult = await fetchGithubJsonCached<GithubReleaseRaw[]>({
+      url: `https://api.github.com/repos/${repo}/releases?per_page=10`,
+      repo,
+      context: 'releases',
+      token,
+      force,
+      signal: controller.signal,
+      fetchImpl,
+      sleepImpl,
+      maxRetryWaitMs,
+    });
+
+    let releasesList: GithubReleaseRaw[] = [];
+    let usedCache = repoResult.ok ? repoResult.fromCache : false;
+    let latestRateLimit = repoResult.ok ? repoResult.rateLimit : trackedRateLimit;
+
+    if (listResult.ok) {
+      releasesList = Array.isArray(listResult.data)
+        ? listResult.data.filter((r) => Boolean(r && !r.draft))
+        : [];
+      usedCache = usedCache || listResult.fromCache;
+      latestRateLimit = listResult.rateLimit;
+    } else {
+      return {
+        ok: false,
+        httpStatus: listResult.mapped.httpStatus,
+        errorCode: listResult.mapped.errorCode,
+        error: listResult.mapped.error,
+        guidance: listResult.mapped.guidance,
+        repository: repo,
+        rateLimit: listResult.mapped.rateLimit,
+        cachedFallback: cachedPayloadEntry?.payload ?? null,
+      };
+    }
+
+    if (releasesList.length === 0) {
+      return {
+        ok: false,
+        httpStatus: 404,
         errorCode: 'NO_RELEASE_FOUND',
+        error: 'Không tìm thấy Repository hoặc Release.',
+        guidance: `Repository "${repo}" đã kết nối thành công nhưng chưa có bản phát hành GitHub Release công khai (non-draft) nào.`,
         repository: repo,
-        error: `Repository "${repo}" chưa có bản phát hành GitHub Release nào.`,
-      });
+        rateLimit: latestRateLimit,
+        cachedFallback: cachedPayloadEntry?.payload ?? null,
+      };
     }
 
+    const release = releasesList[0];
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const apkAsset = pickPreferredApkAsset(assets);
     const metaAsset = assets.find((a) => a.name === 'release-info.json');
-    const releaseMeta = await fetchGithubAssetJson(repo, metaAsset);
+    const releaseMeta = await fetchGithubAssetJson(repo, metaAsset, token, fetchImpl);
     const { versionName, versionCode } = parseVersionFromRelease(release, releaseMeta);
 
     const safeFileName = apkAsset?.name || 'e-smart-pos-release.apk';
@@ -552,7 +1231,32 @@ app.get('/api/github/releases/latest', async (_req, res) => {
       ? `/api/github/releases/download?assetId=${encodeURIComponent(String(apkAsset.id))}&fileName=${encodeURIComponent(safeFileName)}`
       : null;
 
-    return res.json({
+    const recentReleases = releasesList.slice(0, 6).map((item) => {
+      const itemAssets = Array.isArray(item.assets) ? item.assets : [];
+      const itemApk = pickPreferredApkAsset(itemAssets);
+      const parsed = parseVersionFromRelease(item, null);
+      const itemProxy = itemApk
+        ? `/api/github/releases/download?assetId=${encodeURIComponent(String(itemApk.id))}&fileName=${encodeURIComponent(itemApk.name)}`
+        : null;
+      return {
+        id: item.id,
+        tagName: item.tag_name,
+        releaseName: item.name || item.tag_name,
+        versionName: parsed.versionName,
+        versionCode: parsed.versionCode,
+        publishedAt: item.published_at || item.created_at || null,
+        prerelease: Boolean(item.prerelease),
+        apkName: itemApk?.name || null,
+        apkSize: itemApk?.size ?? null,
+        directAssetUrl: itemApk
+          ? isPrivateRepo
+            ? itemProxy
+            : itemApk.browser_download_url || itemProxy
+          : null,
+      };
+    });
+
+    const payload: GithubSyncPayload = {
       repository: repo,
       repositorySource: source,
       isPrivateRepo,
@@ -595,20 +1299,164 @@ app.get('/api/github/releases/latest', async (_req, res) => {
         releaseMeta && typeof releaseMeta.signerDn === 'string'
           ? releaseMeta.signerDn
           : null,
+      recentReleases,
+      rateLimit: latestRateLimit,
+      fromCache: usedCache,
       syncedAt: new Date().toISOString(),
+    };
+
+    githubPayloadCache.set(repo, {
+      payload,
+      expiresAtMs: Date.now() + GITHUB_PAYLOAD_CACHE_TTL_MS,
     });
+
+    return { ok: true, payload };
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
-    return res.status(isAbort ? 504 : 502).json({
+    return {
+      ok: false,
+      httpStatus: isAbort ? 504 : 502,
       errorCode: isAbort ? 'TIMEOUT' : 'NETWORK_ERROR',
-      repository: repo,
       error: isAbort
-        ? 'Quá thời gian kết nối tới GitHub API.'
-        : 'Không thể kết nối tới GitHub API để kiểm tra bản phát hành.',
-    });
+        ? 'Không thể kết nối GitHub (quá thời gian phản hồi).'
+        : 'Không thể kết nối GitHub.',
+      guidance: 'Kiểm tra kết nối Internet của máy chủ rồi nhấn Thử lại đồng bộ.',
+      repository: repo,
+      rateLimit: { ...trackedRateLimit },
+      cachedFallback: cachedPayloadEntry?.payload ?? null,
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function checkGithubConnectionStatus(options?: {
+  force?: boolean;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+  maxRetryWaitMs?: number;
+}) {
+  const { env = process.env, force = true, fetchImpl = fetch, sleepImpl, maxRetryWaitMs } = options || {};
+  const repoInfo = resolveConfiguredGithubRepo(env);
+  const token = getServerGithubToken(env);
+
+  const tokenCheck = await validateServerGithubToken({
+    token,
+    force,
+    fetchImpl,
+  });
+
+  const syncResult = await fetchGithubReleasesPayload({
+    force,
+    env,
+    fetchImpl,
+    sleepImpl,
+    maxRetryWaitMs,
+  });
+
+  if (syncResult.ok) {
+    const p = syncResult.payload;
+    return {
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      repository: p.repository,
+      repositorySource: p.repositorySource,
+      isPrivateRepo: p.isPrivateRepo,
+      tokenConfigured: tokenCheck.tokenConfigured,
+      tokenValid: tokenCheck.tokenValid,
+      tokenMessage: tokenCheck.message,
+      rateLimit: p.rateLimit,
+      releaseCount: p.recentReleases.length,
+      latestTag: p.tagName,
+      latestVersionName: p.versionName,
+      latestVersionCode: p.versionCode,
+      latestApkName: p.apkAsset?.name || null,
+      errorCode: null,
+      error: null,
+      guidance: null,
+    };
+  }
+
+  return {
+    ok: false,
+    checkedAt: new Date().toISOString(),
+    repository: syncResult.repository || repoInfo.repo,
+    repositorySource: repoInfo.source,
+    isPrivateRepo: null,
+    tokenConfigured: tokenCheck.tokenConfigured,
+    tokenValid: tokenCheck.tokenValid,
+    tokenMessage: tokenCheck.message,
+    rateLimit: syncResult.rateLimit,
+    releaseCount: 0,
+    latestTag: null,
+    latestVersionName: null,
+    latestVersionCode: null,
+    latestApkName: null,
+    errorCode: syncResult.errorCode,
+    error: syncResult.error,
+    guidance: syncResult.guidance,
+  };
+}
+
+app.get('/api/github/status', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  const force = req.query.force === '1' || req.query.refresh === '1' || req.query.force !== '0';
+  const statusReport = await checkGithubConnectionStatus({ force });
+  return res.status(200).json(statusReport);
+});
+
+app.get('/api/github/releases/latest', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  const force = req.query.force === '1' || req.query.refresh === '1';
+  const result = await fetchGithubReleasesPayload({ force });
+  if (result.ok) {
+    return res.json(result.payload);
+  }
+  return res.status(result.httpStatus).json({
+    errorCode: result.errorCode,
+    error: result.error,
+    guidance: result.guidance,
+    repository: result.repository,
+    rateLimit: result.rateLimit,
+    cachedFallback: result.cachedFallback,
+    checkedAt: new Date().toISOString(),
+  });
+});
+
+app.get('/api/github/releases', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  const force = req.query.force === '1' || req.query.refresh === '1';
+  const result = await fetchGithubReleasesPayload({ force });
+  if (result.ok) {
+    return res.json({
+      repository: result.payload.repository,
+      isPrivateRepo: result.payload.isPrivateRepo,
+      latest: result.payload,
+      releases: result.payload.recentReleases,
+      rateLimit: result.payload.rateLimit,
+      fromCache: result.payload.fromCache,
+      syncedAt: result.payload.syncedAt,
+    });
+  }
+  return res.status(result.httpStatus).json({
+    errorCode: result.errorCode,
+    error: result.error,
+    guidance: result.guidance,
+    repository: result.repository,
+    rateLimit: result.rateLimit,
+    cachedFallback: result.cachedFallback,
+    checkedAt: new Date().toISOString(),
+  });
 });
 
 app.get('/api/github/releases/download', async (req, res) => {
@@ -629,6 +1477,7 @@ app.get('/api/github/releases/download', async (req, res) => {
     return res.status(400).json({ error: 'Thiếu hoặc sai mã assetId của APK.' });
   }
 
+  const token = getServerGithubToken();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120000);
   req.on('close', () => {
@@ -640,12 +1489,25 @@ app.get('/api/github/releases/download', async (req, res) => {
   try {
     const assetMetaUrl = `https://api.github.com/repos/${repo}/releases/assets/${rawAssetId}`;
     const metaResp = await fetch(assetMetaUrl, {
-      headers: getGithubRequestHeaders(),
+      headers: getGithubRequestHeaders('application/vnd.github+json', undefined, token),
       signal: controller.signal,
     });
+    updateRateLimitFromHeaders(metaResp.headers);
     if (!metaResp.ok) {
-      return res.status(metaResp.status).json({
-        error: `Không tìm thấy tệp APK trong GitHub Releases Assets (HTTP ${metaResp.status}).`,
+      const bodyText = await metaResp.text().catch(() => '');
+      const mapped = mapGithubHttpError({
+        status: metaResp.status,
+        bodyText,
+        headers: metaResp.headers,
+        repo,
+        hasToken: Boolean(token),
+        context: 'asset',
+        tokenToScrub: token,
+      });
+      return res.status(mapped.httpStatus).json({
+        errorCode: mapped.errorCode,
+        error: mapped.error,
+        guidance: mapped.guidance,
       });
     }
     const assetMeta = (await metaResp.json()) as GithubAssetRaw;
@@ -659,7 +1521,7 @@ app.get('/api/github/releases/download', async (req, res) => {
       : 'e-smart-pos-release.apk';
 
     let upstream = await fetch(assetMetaUrl, {
-      headers: getGithubRequestHeaders('application/octet-stream'),
+      headers: getGithubRequestHeaders('application/octet-stream', undefined, token),
       redirect: 'manual',
       signal: controller.signal,
     });
@@ -706,7 +1568,7 @@ app.get('/api/github/releases/download', async (req, res) => {
       return res.status(isAbort ? 504 : 502).json({
         error: isAbort
           ? 'Quá thời gian tải xuống APK từ GitHub Releases.'
-          : 'Không thể tải tệp APK từ GitHub Releases.',
+          : 'Không thể kết nối GitHub để tải tệp APK.',
       });
     }
   } finally {
@@ -760,8 +1622,8 @@ app.get('/version.json', (_req, res) => {
     return res.sendFile(distVersionFile);
   }
 
-  let versionName = '2.5.5';
-  let buildNumber = 16;
+  let versionName = '2.5.6';
+  let buildNumber = 17;
   try {
     const pkg = JSON.parse(
       fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
@@ -990,4 +1852,6 @@ async function startServer() {
   listen();
 }
 
-startServer();
+if (process.env.ESMART_SKIP_SERVER_LISTEN !== '1') {
+  startServer();
+}

@@ -7,10 +7,22 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.5';
-export const CURRENT_APP_BUILD_NUMBER = 16;
+export const CURRENT_APP_VERSION_NAME = '2.5.6';
+export const CURRENT_APP_BUILD_NUMBER = 17;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.6',
+    buildNumber: 17,
+    releaseDate: '2026-12-24',
+    title: 'Nâng cấp đồng bộ GitHub Releases (Public/Private, ETag, Rate Limit) & WebAPK v2.5.6',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Khắc phục triệt để lỗi đồng bộ GitHub Releases: hỗ trợ chuẩn cả repository Public lẫn Private qua GITHUB_TOKEN bảo mật trên máy chủ, tối ưu ETag / If-None-Match và kiểm soát Rate Limit thông minh.',
+      'Bổ sung bộ nhớ đệm lưu phiên bản phát hành gần nhất kèm thời gian đồng bộ, nút Thử lại đồng bộ và công cụ Kiểm tra kết nối GitHub hiển thị hướng dẫn xử lý chi tiết cho từng mã lỗi 401/403/404/429.',
+      'Nâng cấp WebAPK (PWA) và Android APK lên cùng phiên bản đồng bộ cao nhất v2.5.6 (Build 17), làm mới bộ nhớ đệm tài nguyên an toàn và bảo toàn 100% hóa đơn, danh bạ và dữ liệu sao lưu.',
+    ],
+  },
   {
     versionName: '2.5.5',
     buildNumber: 16,

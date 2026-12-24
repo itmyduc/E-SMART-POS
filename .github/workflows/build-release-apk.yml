@@ -214,11 +214,11 @@ jobs:
               except Exception:
                   pass
 
-          repo_vc = max(gradle_vc, rel_vc) or 16
+          repo_vc = max(gradle_vc, rel_vc) or 17
           if pkg_vn and rel_vn:
               repo_vn = pkg_vn if parse_semver(pkg_vn) >= parse_semver(rel_vn) else rel_vn
           else:
-              repo_vn = pkg_vn or rel_vn or '2.5.5'
+              repo_vn = pkg_vn or rel_vn or '2.5.6'
 
           version_name = ''
           version_code = 0
@@ -499,7 +499,9 @@ jobs:
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPO: ${{ github.repository }}
           VITE_GITHUB_REPOSITORY: ${{ github.repository }}
+          VITE_GITHUB_REPO: ${{ github.repository }}
           VITE_APP_URL: ${{ vars.APP_URL || '' }}
         run: |
           set -euo pipefail
