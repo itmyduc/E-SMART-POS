@@ -44,6 +44,12 @@ import {
   refreshChangelogHistory,
 } from '../utils/changelogManager';
 import {
+  fetchLocalReleaseMeta,
+  getCachedGithubRelease,
+  type GithubReleaseInfo,
+  type LocalReleaseMeta,
+} from '../utils/githubReleases';
+import {
   DriverProfile,
   PaperWidth,
   PassengerEntry,
@@ -229,12 +235,29 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
     getImmediateChangelogSnapshot()
   );
   const [isLoadingChangelog, setIsLoadingChangelog] = useState(false);
+  const [liveMeta, setLiveMeta] = useState<LocalReleaseMeta | null>(null);
+  const [cachedGhRelease, setCachedGhRelease] =
+    useState<GithubReleaseInfo | null>(() => getCachedGithubRelease());
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLocalReleaseMeta().then((meta) => {
+      if (!cancelled && meta) setLiveMeta(meta);
+    });
+    const cached = getCachedGithubRelease();
+    if (cached) setCachedGhRelease(cached);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSection]);
 
   const handleReloadChangelog = async () => {
     setIsLoadingChangelog(true);
     try {
       const fresh = await refreshChangelogHistory();
       setChangelogState(fresh);
+      const cached = getCachedGithubRelease();
+      if (cached) setCachedGhRelease(cached);
     } finally {
       setIsLoadingChangelog(false);
     }
@@ -248,6 +271,8 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
       .then((fresh) => {
         if (!cancelled) {
           setChangelogState(fresh);
+          const cached = getCachedGithubRelease();
+          if (cached) setCachedGhRelease(cached);
         }
       })
       .finally(() => {
@@ -270,17 +295,74 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
     }, 450);
   };
 
-  const { versionName, buildNumber } = useMemo(() => {
+  const { versionName, buildNumber, apkSizeLabel } = useMemo(() => {
     const parsed = parseDynamicVersionInfo(APK_META.version);
+    const bundledBuild =
+      parsed.buildNumber !== '—'
+        ? Number.parseInt(parsed.buildNumber, 10) || CURRENT_APP_BUILD_NUMBER
+        : CURRENT_APP_BUILD_NUMBER;
+
+    const candidates: Array<{
+      build: number;
+      version: string;
+      sizeBytes?: number | null;
+    }> = [
+      {
+        build: bundledBuild,
+        version:
+          parsed.versionName !== '—'
+            ? parsed.versionName
+            : CURRENT_APP_VERSION_NAME,
+      },
+    ];
+
+    if (liveMeta?.versionName && liveMeta?.versionCode) {
+      candidates.push({
+        build: liveMeta.versionCode,
+        version: liveMeta.versionName,
+        sizeBytes: liveMeta.apkSizeBytes,
+      });
+    }
+
+    const topChangelog = changelogState.entries[0];
+    if (topChangelog?.versionName && topChangelog?.buildNumber) {
+      candidates.push({
+        build: topChangelog.buildNumber,
+        version: topChangelog.versionName,
+      });
+    }
+
+    if (
+      cachedGhRelease?.status === 'ready' &&
+      cachedGhRelease.versionName &&
+      cachedGhRelease.buildNumber
+    ) {
+      candidates.push({
+        build: cachedGhRelease.buildNumber,
+        version: cachedGhRelease.versionName,
+        sizeBytes: cachedGhRelease.apkSizeBytes,
+      });
+    }
+
+    candidates.sort((a, b) => b.build - a.build);
+    const best = candidates[0];
+    const bestSizeBytes =
+      (cachedGhRelease?.status === 'ready' &&
+        cachedGhRelease.buildNumber === best.build &&
+        cachedGhRelease.apkSizeBytes) ||
+      liveMeta?.apkSizeBytes ||
+      best.sizeBytes ||
+      0;
+
     return {
-      versionName:
-        parsed.versionName !== '—' ? parsed.versionName : CURRENT_APP_VERSION_NAME,
-      buildNumber:
-        parsed.buildNumber !== '—'
-          ? parsed.buildNumber
-          : String(CURRENT_APP_BUILD_NUMBER),
+      versionName: best.version,
+      buildNumber: String(best.build),
+      apkSizeLabel:
+        bestSizeBytes > 0
+          ? `${(bestSizeBytes / (1024 * 1024)).toFixed(2)} MB`
+          : APK_META.sizeLabel,
     };
-  }, []);
+  }, [cachedGhRelease, changelogState.entries, liveMeta]);
 
   const officialWebsite = useMemo(() => getConfiguredWebsite(), []);
 
@@ -1092,7 +1174,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                       Cài APK &amp; Cấu hình
                     </div>
                     <div className="text-[12px] text-[#6E6E73] dark:text-[#8E8E93] truncate tabular-nums">
-                      v{versionName} · {APK_META.sizeLabel} · {APK_META.targetPackageId}
+                      v{versionName} · {apkSizeLabel} · {APK_META.targetPackageId}
                     </div>
                   </div>
                 </div>
