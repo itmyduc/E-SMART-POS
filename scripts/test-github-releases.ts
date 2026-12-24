@@ -200,18 +200,22 @@ async function runTests() {
     assert.equal(JSON.stringify(privRel).includes(fakeToken), false);
   }
 
-  console.log('4) Testing 401, 403 (rate limit vs permission), 404, 429 bounded retry & fallback...');
-  // 401 invalid token
+  console.log('4) Testing 401, 403 (rate limit vs permission), 404, 429 exponential backoff, caching & fallback...');
+  // 401 invalid token + token scrubbing
   resetServerGithubCachesForTest();
+  const secretLeakAttempt = 'ghp_SECRET_SHOULD_NEVER_LEAK_999';
   const res401 = await fetchGithubReleasesPayload({
-    env: { GITHUB_REPOSITORY: 'priv-org/priv-app', GITHUB_TOKEN: 'bad_tok' },
-    fetchImpl: async () => jsonResponse({ message: 'Bad credentials' }, 401),
+    env: { GITHUB_REPOSITORY: 'priv-org/priv-app', GITHUB_TOKEN: secretLeakAttempt },
+    fetchImpl: async () =>
+      jsonResponse({ message: `Bad credentials for ${secretLeakAttempt}` }, 401),
   });
   assert.equal(res401.ok, false);
   if (!res401.ok) {
     assert.equal(res401.httpStatus, 401);
     assert.equal(res401.errorCode, 'GITHUB_TOKEN_INVALID');
+    assert.equal(res401.tokenConfigured, true);
     assert.ok(res401.error.includes('không hợp lệ'));
+    assert.equal(JSON.stringify(res401).includes(secretLeakAttempt), false);
   }
 
   // 403 permission denied (non-zero remaining)
@@ -228,23 +232,32 @@ async function runTests() {
   if (!res403Perm.ok) {
     assert.equal(res403Perm.httpStatus, 403);
     assert.equal(res403Perm.errorCode, 'GITHUB_FORBIDDEN');
+    assert.equal(res403Perm.tokenConfigured, true);
     assert.ok(res403Perm.guidance.includes('Contents: Read-only'));
   }
 
-  // 403 rate limit exhausted
+  // 403 rate limit exhausted without token -> automatic retry time + clear GITHUB_TOKEN setup guidance + fast fail
   resetServerGithubCachesForTest();
+  let rl403Attempts = 0;
   const res403Rl = await fetchGithubReleasesPayload({
     env: { GITHUB_REPOSITORY: 'pub-org/pub-app' },
-    fetchImpl: async () =>
-      jsonResponse({ message: 'API rate limit exceeded' }, 403, {
+    fetchImpl: async () => {
+      rl403Attempts += 1;
+      return jsonResponse({ message: 'API rate limit exceeded' }, 403, {
         'x-ratelimit-remaining': '0',
         'x-ratelimit-limit': '60',
-        'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600),
-      }),
+        'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 900),
+      });
+    },
   });
+  assert.equal(rl403Attempts, 1, 'Should fail fast when hourly quota is exhausted for >4s');
   assert.equal(res403Rl.ok, false);
   if (!res403Rl.ok) {
     assert.equal(res403Rl.errorCode, 'GITHUB_RATE_LIMITED');
+    assert.equal(res403Rl.tokenConfigured, false);
+    assert.ok((res403Rl.rateLimit.retryAfterSeconds ?? 0) > 800);
+    assert.ok(res403Rl.error.includes('Thử lại lúc'));
+    assert.ok(res403Rl.guidance.includes('GITHUB_TOKEN'));
   }
 
   // 404 repo not found
@@ -260,7 +273,7 @@ async function runTests() {
     assert.equal(res404Repo.error, 'Không tìm thấy Repository hoặc Release.');
   }
 
-  // 429 bounded retry (succeeds after 1 retry)
+  // 429 exponential backoff retry (succeeds after 1 retry)
   resetServerGithubCachesForTest();
   let attempts429 = 0;
   const retryFetch: typeof fetch = async (input) => {
@@ -284,18 +297,39 @@ async function runTests() {
   assert.equal(resRetryOk.ok, true);
   assert.equal(attempts429, 2);
 
-  // 429 exhausts max 2 retries -> returns cachedFallback from previous success
+  // Non-force repeated call uses 5-min payload cache with zero API calls
+  let cachedHitCount = 0;
+  const cachedRes = await fetchGithubReleasesPayload({
+    env: { GITHUB_REPOSITORY: 'retry-org/retry-app' },
+    fetchImpl: async () => {
+      cachedHitCount += 1;
+      throw new Error('Should not hit GitHub when 5-min cache is fresh');
+    },
+  });
+  assert.equal(cachedHitCount, 0);
+  assert.equal(cachedRes.ok, true);
+  if (cachedRes.ok) {
+    assert.equal(cachedRes.payload.fromCache, true);
+  }
+
+  // 429 exhausts max 2 retries with exponential backoff (500ms -> 1000ms) -> returns cachedFallback
   let fail429Count = 0;
+  const backoffDelays: number[] = [];
   const res429Exhausted = await fetchGithubReleasesPayload({
     force: true,
     env: { GITHUB_REPOSITORY: 'retry-org/retry-app' },
     fetchImpl: async () => {
       fail429Count += 1;
-      return jsonResponse({ message: 'Rate limit exceeded' }, 429);
+      return jsonResponse({ message: 'Rate limit exceeded' }, 429, {
+        'retry-after': '0',
+      });
     },
-    sleepImpl: async () => {},
+    sleepImpl: async (ms) => {
+      backoffDelays.push(ms);
+    },
   });
   assert.equal(fail429Count, 3, 'Should execute 1 initial attempt + max 2 retries');
+  assert.deepEqual(backoffDelays, [500, 1000], 'Should use exponential backoff delays 500ms then 1000ms');
   assert.equal(res429Exhausted.ok, false);
   if (!res429Exhausted.ok) {
     assert.equal(res429Exhausted.httpStatus, 429);

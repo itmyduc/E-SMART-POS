@@ -28,12 +28,14 @@ import {
   ApkDownloadProgress,
   GithubConnectionStatus,
   GithubLatestReleaseInfo,
+  GithubRateLimitInfo,
   GithubReleaseSyncError,
   checkGithubConnectionStatus,
   compareWithInstalledVersion,
   downloadReleaseApkWithProgress,
   fetchLatestGithubRelease,
   formatBytesCompact,
+  formatRateLimitResetLabel,
   formatReleaseDateVi,
   getCachedGithubRelease,
   getInstalledAppVersion,
@@ -92,6 +94,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   );
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncGuidance, setSyncGuidance] = useState<string | null>(null);
+  const [syncRateLimit, setSyncRateLimit] = useState<GithubRateLimitInfo | null>(null);
+  const [syncTokenConfigured, setSyncTokenConfigured] = useState<boolean | null>(null);
   const [isUsingCachedFallback, setIsUsingCachedFallback] = useState(false);
 
   // Diagnostic "Kiểm tra kết nối GitHub" state
@@ -114,10 +118,16 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     setIsCheckingRelease(true);
     setSyncError(null);
     setSyncGuidance(null);
+    setSyncRateLimit(null);
+    setSyncTokenConfigured(null);
     setIsUsingCachedFallback(false);
     try {
       const data = await fetchLatestGithubRelease({ force });
       setReleaseInfo(data);
+      setSyncRateLimit(data.rateLimit || null);
+      setSyncTokenConfigured(
+        typeof data.tokenConfigured === 'boolean' ? data.tokenConfigured : null
+      );
     } catch (err) {
       const cached =
         (err instanceof GithubReleaseSyncError ? err.cachedFallback : null) ||
@@ -132,6 +142,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       if (err instanceof GithubReleaseSyncError) {
         setSyncError(err.message);
         setSyncGuidance(err.guidance || null);
+        setSyncRateLimit(err.rateLimit || null);
+        setSyncTokenConfigured(
+          typeof err.tokenConfigured === 'boolean' ? err.tokenConfigured : null
+        );
       } else if (err instanceof Error) {
         setSyncError(err.message);
       } else {
@@ -475,6 +489,21 @@ keytool -genkeypair -v \\
                     {syncGuidance && (
                       <p className="text-red-800/95">{syncGuidance}</p>
                     )}
+                    {syncRateLimit &&
+                      (syncRateLimit.remaining !== null || syncRateLimit.resetEpochMs !== null) && (
+                        <p className="text-[11px] text-red-800/90 font-mono tabular-nums">
+                          Hạn mức API: {syncRateLimit.remaining ?? '—'}/
+                          {syncRateLimit.limit ?? '—'} lượt
+                          {formatRateLimitResetLabel(syncRateLimit)
+                            ? ` · Thử lại lúc ${formatRateLimitResetLabel(syncRateLimit)}`
+                            : ''}
+                        </p>
+                      )}
+                    {syncTokenConfigured === false && (
+                      <p className="text-[11px] text-red-900/95 bg-white/75 border border-red-200/80 rounded-lg px-2.5 py-1.5">
+                        Hướng dẫn: Thiết lập <code className="font-mono font-semibold">GITHUB_TOKEN</code> phía máy chủ (Fine-grained PAT chỉ cần quyền <span className="font-medium">Metadata: Read-only</span> &amp; <span className="font-medium">Contents: Read-only</span>) cùng <code className="font-mono font-semibold">GITHUB_REPO</code> / <code className="font-mono font-semibold">VITE_GITHUB_REPO</code>.
+                      </p>
+                    )}
                     {isUsingCachedFallback && releaseInfo && (
                       <p className="text-amber-900 bg-amber-100/70 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-1">
                         Đang hiển thị bản phát hành đã lưu gần nhất ({releaseInfo.tagName}) từ lúc{' '}
@@ -596,6 +625,15 @@ keytool -genkeypair -v \\
                       </span>
                     </div>
                   )}
+                {connectionStatus.rateLimit &&
+                  formatRateLimitResetLabel(connectionStatus.rateLimit) && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Làm mới hạn mức:</span>
+                      <span className="font-mono tabular-nums text-right">
+                        {formatRateLimitResetLabel(connectionStatus.rateLimit)}
+                      </span>
+                    </div>
+                  )}
                 {connectionStatus.latestTag && (
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-500">Release gần nhất:</span>
@@ -605,6 +643,13 @@ keytool -genkeypair -v \\
                   </div>
                 )}
               </div>
+
+              {(!connectionStatus.tokenConfigured || connectionStatus.tokenValid === false) &&
+                connectionStatus.tokenMessage && (
+                  <p className="text-[11px] text-amber-950 bg-white/75 border border-amber-200/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                    {connectionStatus.tokenMessage}
+                  </p>
+                )}
 
               {connectionStatus.guidance && (
                 <p className="text-[11px] text-amber-950 leading-relaxed pt-1 border-t border-amber-200/70">

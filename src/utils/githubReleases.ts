@@ -10,6 +10,7 @@ export interface GithubRateLimitInfo {
   used: number | null;
   resetEpochMs: number | null;
   resetAt: string | null;
+  retryAfterSeconds?: number | null;
   updatedAt: string | null;
 }
 
@@ -56,6 +57,7 @@ export interface GithubLatestReleaseInfo {
   signerDn: string | null;
   recentReleases?: GithubRecentReleaseSummary[];
   rateLimit?: GithubRateLimitInfo;
+  tokenConfigured?: boolean;
   fromCache?: boolean;
   syncedAt: string;
 }
@@ -105,6 +107,7 @@ export class GithubReleaseSyncError extends Error {
   httpStatus?: number;
   guidance?: string;
   rateLimit?: GithubRateLimitInfo;
+  tokenConfigured?: boolean;
   cachedFallback?: GithubLatestReleaseInfo | null;
 
   constructor(
@@ -115,6 +118,7 @@ export class GithubReleaseSyncError extends Error {
       httpStatus?: number;
       guidance?: string;
       rateLimit?: GithubRateLimitInfo;
+      tokenConfigured?: boolean;
       cachedFallback?: GithubLatestReleaseInfo | null;
     }
   ) {
@@ -125,6 +129,7 @@ export class GithubReleaseSyncError extends Error {
     this.httpStatus = extra?.httpStatus;
     this.guidance = extra?.guidance;
     this.rateLimit = extra?.rateLimit;
+    this.tokenConfigured = extra?.tokenConfigured;
     this.cachedFallback = extra?.cachedFallback;
   }
 }
@@ -132,7 +137,10 @@ export class GithubReleaseSyncError extends Error {
 const REPO_SLUG_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const CLIENT_RELEASE_CACHE_KEY = 'esmartpos_github_releases_cache_v1';
 const CLIENT_ETAG_CACHE_KEY = 'esmartpos_github_etag_v1';
-const CLIENT_MEMORY_TTL_MS = 60 * 1000;
+const CLIENT_MEMORY_TTL_MS = 5 * 60 * 1000;
+const CLIENT_MAX_RETRY_ATTEMPTS = 2;
+const CLIENT_BACKOFF_BASE_MS = 500;
+const CLIENT_MAX_AUTO_RETRY_MS = 4000;
 
 let memoryReleaseCache: { data: GithubLatestReleaseInfo; cachedAtMs: number } | null = null;
 let inflightReleasePromise: Promise<GithubLatestReleaseInfo> | null = null;
@@ -148,6 +156,43 @@ export function resetClientGithubCachesForTest(): void {
   } catch {
     // Ignore storage unavailability
   }
+}
+
+export function getFreshCachedGithubRelease(): GithubLatestReleaseInfo | null {
+  const now = Date.now();
+  if (
+    memoryReleaseCache?.data &&
+    now - memoryReleaseCache.cachedAtMs < CLIENT_MEMORY_TTL_MS
+  ) {
+    return {
+      ...memoryReleaseCache.data,
+      fromCache: true,
+    };
+  }
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(CLIENT_RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      data?: GithubLatestReleaseInfo;
+      savedAtMs?: number;
+    } | null;
+    if (
+      parsed?.data &&
+      typeof parsed.data.tagName === 'string' &&
+      typeof parsed.savedAtMs === 'number' &&
+      now - parsed.savedAtMs < CLIENT_MEMORY_TTL_MS
+    ) {
+      memoryReleaseCache = { data: parsed.data, cachedAtMs: parsed.savedAtMs };
+      return {
+        ...parsed.data,
+        fromCache: true,
+      };
+    }
+  } catch {
+    // Ignore corrupted local cache
+  }
+  return null;
 }
 
 export function getCachedGithubRelease(): GithubLatestReleaseInfo | null {
@@ -443,15 +488,98 @@ function extractRateLimitFromHeaders(headers: Headers): GithubRateLimitInfo {
   const remaining = Number.parseInt(headers.get('x-ratelimit-remaining') || '', 10);
   const used = Number.parseInt(headers.get('x-ratelimit-used') || '', 10);
   const resetSec = Number.parseInt(headers.get('x-ratelimit-reset') || '', 10);
-  const resetEpochMs = Number.isFinite(resetSec) && resetSec > 0 ? resetSec * 1000 : null;
+  const retryAfterRaw = (headers.get('retry-after') || '').trim();
+  const retryAfterParsed = /^\d+$/.test(retryAfterRaw)
+    ? Number.parseInt(retryAfterRaw, 10)
+    : NaN;
+
+  const resetEpochMs =
+    Number.isFinite(resetSec) && resetSec > 0
+      ? resetSec * 1000
+      : Number.isFinite(retryAfterParsed) && retryAfterParsed > 0
+        ? Date.now() + retryAfterParsed * 1000
+        : null;
+
+  const retryAfterSeconds =
+    Number.isFinite(retryAfterParsed) && retryAfterParsed > 0
+      ? retryAfterParsed
+      : resetEpochMs && resetEpochMs > Date.now()
+        ? Math.max(1, Math.ceil((resetEpochMs - Date.now()) / 1000))
+        : null;
+
   return {
     limit: Number.isFinite(limit) ? limit : null,
     remaining: Number.isFinite(remaining) ? remaining : null,
     used: Number.isFinite(used) ? used : null,
     resetEpochMs,
     resetAt: resetEpochMs ? new Date(resetEpochMs).toISOString() : null,
+    retryAfterSeconds,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function formatRateLimitResetLabel(
+  rateLimit?: GithubRateLimitInfo | null
+): string | null {
+  if (!rateLimit) return null;
+  const effectiveEpoch =
+    rateLimit.resetEpochMs && Number.isFinite(rateLimit.resetEpochMs)
+      ? rateLimit.resetEpochMs
+      : rateLimit.retryAfterSeconds && rateLimit.retryAfterSeconds > 0
+        ? Date.now() + rateLimit.retryAfterSeconds * 1000
+        : null;
+  if (!effectiveEpoch) return null;
+  const diffSec = Math.max(0, Math.ceil((effectiveEpoch - Date.now()) / 1000));
+  const timeStr = new Date(effectiveEpoch).toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  if (diffSec <= 0) return timeStr;
+  if (diffSec < 60) return `${timeStr} (còn ${diffSec} giây)`;
+  const diffMin = Math.ceil(diffSec / 60);
+  return `${timeStr} (còn khoảng ${diffMin} phút)`;
+}
+
+function computeClientRetryDelayMs(
+  status: number,
+  attempt: number,
+  headers?: Headers,
+  bodyText = ''
+): number | null {
+  if (attempt >= CLIENT_MAX_RETRY_ATTEMPTS) return null;
+  const exponentialDelay = CLIENT_BACKOFF_BASE_MS * Math.pow(2, attempt); // 500ms, 1000ms
+
+  if (status >= 500 && status <= 504) {
+    return exponentialDelay;
+  }
+
+  const rem = headers?.get('x-ratelimit-remaining');
+  const retryAfterRaw = (headers?.get('retry-after') || '').trim();
+  const resetRaw = (headers?.get('x-ratelimit-reset') || '').trim();
+  const lower = bodyText.toLowerCase();
+
+  const isRateOrAbuse =
+    status === 429 ||
+    (status === 403 &&
+      (rem === '0' ||
+        lower.includes('rate limit') ||
+        lower.includes('secondary rate')));
+  if (!isRateOrAbuse) return null;
+
+  if (/^\d+$/.test(retryAfterRaw)) {
+    const ms = Number.parseInt(retryAfterRaw, 10) * 1000;
+    if (ms > CLIENT_MAX_AUTO_RETRY_MS) return null;
+    return Math.max(exponentialDelay, ms);
+  }
+
+  if (rem === '0' && /^\d+$/.test(resetRaw)) {
+    const ms = Number.parseInt(resetRaw, 10) * 1000 - Date.now();
+    if (ms > CLIENT_MAX_AUTO_RETRY_MS) return null;
+    return Math.max(exponentialDelay, ms);
+  }
+
+  return status === 429 || lower.includes('secondary rate') ? exponentialDelay : null;
 }
 
 function mapDirectClientGithubError(
@@ -464,9 +592,11 @@ function mapDirectClientGithubError(
   const rateLimit = extractRateLimitFromHeaders(headers);
   const lower = bodyText.toLowerCase();
   const rem = headers.get('x-ratelimit-remaining');
+  const resetLabel = formatRateLimitResetLabel(rateLimit);
   const isRateLimit =
     status === 429 ||
     rem === '0' ||
+    rateLimit.remaining === 0 ||
     lower.includes('rate limit') ||
     lower.includes('secondary rate limit');
 
@@ -478,25 +608,32 @@ function mapDirectClientGithubError(
       {
         httpStatus: 401,
         guidance:
-          'Kiểm tra GITHUB_TOKEN trên máy chủ (hoặc kết nối qua địa chỉ web máy chủ đối với repository Private).',
+          'Kiểm tra biến môi trường GITHUB_TOKEN trên máy chủ (Metadata: Read-only, Contents: Read-only).',
         rateLimit,
+        tokenConfigured: false,
         cachedFallback,
       }
     );
   }
 
   if (status === 429 || (status === 403 && isRateLimit)) {
+    const retryInfo = resetLabel
+      ? ` Có thể thử lại lúc ${resetLabel}.`
+      : rateLimit.retryAfterSeconds
+        ? ` Có thể thử lại sau ${rateLimit.retryAfterSeconds} giây.`
+        : '';
     return new GithubReleaseSyncError(
       status === 429
-        ? 'GitHub đang giới hạn số lượng yêu cầu.'
-        : 'GitHub API vượt giới hạn truy cập (Rate Limit).',
+        ? `GitHub đang giới hạn số lượng yêu cầu (HTTP 429).${retryInfo}`
+        : `GitHub API vượt giới hạn truy cập (HTTP 403).${retryInfo}`,
       'GITHUB_RATE_LIMITED',
       repo,
       {
         httpStatus: status,
         guidance:
-          'Kết nối công khai không dùng Token giới hạn 60 lượt/giờ. Hãy đợi ít phút rồi thử lại hoặc cấu hình GITHUB_TOKEN trên máy chủ.',
+          'Chế độ APK độc lập không dùng token trong ứng dụng (giới hạn 60 lượt/giờ). Hãy cấu hình GITHUB_TOKEN trên máy chủ và địa chỉ VITE_API_BASE_URL để dùng hạn mức 5.000 lượt/giờ.',
         rateLimit,
+        tokenConfigured: false,
         cachedFallback,
       }
     );
@@ -512,6 +649,7 @@ function mapDirectClientGithubError(
         guidance:
           'Repository đang giới hạn quyền hoặc ở chế độ Private. Cần máy chủ có GITHUB_TOKEN (Metadata: Read-only, Contents: Read-only).',
         rateLimit,
+        tokenConfigured: false,
         cachedFallback,
       }
     );
@@ -524,8 +662,9 @@ function mapDirectClientGithubError(
       repo,
       {
         httpStatus: 404,
-        guidance: `Kiểm tra tên repository "${repo}" đúng định dạng OWNER/REPOSITORY. Nếu repository là Private, cần đồng bộ qua máy chủ có GITHUB_TOKEN.`,
+        guidance: `Kiểm tra tên repository "${repo}" đúng định dạng OWNER/REPOSITORY (GITHUB_REPO / VITE_GITHUB_REPO). Nếu repository là Private, cần đồng bộ qua máy chủ có GITHUB_TOKEN.`,
         rateLimit,
+        tokenConfigured: false,
         cachedFallback,
       }
     );
@@ -535,7 +674,7 @@ function mapDirectClientGithubError(
     `GitHub API trả về mã lỗi HTTP ${status}.`,
     `GITHUB_HTTP_${status}`,
     repo,
-    { httpStatus: status, rateLimit, cachedFallback }
+    { httpStatus: status, rateLimit, tokenConfigured: false, cachedFallback }
   );
 }
 
@@ -545,7 +684,7 @@ async function fetchPublicGithubReleaseDirect(
   const cachedFallback = getCachedGithubRelease();
   const etagEntry = getStoredGithubEtag(repo);
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 9000);
+  const timer = window.setTimeout(() => controller.abort(), 11000);
 
   try {
     const headers: Record<string, string> = {
@@ -556,15 +695,21 @@ async function fetchPublicGithubReleaseDirect(
     }
 
     const listUrl = `https://api.github.com/repos/${repo}/releases?per_page=10`;
+    let attempt = 0;
     let resp = await fetch(listUrl, { headers, signal: controller.signal });
 
-    // One bounded short retry for 429 if Retry-After <= 2s
-    if (resp.status === 429) {
-      const ra = Number.parseInt(resp.headers.get('retry-after') || '', 10);
-      if (Number.isFinite(ra) && ra > 0 && ra <= 2) {
-        await new Promise((r) => window.setTimeout(r, ra * 1000));
-        resp = await fetch(listUrl, { headers, signal: controller.signal });
-      }
+    while (!resp.ok && resp.status !== 304) {
+      const bodyText = await resp.clone().text().catch(() => '');
+      const delayMs = computeClientRetryDelayMs(
+        resp.status,
+        attempt,
+        resp.headers,
+        bodyText
+      );
+      if (delayMs === null) break;
+      attempt += 1;
+      await new Promise((r) => window.setTimeout(r, delayMs));
+      resp = await fetch(listUrl, { headers, signal: controller.signal });
     }
 
     const rateLimit = extractRateLimitFromHeaders(resp.headers);
@@ -572,6 +717,7 @@ async function fetchPublicGithubReleaseDirect(
     if (resp.status === 304 && etagEntry?.release) {
       const refreshed: GithubLatestReleaseInfo = {
         ...etagEntry.release,
+        tokenConfigured: false,
         fromCache: true,
         rateLimit,
         syncedAt: new Date().toISOString(),
@@ -606,6 +752,7 @@ async function fetchPublicGithubReleaseDirect(
           httpStatus: 404,
           guidance: `Repository "${repo}" chưa có bản phát hành GitHub Release công khai nào.`,
           rateLimit,
+          tokenConfigured: false,
           cachedFallback,
         }
       );
@@ -672,6 +819,7 @@ async function fetchPublicGithubReleaseDirect(
       signerDn: null,
       recentReleases,
       rateLimit,
+      tokenConfigured: false,
       fromCache: false,
       syncedAt: new Date().toISOString(),
     };
@@ -689,6 +837,7 @@ async function fetchPublicGithubReleaseDirect(
         {
           httpStatus: 504,
           guidance: 'Kiểm tra kết nối mạng trên thiết bị rồi nhấn Thử lại.',
+          tokenConfigured: false,
           cachedFallback,
         }
       );
@@ -700,6 +849,7 @@ async function fetchPublicGithubReleaseDirect(
       {
         httpStatus: 502,
         guidance: 'Kiểm tra kết nối Internet hoặc Wi-Fi / 4G rồi nhấn Thử lại.',
+        tokenConfigured: false,
         cachedFallback,
       }
     );
@@ -713,19 +863,14 @@ export async function fetchLatestGithubRelease(options?: {
 }): Promise<GithubLatestReleaseInfo> {
   const force = Boolean(options?.force);
 
-  if (
-    !force &&
-    memoryReleaseCache &&
-    Date.now() - memoryReleaseCache.cachedAtMs < CLIENT_MEMORY_TTL_MS
-  ) {
-    return {
-      ...memoryReleaseCache.data,
-      fromCache: true,
-    };
-  }
-
-  if (!force && inflightReleasePromise) {
-    return inflightReleasePromise;
+  if (!force) {
+    const freshCached = getFreshCachedGithubRelease();
+    if (freshCached) {
+      return freshCached;
+    }
+    if (inflightReleasePromise) {
+      return inflightReleasePromise;
+    }
   }
 
   const runSync = async (): Promise<GithubLatestReleaseInfo> => {
@@ -734,20 +879,56 @@ export async function fetchLatestGithubRelease(options?: {
 
     if (apiBase !== null) {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 11000);
+      const timer = window.setTimeout(() => controller.abort(), 14000);
       try {
-        const query = force ? `?force=1&t=${Date.now()}` : `?t=${Date.now()}`;
-        const resp = await fetch(`${apiBase}/api/github/releases/latest${query}`, {
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' },
-          signal: controller.signal,
-        });
+        let resp: Response | null = null;
+        let lastNetErr: unknown = null;
+
+        for (let attempt = 0; attempt <= CLIENT_MAX_RETRY_ATTEMPTS; attempt++) {
+          try {
+            const query = force ? `?force=1&t=${Date.now()}` : `?t=${Date.now()}`;
+            resp = await fetch(`${apiBase}/api/github/releases/latest${query}`, {
+              cache: 'no-store',
+              headers: { 'Cache-Control': 'no-cache' },
+              signal: controller.signal,
+            });
+            // Only retry transient gateway/backend availability responses on the client
+            if (
+              attempt < CLIENT_MAX_RETRY_ATTEMPTS &&
+              (resp.status === 502 || resp.status === 503 || resp.status === 504)
+            ) {
+              await new Promise((r) =>
+                window.setTimeout(r, CLIENT_BACKOFF_BASE_MS * Math.pow(2, attempt))
+              );
+              continue;
+            }
+            break;
+          } catch (netErr) {
+            if (netErr instanceof Error && netErr.name === 'AbortError') {
+              throw netErr;
+            }
+            lastNetErr = netErr;
+            if (attempt < CLIENT_MAX_RETRY_ATTEMPTS) {
+              await new Promise((r) =>
+                window.setTimeout(r, CLIENT_BACKOFF_BASE_MS * Math.pow(2, attempt))
+              );
+              continue;
+            }
+            throw lastNetErr;
+          }
+        }
+
+        if (!resp) {
+          throw lastNetErr || new Error('Network error');
+        }
+
         const data = (await resp.json().catch(() => null)) as
           | (GithubLatestReleaseInfo & {
               error?: string;
               errorCode?: string;
               guidance?: string;
               repository?: string;
+              tokenConfigured?: boolean;
               cachedFallback?: GithubLatestReleaseInfo | null;
             })
           | null;
@@ -765,6 +946,7 @@ export async function fetchLatestGithubRelease(options?: {
               httpStatus: resp.status,
               guidance: data?.guidance,
               rateLimit: data?.rateLimit,
+              tokenConfigured: data?.tokenConfigured,
               cachedFallback: fallbackCandidate,
             }
           );
@@ -781,31 +963,34 @@ export async function fetchLatestGithubRelease(options?: {
         return data;
       } catch (err) {
         if (err instanceof GithubReleaseSyncError) throw err;
-        // On Android Capacitor with configured backend unreachable, try public GitHub API fallback
-        const publicRepo = await resolveFrontendPublicGithubRepo();
-        if (publicRepo) {
-          return fetchPublicGithubReleaseDirect(publicRepo);
-        }
         if (err instanceof Error && err.name === 'AbortError') {
           throw new GithubReleaseSyncError(
-            'Không thể kết nối GitHub (quá thời gian phản hồi).',
+            'Không thể kết nối máy chủ đồng bộ GitHub (quá thời gian phản hồi).',
             'TIMEOUT',
             undefined,
-            { httpStatus: 504, cachedFallback }
+            {
+              httpStatus: 504,
+              guidance: 'Kiểm tra kết nối mạng rồi nhấn Thử lại đồng bộ.',
+              cachedFallback,
+            }
           );
         }
         throw new GithubReleaseSyncError(
-          'Không thể kết nối GitHub.',
+          'Không thể kết nối tới máy chủ đồng bộ GitHub.',
           'NETWORK_ERROR',
           undefined,
-          { httpStatus: 502, cachedFallback }
+          {
+            httpStatus: 502,
+            guidance: 'Kiểm tra kết nối mạng hoặc trạng thái máy chủ rồi nhấn Thử lại đồng bộ.',
+            cachedFallback,
+          }
         );
       } finally {
         window.clearTimeout(timer);
       }
     }
 
-    // Standalone native APK without external backend URL: query public GitHub API directly
+    // Standalone native APK without backend URL configured: query public GitHub API directly
     const repo = await resolveFrontendPublicGithubRepo();
     if (!repo) {
       throw new GithubReleaseSyncError(
@@ -815,6 +1000,7 @@ export async function fetchLatestGithubRelease(options?: {
         {
           httpStatus: 422,
           guidance: 'Đặt VITE_GITHUB_REPOSITORY theo định dạng OWNER/REPOSITORY trước khi đóng gói APK.',
+          tokenConfigured: false,
           cachedFallback,
         }
       );
@@ -836,50 +1022,62 @@ export async function checkGithubConnectionStatus(options?: {
 
   if (apiBase !== null) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 11000);
+    const timer = window.setTimeout(() => controller.abort(), 14000);
     try {
-      const resp = await fetch(
-        `${apiBase}/api/github/status?force=${force ? '1' : '0'}&t=${Date.now()}`,
-        {
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' },
-          signal: controller.signal,
+      for (let attempt = 0; attempt <= 1; attempt++) {
+        try {
+          const resp = await fetch(
+            `${apiBase}/api/github/status?force=${force ? '1' : '0'}&t=${Date.now()}`,
+            {
+              cache: 'no-store',
+              headers: { 'Cache-Control': 'no-cache' },
+              signal: controller.signal,
+            }
+          );
+          const data = (await resp.json().catch(() => null)) as GithubConnectionStatus | null;
+          if (data && typeof data.ok === 'boolean') {
+            return data;
+          }
+          if (attempt === 0 && resp.status >= 502 && resp.status <= 504) {
+            await new Promise((r) => window.setTimeout(r, CLIENT_BACKOFF_BASE_MS));
+            continue;
+          }
+          throw new Error(`HTTP ${resp.status}`);
+        } catch (innerErr) {
+          if (attempt === 0 && !(innerErr instanceof Error && innerErr.name === 'AbortError')) {
+            await new Promise((r) => window.setTimeout(r, CLIENT_BACKOFF_BASE_MS));
+            continue;
+          }
+          throw innerErr;
         }
-      );
-      const data = (await resp.json().catch(() => null)) as GithubConnectionStatus | null;
-      if (data && typeof data.ok === 'boolean') {
-        return data;
       }
-      throw new Error(`HTTP ${resp.status}`);
     } catch {
-      const publicRepo = await resolveFrontendPublicGithubRepo();
-      if (!publicRepo) {
-        return {
-          ok: false,
-          checkedAt: new Date().toISOString(),
-          repository: null,
-          repositorySource: null,
-          isPrivateRepo: null,
-          tokenConfigured: false,
-          tokenValid: null,
-          tokenMessage: 'Không thể kết nối tới máy chủ kiểm tra trạng thái GitHub.',
-          rateLimit: null,
-          releaseCount: 0,
-          latestTag: null,
-          latestVersionName: null,
-          latestVersionCode: null,
-          latestApkName: null,
-          errorCode: 'NETWORK_ERROR',
-          error: 'Không thể kết nối GitHub.',
-          guidance: 'Kiểm tra kết nối mạng hoặc trạng thái máy chủ rồi nhấn Kiểm tra lại.',
-        };
-      }
+      const configuredRepo = await resolveFrontendPublicGithubRepo();
+      return {
+        ok: false,
+        checkedAt: new Date().toISOString(),
+        repository: configuredRepo,
+        repositorySource: null,
+        isPrivateRepo: null,
+        tokenConfigured: false,
+        tokenValid: null,
+        tokenMessage: 'Không thể kết nối tới máy chủ để kiểm tra trạng thái GITHUB_TOKEN.',
+        rateLimit: null,
+        releaseCount: 0,
+        latestTag: null,
+        latestVersionName: null,
+        latestVersionCode: null,
+        latestApkName: null,
+        errorCode: 'NETWORK_ERROR',
+        error: 'Không thể kết nối tới máy chủ kiểm tra GitHub.',
+        guidance: 'Kiểm tra kết nối mạng hoặc trạng thái máy chủ rồi nhấn Kiểm tra lại.',
+      };
     } finally {
       window.clearTimeout(timer);
     }
   }
 
-  // Standalone APK fallback check
+  // Standalone APK fallback check (only when no backend URL is configured)
   const repo = await resolveFrontendPublicGithubRepo();
   if (!repo) {
     return {
@@ -890,7 +1088,7 @@ export async function checkGithubConnectionStatus(options?: {
       isPrivateRepo: null,
       tokenConfigured: false,
       tokenValid: null,
-      tokenMessage: 'Chế độ APK độc lập không dùng token cục bộ.',
+      tokenMessage: 'Chế độ APK độc lập không lưu token trên thiết bị.',
       rateLimit: null,
       releaseCount: 0,
       latestTag: null,
@@ -899,7 +1097,7 @@ export async function checkGithubConnectionStatus(options?: {
       latestApkName: null,
       errorCode: 'REPO_NOT_CONFIGURED',
       error: 'Chưa cấu hình repository GitHub trong ứng dụng.',
-      guidance: 'Thiết lập GITHUB_REPOSITORY hoặc VITE_GITHUB_REPOSITORY theo định dạng OWNER/REPOSITORY.',
+      guidance: 'Thiết lập GITHUB_REPO hoặc VITE_GITHUB_REPO theo định dạng OWNER/REPOSITORY.',
     };
   }
 
@@ -913,7 +1111,7 @@ export async function checkGithubConnectionStatus(options?: {
       isPrivateRepo: false,
       tokenConfigured: false,
       tokenValid: null,
-      tokenMessage: 'Kết nối công khai trực tiếp tới GitHub API (không chứa token trong ứng dụng).',
+      tokenMessage: 'Kết nối công khai trực tiếp tới GitHub API (không lưu token trên thiết bị).',
       rateLimit: rel.rateLimit || null,
       releaseCount: rel.recentReleases?.length || 1,
       latestTag: rel.tagName,
@@ -934,7 +1132,7 @@ export async function checkGithubConnectionStatus(options?: {
       isPrivateRepo: null,
       tokenConfigured: false,
       tokenValid: null,
-      tokenMessage: 'Chế độ APK độc lập kết nối trực tiếp công khai (repository Private cần máy chủ có GITHUB_TOKEN).',
+      tokenMessage: 'Chế độ APK độc lập không dùng token trên thiết bị (repository Private hoặc hạn mức cao cần cấu hình GITHUB_TOKEN trên máy chủ).',
       rateLimit: syncErr?.rateLimit || null,
       releaseCount: 0,
       latestTag: null,
