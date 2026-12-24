@@ -219,6 +219,10 @@ export interface RepoResolutionResult {
   rawInvalidCandidate: string | null;
 }
 
+export const DEFAULT_GITHUB_OWNER = 'itmyduc';
+export const DEFAULT_GITHUB_REPO_NAME = 'E-SMART-POS';
+export const DEFAULT_GITHUB_REPO = `${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}`;
+
 export function normalizeGithubRepoSlug(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   let trimmed = raw.trim();
@@ -239,6 +243,7 @@ export function resolveConfiguredGithubRepo(
   envOverride: NodeJS.ProcessEnv = process.env
 ): RepoResolutionResult {
   const envOwner = (envOverride.GITHUB_OWNER || envOverride.VITE_GITHUB_OWNER || '').trim();
+  const ownerToUse = envOwner || DEFAULT_GITHUB_OWNER;
   const envRepoRaw = (envOverride.GITHUB_REPO || '').trim();
   const viteRepoRaw = (envOverride.VITE_GITHUB_REPO || '').trim();
 
@@ -246,16 +251,16 @@ export function resolveConfiguredGithubRepo(
     {
       label: 'GITHUB_REPO',
       value:
-        envRepoRaw && !envRepoRaw.includes('/') && envOwner
-          ? `${envOwner}/${envRepoRaw}`
+        envRepoRaw && !envRepoRaw.includes('/') && (envOwner || envRepoRaw.toLowerCase() === 'e-smart-pos')
+          ? `${ownerToUse}/${envRepoRaw}`
           : envRepoRaw,
     },
     { label: 'GITHUB_REPOSITORY', value: (envOverride.GITHUB_REPOSITORY || '').trim() },
     {
       label: 'VITE_GITHUB_REPO',
       value:
-        viteRepoRaw && !viteRepoRaw.includes('/') && envOwner
-          ? `${envOwner}/${viteRepoRaw}`
+        viteRepoRaw && !viteRepoRaw.includes('/') && (envOwner || viteRepoRaw.toLowerCase() === 'e-smart-pos')
+          ? `${ownerToUse}/${viteRepoRaw}`
           : viteRepoRaw,
     },
     { label: 'VITE_GITHUB_REPOSITORY', value: (envOverride.VITE_GITHUB_REPOSITORY || '').trim() },
@@ -341,7 +346,7 @@ export function resolveConfiguredGithubRepo(
     }
   }
 
-  return { repo: null, source: null, rawInvalidCandidate };
+  return { repo: DEFAULT_GITHUB_REPO, source: 'default', rawInvalidCandidate: null };
 }
 
 function getServerGithubToken(envOverride: NodeJS.ProcessEnv = process.env): string {
@@ -659,38 +664,63 @@ export function mapGithubHttpError(params: {
         error: 'GitHub API vượt giới hạn truy cập (Rate Limit).',
         guidance: hasToken
           ? `${waitHint} Đã đạt hạn mức của token hiện tại.`
-          : `${waitHint} Hãy thêm GITHUB_TOKEN (chỉ cấp Metadata: Read-only, Contents: Read-only) trên máy chủ để nâng hạn mức lên 5.000 lượt/giờ.`,
+          : `${waitHint} Hãy cấu hình GITHUB_TOKEN (Metadata: Read-only, Contents: Read-only) trên máy chủ để nâng hạn mức lên 5.000 lượt/giờ.`,
         rateLimit,
       };
     }
     return {
       httpStatus: 403,
       errorCode: 'GITHUB_FORBIDDEN',
-      error: 'Không đủ quyền truy cập repository hoặc vượt giới hạn API.',
+      error: 'Không đủ quyền truy cập Repository.',
       guidance: hasToken
-        ? `Kiểm tra GITHUB_TOKEN có được cấp quyền truy cập repository "${repo}" với tối thiểu Metadata: Read-only và Contents: Read-only (không cần quyền ghi hay Actions).`
-        : `Repository "${repo}" yêu cầu xác thực. Hãy cấu hình GITHUB_TOKEN trên máy chủ (Metadata: Read-only, Contents: Read-only).`,
+        ? `GITHUB_TOKEN trên máy chủ không có quyền đọc repository "${repo}". Hãy đảm bảo token được cấp quyền tối thiểu: Metadata: Read-only và Contents: Read-only.`
+        : `Repository "${repo}" yêu cầu quyền truy cập. Hãy cấu hình GITHUB_TOKEN trên máy chủ (Metadata: Read-only, Contents: Read-only).`,
       rateLimit,
     };
   }
 
   if (status === 404) {
     if (context === 'repo') {
+      if (!hasToken) {
+        return {
+          httpStatus: 404,
+          errorCode: 'REPO_NOT_FOUND_OR_PRIVATE',
+          error: 'Không tìm thấy Repository hoặc Release.',
+          guidance: `Repository "${repo}" đang ở chế độ Private hoặc không tồn tại. Hãy cấu hình GITHUB_TOKEN trên máy chủ (Metadata: Read-only, Contents: Read-only).`,
+          rateLimit,
+        };
+      }
       return {
         httpStatus: 404,
-        errorCode: hasToken ? 'REPO_OR_RELEASE_NOT_FOUND' : 'REPO_NOT_FOUND_OR_PRIVATE',
+        errorCode: 'REPO_NOT_FOUND',
         error: 'Không tìm thấy Repository hoặc Release.',
-        guidance: hasToken
-          ? `Kiểm tra lại định dạng "OWNER/REPOSITORY" (${repo}) và đảm bảo GITHUB_TOKEN có quyền đọc repository này nếu là Private.`
-          : `Kiểm tra định dạng "${repo}". Nếu repository đang ở chế độ Private, cần cấu hình GITHUB_TOKEN trên máy chủ (Metadata: Read-only, Contents: Read-only).`,
+        guidance: `Kiểm tra lại định dạng OWNER/REPOSITORY ("${repo}"). Đảm bảo tài khoản cấp GITHUB_TOKEN có quyền đọc repository này nếu là Private.`,
+        rateLimit,
+      };
+    }
+    if (context === 'releases') {
+      return {
+        httpStatus: 404,
+        errorCode: 'NO_RELEASE_FOUND',
+        error: 'Chưa có bản phát hành Release nào trong Repository.',
+        guidance: `Repository "${repo}" đã kết nối thành công nhưng chưa có bản phát hành GitHub Release nào. Hãy tạo và xuất bản Release đầu tiên trên GitHub.`,
+        rateLimit,
+      };
+    }
+    if (context === 'asset') {
+      return {
+        httpStatus: 404,
+        errorCode: 'NO_APK_ASSET',
+        error: 'Không tìm thấy tệp APK trong Release Assets.',
+        guidance: `Bản phát hành trên GitHub chưa có tệp APK hoặc tệp asset đã bị xóa khỏi Release.`,
         rateLimit,
       };
     }
     return {
       httpStatus: 404,
-      errorCode: 'NO_RELEASE_FOUND',
-      error: 'Không tìm thấy Repository hoặc Release.',
-      guidance: `Repository "${repo}" chưa có bản phát hành GitHub Release công khai (non-draft) hoặc đường dẫn không hợp lệ.`,
+      errorCode: 'REPO_OR_RELEASE_NOT_FOUND',
+      error: 'Không tìm thấy Repository hoặc Release trên GitHub.',
+      guidance: `Đường dẫn GitHub API không tồn tại (HTTP 404) đối với repository "${repo}".`,
       rateLimit,
     };
   }
@@ -1848,6 +1878,9 @@ async function startServer() {
   let vite: { middlewares: express.RequestHandler; close: () => Promise<void> } | null = null;
 
   if (!isProd) {
+    if (typeof (globalThis as any).__dirname !== 'undefined') {
+      delete (globalThis as any).__dirname;
+    }
     const { createServer: createViteServer } = await import('vite');
     vite = await createViteServer({
       server: {

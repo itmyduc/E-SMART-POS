@@ -2,8 +2,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 function readBuildVersionMetadata() {
   let versionName = '2.5.13';
@@ -19,7 +22,7 @@ function readBuildVersionMetadata() {
 
   try {
     const pkg = JSON.parse(
-      fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
+      fs.readFileSync(path.resolve(rootDir, 'package.json'), 'utf-8')
     ) as { version?: string };
     if (typeof pkg.version === 'string' && pkg.version.trim()) {
       versionName = pkg.version.trim();
@@ -30,7 +33,7 @@ function readBuildVersionMetadata() {
 
   try {
     const changelogTs = fs.readFileSync(
-      path.resolve(__dirname, 'src/data/changelog.ts'),
+      path.resolve(rootDir, 'src/data/changelog.ts'),
       'utf-8'
     );
     const vnMatch = changelogTs.match(
@@ -46,7 +49,7 @@ function readBuildVersionMetadata() {
   if (!githubRepo) {
     try {
       const relInfo = JSON.parse(
-        fs.readFileSync(path.resolve(__dirname, 'public/release-info.json'), 'utf-8')
+        fs.readFileSync(path.resolve(rootDir, 'public/release-info.json'), 'utf-8')
       ) as { githubRepo?: unknown };
       if (typeof relInfo.githubRepo === 'string' && relInfo.githubRepo.trim()) {
         githubRepo = relInfo.githubRepo.trim();
@@ -84,7 +87,7 @@ function esmartVersionManifestPlugin(
     },
     closeBundle(error?: Error) {
       if (error) return;
-      const distDir = path.resolve(__dirname, 'dist');
+      const distDir = path.resolve(rootDir, 'dist');
       if (fs.existsSync(distDir)) {
         fs.writeFileSync(path.join(distDir, 'version.json'), payload, 'utf-8');
       }
