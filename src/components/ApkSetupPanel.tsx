@@ -68,7 +68,7 @@ import {
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { BrandMark } from './BrandLogo';
 import { ApkModalMode, ApkUpdateFlowModal } from './ApkUpdateModals';
-import { ReleaseStatusIcon } from './ReleaseStatusIcon';
+import { ReleaseLatestBadge, ReleaseStatusIcon } from './ReleaseStatusIcon';
 import {
   buildReleaseEntriesFromLatest,
   findNewestEligibleReleaseId,
@@ -474,6 +474,18 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
 
   // Resolve latest badge reactively whenever releaseBadgeStore emits (badgeTick)
   void badgeTick;
+  const officialLatestReleaseId = useMemo(() => {
+    if (!releaseInfo || releaseEntries.length === 0) return null;
+    const official = releaseEntries.filter((entry) => !entry.prerelease);
+    if (official.length === 0) return null;
+    const matched =
+      official.find(
+        (entry) =>
+          Boolean(releaseInfo.tagName) &&
+          entry.tagName?.toLowerCase() === releaseInfo.tagName.toLowerCase()
+      ) || official[0];
+    return getCanonicalReleaseId(matched);
+  }, [releaseInfo, releaseEntries]);
   const latestBadge =
     latestEntryRef && releaseInfo
       ? releaseBadgeStore.resolveBadge(
@@ -482,6 +494,15 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
           newestEligibleReleaseId
         )
       : null;
+  const showReloadLatestBadge = Boolean(
+    releaseInfo &&
+      officialLatestReleaseId &&
+      latestBadge &&
+      latestBadge.releaseId === officialLatestReleaseId &&
+      (latestBadge.state === 'viewed' || latestBadge.state === 'idle') &&
+      syncErrorCode !== 'NO_RELEASE_FOUND' &&
+      syncErrorCode !== 'NO_APK_ASSET'
+  );
 
   const handleDownloadReleaseApk = async () => {
     if (!releaseInfo?.apkAsset || downloadProgress.phase === 'downloading') {
@@ -1007,13 +1028,19 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
                 <span className="text-[13px] sm:text-sm font-bold text-slate-900 dark:text-white truncate">
                   E-SMART POS
                 </span>
-                {latestBadge?.state === 'new' && (
+                {latestBadge?.state === 'new' ? (
                   <ReleaseStatusIcon
+                    key={`reload-new-${latestBadge.releaseId}`}
                     state="new"
-                    sizeClass="w-6 h-6"
+                    sizeClass="w-[24px] h-[24px]"
                     compact
                   />
-                )}
+                ) : showReloadLatestBadge ? (
+                  <ReleaseLatestBadge
+                    key={`reload-latest-${officialLatestReleaseId}`}
+                    compact
+                  />
+                ) : null}
               </div>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {syncError ? (
@@ -1406,12 +1433,16 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
                   );
                   const isExpanded = expandedReleaseIds.has(badge.releaseId);
                   const isLatestRow = Boolean(entry.isLatestAsset);
+                  const isOfficialLatestRow =
+                    Boolean(officialLatestReleaseId) &&
+                    canonicalKey === officialLatestReleaseId;
                   const rowIsDownloading =
                     isLatestRow && badge.state === 'downloading';
                   const rowIsSuccess =
                     isLatestRow && badge.state === 'success';
                   const rowIsError = isLatestRow && badge.state === 'error';
-                  const isOlderRow = !isLatestRow && !badge.isNewerThanInstalled;
+                  const isOlderRow =
+                    !isOfficialLatestRow && !badge.isNewerThanInstalled;
 
                   const dt = entry.publishedAt ? new Date(entry.publishedAt) : null;
                   const hasValidDate = Boolean(dt && !Number.isNaN(dt.getTime()));
@@ -1444,12 +1475,14 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
                       data-history-release-id={badge.releaseId}
                       data-history-state={badge.state}
                       className={
-                        isLatestRow
-                          ? 'bg-teal-50/25 dark:bg-teal-950/15'
-                          : 'bg-transparent'
+                        badge.state === 'new'
+                          ? 'bg-orange-50/45 dark:bg-orange-950/15'
+                          : isOfficialLatestRow
+                            ? 'bg-emerald-50/35 dark:bg-emerald-950/15'
+                            : 'bg-transparent'
                       }
                     >
-                      {/* Strictly Single Horizontal Line: Icon + Version + Date + Status/NEW + Chevron */}
+                      {/* Strictly Single Horizontal Line: Icon + Version + Date + Status/NEW/LATEST + Chevron */}
                       <button
                         type="button"
                         aria-expanded={isExpanded}
@@ -1462,10 +1495,12 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
                       >
                         {/* Version Icon */}
                         <span
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                            isLatestRow || badge.state === 'new'
-                              ? 'bg-teal-500/12 dark:bg-teal-400/15 text-[#008080] dark:text-[#5EEAD4]'
-                              : 'bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500'
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors duration-200 ${
+                            badge.state === 'new'
+                              ? 'bg-orange-500/12 dark:bg-orange-400/16 text-orange-600 dark:text-orange-400'
+                              : isOfficialLatestRow
+                                ? 'bg-emerald-500/12 dark:bg-emerald-400/15 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500'
                           }`}
                         >
                           <Tag className="w-3.5 h-3.5" strokeWidth={2.2} />
@@ -1499,33 +1534,38 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
                           )}
                         </div>
 
-                        {/* Status / NEW badge (aligned right before chevron) */}
+                        {/* Mutually-exclusive NEW / LATEST / live download badge (aligned right before chevron) */}
                         <div className="flex items-center flex-nowrap gap-1.5 shrink-0">
                           {badge.state === 'new' ? (
                             <ReleaseStatusIcon
+                              key={`new-${badge.releaseId}`}
                               state="new"
-                              sizeClass="w-6 h-6 sm:w-7 sm:h-7"
+                              sizeClass="w-[26px] h-[26px] sm:w-7 sm:h-7"
                               compact
                             />
                           ) : rowIsDownloading ? (
                             <ReleaseStatusIcon
+                              key={`dl-${badge.releaseId}`}
                               state="downloading"
                               sizeClass="w-6 h-6"
                             />
                           ) : rowIsSuccess ? (
                             <ReleaseStatusIcon
+                              key={`ok-${badge.releaseId}`}
                               state="success"
                               sizeClass="w-6 h-6"
                             />
                           ) : rowIsError ? (
                             <ReleaseStatusIcon
+                              key={`err-${badge.releaseId}`}
                               state="error"
                               sizeClass="w-6 h-6"
                             />
-                          ) : isLatestRow ? (
-                            <span className="hidden min-[360px]:inline-flex items-center px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-700/60 text-[9.5px] font-bold tracking-wider uppercase text-[#007070] dark:text-[#5EEAD4] whitespace-nowrap shrink-0">
-                              LATEST
-                            </span>
+                          ) : isOfficialLatestRow ? (
+                            <ReleaseLatestBadge
+                              key={`latest-${badge.releaseId}`}
+                              compact
+                            />
                           ) : null}
 
                           <IconChevronDown

@@ -14545,8 +14545,21 @@ var ServiceNotificationModal = ({ isOpen, isMandatory, onClose, onOpenTerms, onA
 	});
 };
 // src/data/changelog.ts
-var CURRENT_APP_VERSION_NAME = "2.5.17";
+var CURRENT_APP_VERSION_NAME = "2.5.18";
 var BUNDLED_CHANGELOG = [
+	{
+		versionName: "2.5.18",
+		buildNumber: 29,
+		releaseDate: "2026-12-25",
+		title: "Thiết kế lại nút NEW – LATEST phong cách Modern iOS & đồng bộ WebAPK / Android (v2.5.18)",
+		packageId: "com.esmartpos.app",
+		highlights: [
+			"Thiết kế lại đồng bộ hai badge trạng thái NEW và LATEST trong mục Tải lại và Lịch sử phiên bản theo phong cách Modern iOS tối giản, hỗ trợ đầy đủ chế độ Sáng/Tối và màn hình Android nhỏ từ 320px.",
+			"Nút NEW dạng vuông bo góc nhẹ màu cam nổi bật kèm hiệu ứng Pulse & Glow tối ưu GPU (chỉ hiển thị cho phiên bản mới chưa xem và tự động ẩn khi đã xem).",
+			"Nút LATEST màu xanh lá ngọc kèm icon dấu tích ✓ với hiệu ứng Fade-in & Scale-in một lần (không nhấp nháy liên tục), tôn trọng tùy chọn Reduce Motion.",
+			"Đảm bảo phân tách tuyệt đối NEW và LATEST theo một phiên bản phát hành chính thức duy nhất (không gắn nhầm pre-release/bản cũ, không trùng lặp badge) và đóng gói đồng bộ WebAPK (PWA) cùng dự án Android lên v2.5.18 (Build 29)."
+		]
+	},
 	{
 		versionName: "2.5.17",
 		buildNumber: 28,
@@ -14845,7 +14858,7 @@ function mergeChangelogEntries(params) {
 		const norm = normalizeEntry(item);
 		if (!norm) continue;
 		const existing = byBuild.get(norm.buildNumber);
-		if (!existing || norm.buildNumber >= 28) byBuild.set(norm.buildNumber, norm);
+		if (!existing || norm.buildNumber >= 29) byBuild.set(norm.buildNumber, norm);
 		else if (norm.highlights.length >= existing.highlights.length) byBuild.set(norm.buildNumber, norm);
 	}
 	return Array.from(byBuild.values()).sort((a, b) => {
@@ -14856,7 +14869,7 @@ function mergeChangelogEntries(params) {
 function buildChangelogEntryFromRelease(release) {
 	const vn = (release.versionName || "").trim();
 	if (!vn) return null;
-	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 29;
+	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 30;
 	const noteLines = (release.releaseNotes || "").split(/\r?\n/).map((line) => line.replace(/^[-*#>\s]+/, "").trim()).filter((line) => line.length >= 6 && !/^https?:\/\//i.test(line)).slice(0, 6);
 	return {
 		versionName: vn,
@@ -14883,7 +14896,7 @@ function readCachedMeta() {
 		const raw = localStorage.getItem(CHANGELOG_META_KEY);
 		if (!raw) return {
 			lastSyncedAt: null,
-			lastBundleBuild: 28
+			lastBundleBuild: 29
 		};
 		const parsed = JSON.parse(raw);
 		return {
@@ -14902,7 +14915,7 @@ function persistChangelogState(entries, lastSyncedAt) {
 		localStorage.setItem(CHANGELOG_CACHE_KEY, JSON.stringify(entries));
 		const meta = {
 			lastSyncedAt,
-			lastBundleBuild: 28
+			lastBundleBuild: 29
 		};
 		localStorage.setItem(CHANGELOG_META_KEY, JSON.stringify(meta));
 	} catch {}
@@ -14914,7 +14927,7 @@ function getImmediateChangelogSnapshot() {
 		cached,
 		bundled: BUNDLED_CHANGELOG
 	});
-	if (meta.lastBundleBuild < 28 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
+	if (meta.lastBundleBuild < 29 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
 	return {
 		entries: merged,
 		source: "cache",
@@ -18030,18 +18043,18 @@ function resolveConfiguredGithubRepo() {
 	}
 	if ({
 		"appName": "E-SMART POS",
-		"versionName": "2.5.17",
-		"buildNumber": 28,
-		"buildId": "v2.5.17-b28-20261225164600",
-		"builtAt": "2026-12-25T16:46:00.258Z",
+		"versionName": "2.5.18",
+		"buildNumber": 29,
+		"buildId": "v2.5.18-b29-20261225174250",
+		"builtAt": "2026-12-25T17:42:50.736Z",
 		"githubRepo": "itmyduc/E-SMART-POS"
 	}.githubRepo) {
 		const bundledSlug = normalizeRepoSlug({
 			"appName": "E-SMART POS",
-			"versionName": "2.5.17",
-			"buildNumber": 28,
-			"buildId": "v2.5.17-b28-20261225164600",
-			"builtAt": "2026-12-25T16:46:00.258Z",
+			"versionName": "2.5.18",
+			"buildNumber": 29,
+			"buildId": "v2.5.18-b29-20261225174250",
+			"builtAt": "2026-12-25T17:42:50.736Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.githubRepo);
 		if (bundledSlug) return bundledSlug;
@@ -18127,7 +18140,7 @@ function getInstalledAppVersion() {
 			if (raw) {
 				const parsed = JSON.parse(raw);
 				const vn = typeof parsed.versionName === "string" && parsed.versionName.trim() ? parsed.versionName.trim() : CURRENT_APP_VERSION_NAME;
-				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 28;
+				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 29;
 				if (vc > 0) return {
 					versionName: vn,
 					versionCode: vc
@@ -18137,7 +18150,7 @@ function getInstalledAppVersion() {
 	} catch {}
 	return {
 		versionName: CURRENT_APP_VERSION_NAME,
-		versionCode: 28
+		versionCode: 29
 	};
 }
 function compareSemver(a, b) {
@@ -19496,9 +19509,26 @@ var ApkUpdateFlowModal = ({ mode, releaseInfo, installedVersion, downloadProgres
 };
 // src/components/ReleaseStatusIcon.tsx
 /**
+* Modern iOS emerald badge for the single official latest release.
+* Displays a crisp checkmark + uppercase "LATEST" with a one-shot
+* fade-in and scale-in entrance (no continuous blinking).
+*/
+var ReleaseLatestBadge = ({ compact = false, title, className = "" }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+	role: "img",
+	"aria-label": title || "Phiên bản mới nhất chính thức",
+	title: title || "Phiên bản mới nhất chính thức",
+	"data-release-badge-state": "latest",
+	className: `inline-flex items-center justify-center shrink-0 whitespace-nowrap select-none font-bold uppercase tracking-[0.03em] leading-none border border-emerald-500/30 dark:border-emerald-400/30 bg-emerald-500/10 dark:bg-emerald-400/14 text-emerald-700 dark:text-emerald-300 apk-latest-enter ${compact ? "h-[22px] px-1.5 gap-0.5 rounded-[6.5px] text-[9px]" : "h-[24px] px-2 gap-1 rounded-[7px] text-[9.5px]"} ${className}`,
+	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, {
+		className: compact ? "w-2.5 h-2.5 shrink-0" : "w-3 h-3 shrink-0",
+		strokeWidth: 2.8,
+		"aria-hidden": "true"
+	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "LATEST" })]
+});
+/**
 * Square, mutually-exclusive status indicator shared between
 * "Lịch sử phiên bản" and "Tải lại" areas.
-* Guarantees NEW never overlaps with Downloading/Success/Error.
+* Guarantees NEW never overlaps with LATEST/Downloading/Success/Error.
 */
 var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", compact = false, onRetry, title, className = "" }) => {
 	if (state === "new") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
@@ -19506,7 +19536,7 @@ var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", c
 		"aria-label": title || "Phiên bản mới chưa xem",
 		title: title || "Phiên bản mới chưa xem",
 		"data-release-badge-state": "new",
-		className: `${sizeClass} ${compact ? "rounded-[7px] text-[8px]" : "rounded-[9px] text-[9.5px]"} aspect-square bg-[#008080] text-white inline-flex items-center justify-center shrink-0 font-extrabold tracking-tight leading-none select-none shadow-[0_2px_10px_rgba(0,128,128,0.32)] apk-new-pulse ${className}`,
+		className: `${sizeClass} ${compact ? "rounded-[7px] text-[8px]" : "rounded-[8.5px] text-[9.5px]"} aspect-square bg-gradient-to-br from-[#F97316] to-[#D9480F] dark:from-[#FB923C] dark:to-[#EA580C] text-white dark:text-white inline-flex items-center justify-center shrink-0 font-extrabold uppercase tracking-[0.02em] leading-none select-none shadow-[0_2px_10px_rgba(234,88,12,0.34)] ring-1 ring-inset ring-white/20 apk-new-pulse ${className}`,
 		children: "NEW"
 	});
 	if (state === "downloading") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
@@ -19514,9 +19544,9 @@ var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", c
 		"aria-label": title || "Đang tải APK",
 		title: title || "Đang tải APK",
 		"data-release-badge-state": "downloading",
-		className: `${sizeClass} rounded-[9px] bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 text-[#008080] dark:text-[#5EEAD4] inline-flex items-center justify-center shrink-0 select-none ${className}`,
+		className: `${sizeClass} rounded-[8px] bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 text-[#008080] dark:text-[#5EEAD4] inline-flex items-center justify-center shrink-0 select-none ${className}`,
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, {
-			className: "w-4 h-4 animate-spin",
+			className: "w-3.5 h-3.5 animate-spin",
 			strokeWidth: 2.2
 		})
 	});
@@ -19525,9 +19555,9 @@ var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", c
 		"aria-label": title || "Đã tải thành công",
 		title: title || "Đã tải thành công",
 		"data-release-badge-state": "success",
-		className: `${sizeClass} rounded-[9px] bg-emerald-50 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0 select-none ${className}`,
+		className: `${sizeClass} rounded-[8px] bg-emerald-50 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0 select-none ${className}`,
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, {
-			className: "w-4 h-4",
+			className: "w-3.5 h-3.5",
 			strokeWidth: 2.2
 		})
 	});
@@ -19541,9 +19571,9 @@ var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", c
 			"aria-label": title || "Lỗi tải APK - nhấn để thử lại",
 			title: title || "Lỗi tải APK - nhấn để thử lại",
 			"data-release-badge-state": "error",
-			className: `${sizeClass} rounded-[9px] bg-red-50 dark:bg-red-950/45 hover:bg-red-100 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 inline-flex items-center justify-center shrink-0 active:scale-95 transition-colors ${className}`,
+			className: `${sizeClass} rounded-[8px] bg-red-50 dark:bg-red-950/45 hover:bg-red-100 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 inline-flex items-center justify-center shrink-0 active:scale-95 transition-colors ${className}`,
 			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, {
-				className: "w-4 h-4",
+				className: "w-3.5 h-3.5",
 				strokeWidth: 2.2
 			})
 		});
@@ -19552,9 +19582,9 @@ var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", c
 			"aria-label": title || "Tải APK thất bại",
 			title: title || "Tải APK thất bại",
 			"data-release-badge-state": "error",
-			className: `${sizeClass} rounded-[9px] bg-red-50 dark:bg-red-950/45 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 inline-flex items-center justify-center shrink-0 select-none ${className}`,
+			className: `${sizeClass} rounded-[8px] bg-red-50 dark:bg-red-950/45 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 inline-flex items-center justify-center shrink-0 select-none ${className}`,
 			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, {
-				className: "w-4 h-4",
+				className: "w-3.5 h-3.5",
 				strokeWidth: 2.2
 			})
 		});
@@ -19564,9 +19594,9 @@ var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", c
 		"aria-label": title || "Đã xem phiên bản",
 		title: title || "Đã xem phiên bản",
 		"data-release-badge-state": "viewed",
-		className: `${sizeClass} rounded-[9px] bg-slate-100 dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/[0.1] text-slate-500 dark:text-slate-300 inline-flex items-center justify-center shrink-0 select-none ${className}`,
+		className: `${sizeClass} rounded-[8px] bg-slate-100 dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/[0.1] text-slate-500 dark:text-slate-300 inline-flex items-center justify-center shrink-0 select-none ${className}`,
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, {
-			className: "w-4 h-4",
+			className: "w-3.5 h-3.5",
 			strokeWidth: 2.2
 		})
 	});
@@ -19575,9 +19605,9 @@ var ReleaseStatusIcon = ({ state, isLatestIdle = false, sizeClass = "w-8 h-8", c
 		"aria-label": title || (isLatestIdle ? "Phiên bản mới nhất" : "Phiên bản đã phát hành"),
 		title: title || (isLatestIdle ? "Phiên bản mới nhất" : "Phiên bản đã phát hành"),
 		"data-release-badge-state": "idle",
-		className: `${sizeClass} rounded-[9px] ${isLatestIdle ? "bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/90 dark:border-emerald-800/80 text-emerald-600 dark:text-emerald-400" : "bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-slate-400 dark:text-slate-500"} inline-flex items-center justify-center shrink-0 select-none ${className}`,
+		className: `${sizeClass} rounded-[8px] ${isLatestIdle ? "bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/90 dark:border-emerald-800/80 text-emerald-600 dark:text-emerald-400" : "bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-slate-400 dark:text-slate-500"} inline-flex items-center justify-center shrink-0 select-none ${className}`,
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BadgeCheck, {
-			className: "w-4 h-4",
+			className: "w-3.5 h-3.5",
 			strokeWidth: 2
 		})
 	});
@@ -19721,7 +19751,7 @@ var APK_META = {
 	fileName: "e-smart-pos-release.apk",
 	targetPackageId: "com.esmartpos.app",
 	targetAppName: "E-SMART POS",
-	version: `${CURRENT_APP_VERSION_NAME} (build 28)`,
+	version: `${CURRENT_APP_VERSION_NAME} (build 29)`,
 	signerDn: "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN"
 };
 var STATUS_TONE_CLASSES = {
@@ -19965,7 +19995,14 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 		versionName: releaseInfo.versionName,
 		versionCode: releaseInfo.versionCode
 	}) : null;
+	const officialLatestReleaseId = (0, import_react.useMemo)(() => {
+		if (!releaseInfo || releaseEntries.length === 0) return null;
+		const official = releaseEntries.filter((entry) => !entry.prerelease);
+		if (official.length === 0) return null;
+		return getCanonicalReleaseId(official.find((entry) => Boolean(releaseInfo.tagName) && entry.tagName?.toLowerCase() === releaseInfo.tagName.toLowerCase()) || official[0]);
+	}, [releaseInfo, releaseEntries]);
 	const latestBadge = latestEntryRef && releaseInfo ? releaseBadgeStore.resolveBadge(latestEntryRef, installedVersion, newestEligibleReleaseId) : null;
+	const showReloadLatestBadge = Boolean(releaseInfo && officialLatestReleaseId && latestBadge && latestBadge.releaseId === officialLatestReleaseId && (latestBadge.state === "viewed" || latestBadge.state === "idle") && syncErrorCode !== "NO_RELEASE_FOUND" && syncErrorCode !== "NO_APK_ASSET");
 	const handleDownloadReleaseApk = async () => {
 		if (!releaseInfo?.apkAsset || downloadProgress.phase === "downloading") return;
 		const trackingId = activeReleaseId || getCanonicalReleaseId({
@@ -20387,11 +20424,11 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "text-[13px] sm:text-sm font-bold text-slate-900 dark:text-white truncate",
 										children: "E-SMART POS"
-									}), latestBadge?.state === "new" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+									}), latestBadge?.state === "new" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
 										state: "new",
-										sizeClass: "w-6 h-6",
+										sizeClass: "w-[24px] h-[24px]",
 										compact: true
-									})]
+									}, `reload-new-${latestBadge.releaseId}`) : showReloadLatestBadge ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseLatestBadge, { compact: true }, `reload-latest-${officialLatestReleaseId}`) : null]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate",
 									children: syncError ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(WifiOff, { className: "w-3 h-3 text-red-500 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
@@ -20714,10 +20751,11 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 								const badge = releaseBadgeStore.resolveBadge(entry, installedVersion, newestEligibleReleaseId);
 								const isExpanded = expandedReleaseIds.has(badge.releaseId);
 								const isLatestRow = Boolean(entry.isLatestAsset);
+								const isOfficialLatestRow = Boolean(officialLatestReleaseId) && canonicalKey === officialLatestReleaseId;
 								const rowIsDownloading = isLatestRow && badge.state === "downloading";
 								const rowIsSuccess = isLatestRow && badge.state === "success";
 								const rowIsError = isLatestRow && badge.state === "error";
-								const isOlderRow = !isLatestRow && !badge.isNewerThanInstalled;
+								const isOlderRow = !isOfficialLatestRow && !badge.isNewerThanInstalled;
 								const dt = entry.publishedAt ? new Date(entry.publishedAt) : null;
 								const hasValidDate = Boolean(dt && !Number.isNaN(dt.getTime()));
 								const dateCompact = hasValidDate ? `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getFullYear()).slice(-2)}` : "";
@@ -20738,7 +20776,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
 									"data-history-release-id": badge.releaseId,
 									"data-history-state": badge.state,
-									className: isLatestRow ? "bg-teal-50/25 dark:bg-teal-950/15" : "bg-transparent",
+									className: badge.state === "new" ? "bg-orange-50/45 dark:bg-orange-950/15" : isOfficialLatestRow ? "bg-emerald-50/35 dark:bg-emerald-950/15" : "bg-transparent",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										"aria-expanded": isExpanded,
@@ -20746,7 +20784,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 										className: `w-full min-h-[48px] px-3 min-[360px]:px-3.5 sm:px-4 py-2 flex items-center flex-nowrap gap-2 sm:gap-2.5 text-left overflow-hidden touch-manipulation select-none transition-colors active:bg-slate-100/80 dark:active:bg-white/[0.06] ${isExpanded ? "bg-slate-50/90 dark:bg-white/[0.04]" : "hover:bg-slate-50/75 dark:hover:bg-white/[0.03]"}`,
 										children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: `w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isLatestRow || badge.state === "new" ? "bg-teal-500/12 dark:bg-teal-400/15 text-[#008080] dark:text-[#5EEAD4]" : "bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500"}`,
+												className: `w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors duration-200 ${badge.state === "new" ? "bg-orange-500/12 dark:bg-orange-400/16 text-orange-600 dark:text-orange-400" : isOfficialLatestRow ? "bg-emerald-500/12 dark:bg-emerald-400/15 text-emerald-600 dark:text-emerald-400" : "bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500"}`,
 												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, {
 													className: "w-3.5 h-3.5",
 													strokeWidth: 2.2
@@ -20777,21 +20815,18 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 												className: "flex items-center flex-nowrap gap-1.5 shrink-0",
 												children: [badge.state === "new" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
 													state: "new",
-													sizeClass: "w-6 h-6 sm:w-7 sm:h-7",
+													sizeClass: "w-[26px] h-[26px] sm:w-7 sm:h-7",
 													compact: true
-												}) : rowIsDownloading ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+												}, `new-${badge.releaseId}`) : rowIsDownloading ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
 													state: "downloading",
 													sizeClass: "w-6 h-6"
-												}) : rowIsSuccess ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+												}, `dl-${badge.releaseId}`) : rowIsSuccess ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
 													state: "success",
 													sizeClass: "w-6 h-6"
-												}) : rowIsError ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+												}, `ok-${badge.releaseId}`) : rowIsError ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
 													state: "error",
 													sizeClass: "w-6 h-6"
-												}) : isLatestRow ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "hidden min-[360px]:inline-flex items-center px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-700/60 text-[9.5px] font-bold tracking-wider uppercase text-[#007070] dark:text-[#5EEAD4] whitespace-nowrap shrink-0",
-													children: "LATEST"
-												}) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: `w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-200 shrink-0 ${isExpanded ? "rotate-180 text-[#008080] dark:text-[#5EEAD4]" : ""}` })]
+												}, `err-${badge.releaseId}`) : isOfficialLatestRow ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseLatestBadge, { compact: true }, `latest-${badge.releaseId}`) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: `w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-200 shrink-0 ${isExpanded ? "rotate-180 text-[#008080] dark:text-[#5EEAD4]" : ""}` })]
 											})
 										]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -24957,8 +24992,8 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 	const { versionName, buildNumber } = (0, import_react.useMemo)(() => {
 		const installed = getInstalledAppVersion();
 		return {
-			versionName: installed.versionName || "2.5.17",
-			buildNumber: String(installed.versionCode || 28)
+			versionName: installed.versionName || "2.5.18",
+			buildNumber: String(installed.versionCode || 29)
 		};
 	}, []);
 	const officialWebsite = (0, import_react.useMemo)(() => getConfiguredWebsite(), []);
@@ -24970,7 +25005,7 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 			return officialWebsite;
 		}
 	}, [officialWebsite]);
-	const installedBuildNum = Number.parseInt(buildNumber, 10) || 28;
+	const installedBuildNum = Number.parseInt(buildNumber, 10) || 29;
 	const hasNewGithubUpdate = Boolean(latestGithubRelease && compareWithInstalledVersion(latestGithubRelease, {
 		versionName,
 		versionCode: installedBuildNum
@@ -58870,18 +58905,18 @@ function getLocalBuildVersion() {
 	try {
 		return {
 			"appName": "E-SMART POS",
-			"versionName": "2.5.17",
-			"buildNumber": 28,
-			"buildId": "v2.5.17-b28-20261225164600",
-			"builtAt": "2026-12-25T16:46:00.258Z",
+			"versionName": "2.5.18",
+			"buildNumber": 29,
+			"buildId": "v2.5.18-b29-20261225174250",
+			"builtAt": "2026-12-25T17:42:50.736Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		};
 	} catch {}
 	return {
 		appName: "E-SMART POS",
 		versionName: CURRENT_APP_VERSION_NAME,
-		buildNumber: 28,
-		buildId: `v${CURRENT_APP_VERSION_NAME}-b28`,
+		buildNumber: 29,
+		buildId: `v${CURRENT_APP_VERSION_NAME}-b29`,
 		builtAt: "",
 		githubRepo: null
 	};

@@ -7,10 +7,23 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.17';
-export const CURRENT_APP_BUILD_NUMBER = 28;
+export const CURRENT_APP_VERSION_NAME = '2.5.18';
+export const CURRENT_APP_BUILD_NUMBER = 29;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.18',
+    buildNumber: 29,
+    releaseDate: '2026-12-25',
+    title: 'Thiết kế lại nút NEW – LATEST phong cách Modern iOS & đồng bộ WebAPK / Android (v2.5.18)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại đồng bộ hai badge trạng thái NEW và LATEST trong mục Tải lại và Lịch sử phiên bản theo phong cách Modern iOS tối giản, hỗ trợ đầy đủ chế độ Sáng/Tối và màn hình Android nhỏ từ 320px.',
+      'Nút NEW dạng vuông bo góc nhẹ màu cam nổi bật kèm hiệu ứng Pulse & Glow tối ưu GPU (chỉ hiển thị cho phiên bản mới chưa xem và tự động ẩn khi đã xem).',
+      'Nút LATEST màu xanh lá ngọc kèm icon dấu tích ✓ với hiệu ứng Fade-in & Scale-in một lần (không nhấp nháy liên tục), tôn trọng tùy chọn Reduce Motion.',
+      'Đảm bảo phân tách tuyệt đối NEW và LATEST theo một phiên bản phát hành chính thức duy nhất (không gắn nhầm pre-release/bản cũ, không trùng lặp badge) và đóng gói đồng bộ WebAPK (PWA) cùng dự án Android lên v2.5.18 (Build 29).',
+    ],
+  },
   {
     versionName: '2.5.17',
     buildNumber: 28,
