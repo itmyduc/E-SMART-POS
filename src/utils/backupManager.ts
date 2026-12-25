@@ -267,8 +267,265 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+export type SafFolderLinkState = 'linked' | 'unlinked' | 'permission_lost';
+
+export interface NativeSafStatusPayload {
+  status: SafFolderLinkState;
+  linked: boolean;
+  treeUri: string;
+  folderName: string;
+  displayPath: string;
+  hasRead: boolean;
+  hasWrite: boolean;
+  probeOk: boolean;
+  probeRead: boolean;
+  probeWrite: boolean;
+  probeDelete: boolean;
+  checkedAt: number;
+  linkedAt: number;
+  errorCode: string;
+  message: string;
+  hasLegacyPermission: boolean;
+  event?: 'status' | 'resume' | 'granted' | 'cancelled' | 'error' | 'permission_result';
+  cancelled?: boolean;
+  selectionError?: boolean;
+}
+
+type SafStatusListener = (payload: NativeSafStatusPayload) => void;
+
+const safStatusListeners = new Set<SafStatusListener>();
+let safBridgeHooksInstalled = false;
+let pendingSafPickerResolve: ((payload: NativeSafStatusPayload) => void) | null = null;
+let pendingSafPickerTimer: number | null = null;
+
+export function parseNativeSafStatus(
+  raw: string | Partial<NativeSafStatusPayload> | null | undefined
+): NativeSafStatusPayload | null {
+  if (!raw) return null;
+  let obj: Record<string, unknown>;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== 'object') return null;
+      obj = parsed as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  } else if (typeof raw === 'object') {
+    obj = raw as Record<string, unknown>;
+  } else {
+    return null;
+  }
+
+  const rawStatus = obj.status;
+  const hasRead = Boolean(obj.hasRead);
+  const hasWrite = Boolean(obj.hasWrite);
+  const treeUri = typeof obj.treeUri === 'string' ? obj.treeUri : '';
+  const linkedFlag = Boolean(obj.linked);
+
+  let status: SafFolderLinkState;
+  if (
+    rawStatus === 'linked' ||
+    rawStatus === 'unlinked' ||
+    rawStatus === 'permission_lost'
+  ) {
+    status = rawStatus;
+  } else if (linkedFlag && hasRead && hasWrite && treeUri) {
+    status = 'linked';
+  } else if (treeUri) {
+    status = 'permission_lost';
+  } else {
+    status = 'unlinked';
+  }
+
+  const validEvents = new Set([
+    'status',
+    'resume',
+    'granted',
+    'cancelled',
+    'error',
+    'permission_result',
+  ]);
+  const rawEvent = typeof obj.event === 'string' ? obj.event : undefined;
+
+  return {
+    status,
+    linked: status === 'linked' && (linkedFlag || (Boolean(treeUri) && hasRead && hasWrite)),
+    treeUri,
+    folderName: typeof obj.folderName === 'string' ? obj.folderName : '',
+    displayPath: typeof obj.displayPath === 'string' ? obj.displayPath : '',
+    hasRead,
+    hasWrite,
+    probeOk: Boolean(obj.probeOk),
+    probeRead: Boolean(obj.probeRead),
+    probeWrite: Boolean(obj.probeWrite),
+    probeDelete: Boolean(obj.probeDelete),
+    checkedAt:
+      typeof obj.checkedAt === 'number' && Number.isFinite(obj.checkedAt)
+        ? obj.checkedAt
+        : Date.now(),
+    linkedAt:
+      typeof obj.linkedAt === 'number' && Number.isFinite(obj.linkedAt)
+        ? obj.linkedAt
+        : 0,
+    errorCode: typeof obj.errorCode === 'string' ? obj.errorCode : '',
+    message: typeof obj.message === 'string' ? obj.message : '',
+    hasLegacyPermission:
+      typeof obj.hasLegacyPermission === 'boolean'
+        ? obj.hasLegacyPermission
+        : true,
+    event:
+      rawEvent && validEvents.has(rawEvent)
+        ? (rawEvent as NativeSafStatusPayload['event'])
+        : undefined,
+    cancelled: Boolean(obj.cancelled),
+    selectionError: Boolean(obj.selectionError),
+  };
+}
+
+function handleIncomingNativeSafPayload(raw: unknown): void {
+  const payload = parseNativeSafStatus(
+    raw as string | Partial<NativeSafStatusPayload> | null | undefined
+  );
+  if (!payload) return;
+
+  if (
+    pendingSafPickerResolve &&
+    (payload.event === 'granted' ||
+      payload.event === 'cancelled' ||
+      payload.event === 'error')
+  ) {
+    const resolveFn = pendingSafPickerResolve;
+    pendingSafPickerResolve = null;
+    if (pendingSafPickerTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(pendingSafPickerTimer);
+      pendingSafPickerTimer = null;
+    }
+    resolveFn(payload);
+  }
+
+  for (const listener of safStatusListeners) {
+    try {
+      listener(payload);
+    } catch {
+      // Never let a subscriber error break bridge delivery
+    }
+  }
+}
+
+export function ensureSafBridgeHooksInstalled(): void {
+  if (typeof window === 'undefined' || safBridgeHooksInstalled) return;
+  safBridgeHooksInstalled = true;
+
+  const win = window as Window & {
+    __esmartSafStatusChanged?: (payload: unknown) => void;
+    __esmartLastSafStatus?: unknown;
+  };
+  win.__esmartSafStatusChanged = (payload: unknown) => {
+    handleIncomingNativeSafPayload(payload);
+  };
+  window.addEventListener('esmart-saf-status-changed', (evt: Event) => {
+    const detail = (evt as CustomEvent<unknown>).detail;
+    if (detail) {
+      handleIncomingNativeSafPayload(detail);
+    }
+  });
+}
+
+export function subscribeSafFolderStatus(
+  listener: SafStatusListener
+): () => void {
+  ensureSafBridgeHooksInstalled();
+  safStatusListeners.add(listener);
+  return () => {
+    safStatusListeners.delete(listener);
+  };
+}
+
+export function readNativeSafStatusSnapshot(): NativeSafStatusPayload | null {
+  const bridge = getAndroidBridge();
+  if (bridge?.getSafFolderStatus) {
+    try {
+      return parseNativeSafStatus(bridge.getSafFolderStatus());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function hasNativeSafPicker(): boolean {
+  return Boolean(getAndroidBridge()?.openSafDirectoryPicker);
+}
+
+export function openNativeSafDirectoryPicker(
+  timeoutMs = 180000
+): Promise<NativeSafStatusPayload> {
+  ensureSafBridgeHooksInstalled();
+  const bridge = getAndroidBridge();
+  if (!bridge?.openSafDirectoryPicker) {
+    return Promise.reject(
+      new Error('Thiết bị chưa hỗ trợ mở trình chọn thư mục hệ thống Android SAF.')
+    );
+  }
+
+  if (pendingSafPickerTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(pendingSafPickerTimer);
+    pendingSafPickerTimer = null;
+  }
+  pendingSafPickerResolve = null;
+
+  return new Promise((resolve, reject) => {
+    pendingSafPickerResolve = resolve;
+    if (typeof window !== 'undefined') {
+      pendingSafPickerTimer = window.setTimeout(() => {
+        if (pendingSafPickerResolve === resolve) {
+          pendingSafPickerResolve = null;
+          pendingSafPickerTimer = null;
+          const fallback = readNativeSafStatusSnapshot();
+          if (fallback) {
+            resolve({ ...fallback, cancelled: true, event: 'cancelled' });
+          } else {
+            reject(
+              new Error('Hết thời gian chờ chọn thư mục hệ thống. Vui lòng thử lại.')
+            );
+          }
+        }
+      }, timeoutMs);
+    }
+
+    try {
+      const launched = bridge.openSafDirectoryPicker?.();
+      if (launched === false) {
+        if (pendingSafPickerTimer !== null && typeof window !== 'undefined') {
+          window.clearTimeout(pendingSafPickerTimer);
+          pendingSafPickerTimer = null;
+        }
+        pendingSafPickerResolve = null;
+        reject(
+          new Error('Không thể khởi chạy trình chọn thư mục hệ thống Android.')
+        );
+      }
+    } catch (err) {
+      if (pendingSafPickerTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(pendingSafPickerTimer);
+        pendingSafPickerTimer = null;
+      }
+      pendingSafPickerResolve = null;
+      reject(
+        err instanceof Error
+          ? err
+          : new Error('Lỗi mở trình chọn thư mục hệ thống Android.')
+      );
+    }
+  });
+}
+
 export function isDirectoryPickerSupported(): boolean {
   if (typeof window === 'undefined') return false;
+  if (hasNativeSafPicker()) return true;
   return (
     typeof (window as Window & { showDirectoryPicker?: unknown })
       .showDirectoryPicker === 'function'
@@ -432,25 +689,84 @@ async function ensureFolderPermission(
 
 export interface SystemStoragePermissionState {
   folderLinked: boolean;
+  folderLinkStatus: SafFolderLinkState;
   folderName: string | null;
+  folderPath: string | null;
   folderPermission: 'granted' | 'prompt' | 'denied' | 'unsupported';
+  hasRead: boolean;
+  hasWrite: boolean;
+  probeOk: boolean | null;
+  statusMessage: string | null;
+  errorCode: string | null;
   androidBridgeAvailable: boolean;
   androidStorageGranted: boolean | null;
 }
 
+export function mapNativeSafStatusToPermissionState(
+  saf: NativeSafStatusPayload
+): SystemStoragePermissionState {
+  const displayName = saf.folderName || saf.displayPath || null;
+  const displayPath = saf.displayPath || saf.folderName || null;
+  const folderPermission: 'granted' | 'prompt' | 'denied' | 'unsupported' =
+    saf.status === 'linked'
+      ? 'granted'
+      : saf.status === 'permission_lost'
+        ? 'denied'
+        : 'prompt';
+
+  return {
+    folderLinked: saf.status !== 'unlinked' && Boolean(saf.treeUri || displayPath),
+    folderLinkStatus: saf.status,
+    folderName: displayName,
+    folderPath: displayPath,
+    folderPermission,
+    hasRead: saf.hasRead,
+    hasWrite: saf.hasWrite,
+    probeOk: saf.status === 'unlinked' ? null : saf.probeOk,
+    statusMessage: saf.message || null,
+    errorCode: saf.errorCode || null,
+    androidBridgeAvailable: true,
+    androidStorageGranted: saf.status === 'linked',
+  };
+}
+
 export async function querySystemStoragePermission(): Promise<SystemStoragePermissionState> {
+  ensureSafBridgeHooksInstalled();
   const bridge = getAndroidBridge();
   const androidBridgeAvailable = Boolean(bridge);
+
+  // Native Android SAF (Android 10–16 & Xiaomi HyperOS): read real persisted URI + grant status
+  if (bridge?.getSafFolderStatus) {
+    const saf = readNativeSafStatusSnapshot();
+    if (saf) {
+      return mapNativeSafStatusToPermissionState(saf);
+    }
+  }
+
   const androidStorageGranted = bridge?.hasStoragePermission
     ? bridge.hasStoragePermission()
     : null;
 
   const handle = await getSavedDirectoryHandle();
   if (!handle) {
+    const fallbackStatus: SafFolderLinkState =
+      androidBridgeAvailable && androidStorageGranted === true
+        ? 'linked'
+        : 'unlinked';
     return {
       folderLinked: false,
+      folderLinkStatus: fallbackStatus,
       folderName: null,
+      folderPath: null,
       folderPermission: isDirectoryPickerSupported() ? 'prompt' : 'unsupported',
+      hasRead: Boolean(androidStorageGranted),
+      hasWrite: Boolean(androidStorageGranted),
+      probeOk: null,
+      statusMessage:
+        fallbackStatus === 'unlinked'
+          ? 'Chưa liên kết thư mục hệ thống. Nhấn "Chọn thư mục lưu trữ" để cấp quyền đọc/ghi.'
+          : null,
+      errorCode: fallbackStatus === 'unlinked' ? 'NO_URI' : null,
       androidBridgeAvailable,
       androidStorageGranted,
     };
@@ -466,25 +782,181 @@ export async function querySystemStoragePermission(): Promise<SystemStoragePermi
     }
   }
 
+  const folderLinkStatus: SafFolderLinkState =
+    folderPermission === 'granted' ? 'linked' : 'permission_lost';
+  const displayPath = formatBackupFolderLabel(handle.name);
+
   return {
     folderLinked: true,
+    folderLinkStatus,
     folderName: handle.name,
+    folderPath: displayPath,
     folderPermission,
+    hasRead: folderPermission === 'granted',
+    hasWrite: folderPermission === 'granted',
+    probeOk: folderPermission === 'granted' ? true : false,
+    statusMessage:
+      folderPermission === 'granted'
+        ? `Đã liên kết thư mục "${displayPath}" với đầy đủ quyền đọc & ghi.`
+        : `Quyền truy cập thư mục "${displayPath}" đã hết hiệu lực. Vui lòng cấp lại quyền.`,
+    errorCode: folderPermission === 'granted' ? null : 'PERMISSION_REVOKED',
     androidBridgeAvailable,
     androidStorageGranted,
   };
 }
 
+export async function verifySystemFolderReadWriteAccess(): Promise<SystemStoragePermissionState> {
+  const bridge = getAndroidBridge();
+  if (bridge?.verifySafFolderAccess) {
+    const raw = bridge.verifySafFolderAccess();
+    const saf = parseNativeSafStatus(raw);
+    if (saf) {
+      return mapNativeSafStatusToPermissionState(saf);
+    }
+  }
+
+  const handle = await getSavedDirectoryHandle();
+  if (!handle) {
+    return querySystemStoragePermission();
+  }
+
+  let granted = true;
+  if (handle.queryPermission) {
+    try {
+      granted = (await handle.queryPermission({ mode: 'readwrite' })) === 'granted';
+    } catch {
+      granted = false;
+    }
+  }
+  const displayPath = formatBackupFolderLabel(handle.name);
+  if (!granted) {
+    return {
+      folderLinked: true,
+      folderLinkStatus: 'permission_lost',
+      folderName: handle.name,
+      folderPath: displayPath,
+      folderPermission: 'denied',
+      hasRead: false,
+      hasWrite: false,
+      probeOk: false,
+      statusMessage: `Mất quyền đọc/ghi trên thư mục "${displayPath}". Nhấn "Cấp lại quyền".`,
+      errorCode: 'PERMISSION_REVOKED',
+      androidBridgeAvailable: Boolean(bridge),
+      androidStorageGranted: bridge?.hasStoragePermission
+        ? bridge.hasStoragePermission()
+        : null,
+    };
+  }
+
+  // Real create -> write -> read -> delete probe on web DirectoryHandle
+  const probeName = `.esmartpos_probe_${Date.now()}.tmp`;
+  const payload = `ESMARTPOS_OK_${Date.now()}`;
+  try {
+    const fh = await handle.getFileHandle(probeName, { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(payload);
+    await writable.close();
+    const file = await fh.getFile();
+    const actual = await file.text();
+    let deleteOk = false;
+    try {
+      await handle.removeEntry(probeName);
+      deleteOk = true;
+    } catch {
+      deleteOk = false;
+    }
+    const ok = actual === payload && deleteOk;
+    return {
+      folderLinked: true,
+      folderLinkStatus: ok ? 'linked' : 'permission_lost',
+      folderName: handle.name,
+      folderPath: displayPath,
+      folderPermission: ok ? 'granted' : 'denied',
+      hasRead: actual === payload,
+      hasWrite: true,
+      probeOk: ok,
+      statusMessage: ok
+        ? `Đã xác minh quyền tạo/đọc/ghi/xóa trên "${displayPath}".`
+        : `Thư mục "${displayPath}" không hoàn tất kiểm tra đọc/ghi/xóa.`,
+      errorCode: ok ? null : 'PROBE_FAILED',
+      androidBridgeAvailable: Boolean(bridge),
+      androidStorageGranted: bridge?.hasStoragePermission
+        ? bridge.hasStoragePermission()
+        : null,
+    };
+  } catch (err) {
+    try {
+      await handle.removeEntry(probeName);
+    } catch {
+      // Ignore cleanup errors
+    }
+    return {
+      folderLinked: true,
+      folderLinkStatus: 'permission_lost',
+      folderName: handle.name,
+      folderPath: displayPath,
+      folderPermission: 'denied',
+      hasRead: false,
+      hasWrite: false,
+      probeOk: false,
+      statusMessage:
+        err instanceof Error
+          ? err.message
+          : `Không thể ghi thử nghiệm vào thư mục "${displayPath}".`,
+      errorCode: 'PROBE_FAILED',
+      androidBridgeAvailable: Boolean(bridge),
+      androidStorageGranted: bridge?.hasStoragePermission
+        ? bridge.hasStoragePermission()
+        : null,
+    };
+  }
+}
+
 export async function requestSystemFolderReadWritePermission(): Promise<{
   granted: boolean;
+  cancelled?: boolean;
   folderName?: string;
+  folderPath?: string;
+  status?: SafFolderLinkState;
   message: string;
 }> {
   const bridge = getAndroidBridge();
+
+  // Android APK with real SAF ACTION_OPEN_DOCUMENT_TREE support
+  if (bridge?.openSafDirectoryPicker) {
+    const safResult = await openNativeSafDirectoryPicker();
+    if (safResult.cancelled) {
+      const stillValid = safResult.status === 'linked';
+      return {
+        granted: stillValid,
+        cancelled: true,
+        folderName: safResult.folderName || undefined,
+        folderPath: safResult.displayPath || undefined,
+        status: safResult.status,
+        message: stillValid
+          ? `Đã hủy đổi thư mục — vẫn giữ nguyên liên kết "${safResult.displayPath || safResult.folderName}".`
+          : 'Đã hủy chọn thư mục lưu trữ.',
+      };
+    }
+    const ok = safResult.status === 'linked' && !safResult.selectionError;
+    return {
+      granted: ok,
+      folderName: safResult.folderName || undefined,
+      folderPath: safResult.displayPath || undefined,
+      status: safResult.status,
+      message:
+        safResult.message ||
+        (ok
+          ? `Đã liên kết và xác minh quyền đọc/ghi cho "${safResult.displayPath || safResult.folderName}".`
+          : 'Không thể cấp quyền đọc/ghi cho thư mục vừa chọn.'),
+    };
+  }
+
   if (bridge?.requestStoragePermission) {
     const grantedNow = bridge.requestStoragePermission();
     return {
       granted: grantedNow,
+      status: grantedNow ? 'linked' : 'permission_lost',
       message: grantedNow
         ? 'Ứng dụng Android đã có quyền đọc và ghi tệp vào bộ nhớ máy.'
         : 'Đã gửi hộp thoại xin quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi nhấn kiểm tra lại.',
@@ -496,10 +968,13 @@ export async function requestSystemFolderReadWritePermission(): Promise<{
     try {
       const state = await existing.requestPermission({ mode: 'readwrite' });
       if (state === 'granted') {
+        const displayPath = formatBackupFolderLabel(existing.name);
         return {
           granted: true,
           folderName: existing.name,
-          message: `Đã cấp quyền đọc & ghi cho thư mục "${existing.name}".`,
+          folderPath: displayPath,
+          status: 'linked',
+          message: `Đã cấp quyền đọc & ghi cho thư mục "${displayPath}".`,
         };
       }
     } catch {
@@ -510,6 +985,7 @@ export async function requestSystemFolderReadWritePermission(): Promise<{
   if (!isDirectoryPickerSupported()) {
     return {
       granted: false,
+      status: 'unlinked',
       message:
         'Trình duyệt / WebView hiện tại không hỗ trợ chọn thư mục SAF trực tiếp; ứng dụng vẫn cho phép tải về và nhập file JSON bình thường.',
     };
@@ -517,11 +993,14 @@ export async function requestSystemFolderReadWritePermission(): Promise<{
 
   const handle = await pickAndSaveBackupDirectory();
   const ok = await ensureFolderPermission(handle, true);
+  const displayPath = formatBackupFolderLabel(handle.name);
   return {
     granted: ok,
     folderName: handle.name,
+    folderPath: displayPath,
+    status: ok ? 'linked' : 'permission_lost',
     message: ok
-      ? `Đã cấp quyền đọc & ghi cho thư mục "${formatBackupFolderLabel(handle.name)}".`
+      ? `Đã cấp quyền đọc & ghi cho thư mục "${displayPath}".`
       : 'Bạn chưa cấp quyền ghi cho thư mục vừa chọn.',
   };
 }
@@ -978,10 +1457,35 @@ export async function createBackupSnapshot(params: {
 
   const byteSize = new TextEncoder().encode(jsonText).byteLength;
 
-  // 4. Write to device folder (if user granted SAF / showDirectoryPicker handle)
+  // 4. Write to device folder (Android Native SAF first, otherwise web showDirectoryPicker handle)
   let writtenToDeviceFolder = false;
+  const bridge = getAndroidBridge();
+  const nativeSaf = bridge?.saveJsonToSafBackup
+    ? readNativeSafStatusSnapshot()
+    : null;
   const dirHandle = await getSavedDirectoryHandle();
-  if (dirHandle) {
+
+  if (bridge?.saveJsonToSafBackup && nativeSaf?.status === 'linked') {
+    try {
+      const saveRes = bridge.saveJsonToSafBackup(fileName, jsonText) || '';
+      if (saveRes.startsWith('OK:')) {
+        writtenToDeviceFolder = true;
+        if (bridge.saveBlobToSafImage) {
+          for (const rec of existingImageMap.values()) {
+            const shortName = rec.path.replace(/^Images\//, '');
+            try {
+              const b64 = await blobToBase64Data(rec.blob);
+              bridge.saveBlobToSafImage(b64, shortName, rec.mimeType || 'image/jpeg');
+            } catch {
+              // Individual image copy error shouldn't abort JSON backup
+            }
+          }
+        }
+      }
+    } catch {
+      writtenToDeviceFolder = false;
+    }
+  } else if (dirHandle) {
     try {
       const granted = await ensureFolderPermission(
         dirHandle,
@@ -1055,14 +1559,22 @@ export async function createBackupSnapshot(params: {
     for (const old of toRemove) {
       await idbDelete(STORE_BACKUPS, old.id);
       prunedIds.push(old.id);
-      if (writtenToDeviceFolder && dirHandle) {
-        try {
-          const { databaseDir } = await resolveBackupSubdirs(dirHandle, {
-            create: false,
-          });
-          await databaseDir.removeEntry(old.fileName);
-        } catch {
-          // Ignore missing files on disk
+      if (writtenToDeviceFolder) {
+        if (bridge?.deleteSafBackupFile && nativeSaf?.status === 'linked') {
+          try {
+            bridge.deleteSafBackupFile(old.fileName);
+          } catch {
+            // Ignore missing file on SAF
+          }
+        } else if (dirHandle) {
+          try {
+            const { databaseDir } = await resolveBackupSubdirs(dirHandle, {
+              create: false,
+            });
+            await databaseDir.removeEntry(old.fileName);
+          } catch {
+            // Ignore missing files on disk
+          }
         }
       }
     }
@@ -1082,6 +1594,21 @@ export async function deleteBackupRecords(
 
   for (const record of recordsToDelete) {
     await idbDelete(STORE_BACKUPS, record.id);
+  }
+
+  const bridge = getAndroidBridge();
+  const nativeSaf = bridge?.deleteSafBackupFile
+    ? readNativeSafStatusSnapshot()
+    : null;
+  if (bridge?.deleteSafBackupFile && nativeSaf?.status === 'linked') {
+    for (const record of recordsToDelete) {
+      try {
+        bridge.deleteSafBackupFile(record.fileName);
+      } catch {
+        // Ignore if already deleted on SAF
+      }
+    }
+    return;
   }
 
   const dirHandle = await getSavedDirectoryHandle();
@@ -1186,7 +1713,15 @@ export async function deleteBackupImages(
   // 1. Check Android storage permission & linked SAF / directory handle permission before touching disk
   const bridge = getAndroidBridge();
   let androidStoragePermitted = true;
-  if (bridge?.hasStoragePermission) {
+  if (bridge?.getSafFolderStatus) {
+    const saf = readNativeSafStatusSnapshot();
+    androidStoragePermitted = saf?.status === 'linked';
+    if (!androidStoragePermitted && saf?.status === 'permission_lost') {
+      result.permissionWarning =
+        saf.message ||
+        'Quyền truy cập thư mục hệ thống đã mất. Ảnh chỉ được xóa khỏi kho nội bộ của ứng dụng.';
+    }
+  } else if (bridge?.hasStoragePermission) {
     androidStoragePermitted = Boolean(bridge.hasStoragePermission());
     if (
       !androidStoragePermitted &&
@@ -1529,6 +2064,148 @@ export async function readBackupFilesFromSystemFolder(): Promise<{
   legacyImportedCount: number;
   legacyImageCount: number;
 }> {
+  const bridge = getAndroidBridge();
+  if (bridge?.listSafBackupJsonFiles) {
+    const safStatus = readNativeSafStatusSnapshot();
+    if (!safStatus || safStatus.status === 'unlinked') {
+      throw new Error(
+        'Chưa liên kết thư mục hệ thống. Vui lòng nhấn "Chọn thư mục lưu trữ" để cấp quyền đọc/ghi.'
+      );
+    }
+    if (safStatus.status === 'permission_lost') {
+      throw new Error(
+        safStatus.message ||
+          'Mất quyền truy cập thư mục hệ thống đã liên kết. Vui lòng nhấn "Cấp lại quyền".'
+      );
+    }
+
+    const rawRes = bridge.listSafBackupJsonFiles();
+    let parsedRes: {
+      ok?: boolean;
+      error?: string;
+      imageCount?: number;
+      legacyFoundCount?: number;
+      legacyImageCount?: number;
+      files?: Array<{
+        fileName?: string;
+        lastModified?: number;
+        size?: number;
+        content?: string;
+        legacy?: boolean;
+      }>;
+    };
+    try {
+      parsedRes = JSON.parse(rawRes || '{}');
+    } catch {
+      throw new Error('Không thể phân tích danh sách tệp từ thư mục SAF Android.');
+    }
+
+    if (!parsedRes.ok) {
+      throw new Error(
+        parsedRes.error ||
+          'Không thể đọc thư mục hệ thống đã liên kết. Vui lòng kiểm tra lại quyền truy cập.'
+      );
+    }
+
+    const existingRecords = await listBackupRecords();
+    const existingNames = new Set(existingRecords.map((r) => r.fileName));
+    const existingIds = new Set(existingRecords.map((r) => r.id));
+
+    const files = Array.isArray(parsedRes.files) ? parsedRes.files : [];
+    let importedCount = 0;
+    let legacyImportedCount = 0;
+
+    for (const file of files) {
+      const name = typeof file.fileName === 'string' ? file.fileName.trim() : '';
+      const rawText = typeof file.content === 'string' ? file.content : '';
+      if (!name || !rawText || !name.toLowerCase().endsWith('.json')) continue;
+      if (existingNames.has(name)) continue;
+
+      try {
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        const lastMod =
+          typeof file.lastModified === 'number' && file.lastModified > 0
+            ? file.lastModified
+            : Date.now();
+        const recordId =
+          typeof parsed.backupId === 'string'
+            ? parsed.backupId
+            : `disk_${lastMod}_${name}`;
+        if (existingIds.has(recordId)) continue;
+
+        let receiptCount = 0;
+        let imageCount = 0;
+        let encrypted = false;
+        let checksumSha256 = '';
+        let createdAt = new Date(lastMod).toISOString();
+        let trigger: BackupTriggerType = 'manual';
+
+        if (parsed.schemaVersion === 2 && parsed.encrypted === true) {
+          encrypted = true;
+          checksumSha256 =
+            typeof parsed.checksumSha256 === 'string'
+              ? parsed.checksumSha256
+              : await sha256Hex(rawText);
+          if (typeof parsed.createdAt === 'string') createdAt = parsed.createdAt;
+          if (typeof parsed.trigger === 'string') {
+            trigger = parsed.trigger as BackupTriggerType;
+          }
+        } else {
+          const validated = await parseAndValidateBackupJson(rawText);
+          receiptCount = validated.history.length;
+          imageCount = validated.imageFiles
+            ? Object.keys(validated.imageFiles).length
+            : 0;
+          checksumSha256 =
+            typeof parsed.checksumSha256 === 'string'
+              ? parsed.checksumSha256
+              : await sha256Hex(rawText);
+          if (validated.createdAt) createdAt = validated.createdAt;
+          if (typeof parsed.trigger === 'string') {
+            trigger = parsed.trigger as BackupTriggerType;
+          }
+        }
+
+        const record: BackupRecord = {
+          id: recordId,
+          fileName: name,
+          createdAt,
+          trigger,
+          receiptCount,
+          imageCount,
+          byteSize: new TextEncoder().encode(rawText).byteLength,
+          encrypted,
+          checksumSha256,
+          jsonText: rawText,
+          writtenToDeviceFolder: true,
+        };
+        await idbPut(STORE_BACKUPS, record);
+        existingIds.add(recordId);
+        existingNames.add(name);
+        importedCount += 1;
+        if (file.legacy) legacyImportedCount += 1;
+      } catch {
+        // Skip invalid or unrelated JSON files
+      }
+    }
+
+    return {
+      totalFoundOnDisk: files.length,
+      importedCount,
+      imageCountOnDisk:
+        typeof parsedRes.imageCount === 'number' ? parsedRes.imageCount : 0,
+      legacyFoundCount:
+        typeof parsedRes.legacyFoundCount === 'number'
+          ? parsedRes.legacyFoundCount
+          : 0,
+      legacyImportedCount,
+      legacyImageCount:
+        typeof parsedRes.legacyImageCount === 'number'
+          ? parsedRes.legacyImageCount
+          : 0,
+    };
+  }
+
   const dirHandle = await getSavedDirectoryHandle();
   if (!dirHandle) {
     throw new Error(
@@ -1769,17 +2446,29 @@ export async function downloadBackupJsonToDevice(
   // Save directly via MediaStore.Downloads (or legacy public Downloads) through AndroidPosBridge, preserving filename and JSON content.
   if (bridge) {
     let savedToSaf = false;
-    const dirHandle = await getSavedDirectoryHandle();
-    if (dirHandle) {
+    const nativeSaf = bridge.saveJsonToSafBackup
+      ? readNativeSafStatusSnapshot()
+      : null;
+    if (bridge.saveJsonToSafBackup && nativeSaf?.status === 'linked') {
       try {
-        const granted = await ensureFolderPermission(dirHandle, false);
-        if (granted) {
-          const { databaseDir } = await resolveBackupSubdirs(dirHandle);
-          await writeTextFile(databaseDir, fileName, jsonText);
-          savedToSaf = true;
-        }
+        const safRes = bridge.saveJsonToSafBackup(fileName, jsonText) || '';
+        savedToSaf = safRes.startsWith('OK:');
       } catch {
-        // Ignore SAF fallback error
+        savedToSaf = false;
+      }
+    } else {
+      const dirHandle = await getSavedDirectoryHandle();
+      if (dirHandle) {
+        try {
+          const granted = await ensureFolderPermission(dirHandle, false);
+          if (granted) {
+            const { databaseDir } = await resolveBackupSubdirs(dirHandle);
+            await writeTextFile(databaseDir, fileName, jsonText);
+            savedToSaf = true;
+          }
+        } catch {
+          // Ignore SAF fallback error
+        }
       }
     }
 

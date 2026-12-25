@@ -1,20 +1,25 @@
 package com.esmartpos.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -23,11 +28,13 @@ import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.WebView;
+import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -35,14 +42,33 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_STORAGE_PERMISSION = 4102;
+    private static final int REQ_OPEN_DOCUMENT_TREE = 4103;
+
+    private static final String SAF_PREFS_NAME = "esmartpos_saf_prefs";
+    private static final String KEY_SAF_TREE_URI = "saf_tree_uri";
+    private static final String KEY_SAF_TREE_NAME = "saf_tree_name";
+    private static final String KEY_SAF_TREE_PATH = "saf_tree_path";
+    private static final String KEY_SAF_LINKED_AT = "saf_linked_at";
+    private static final String KEY_SAF_LAST_ERROR = "saf_last_error";
+
+    private static final String APP_STORAGE_FOLDER = "E-SMART_POS";
+    private static final String LEGACY_STORAGE_FOLDER = "XanhSM_POS";
+    private static final String BACKUP_SUBFOLDER = "Backup";
+    private static final String BACKUP_DATABASE_SUBFOLDER = "Database";
+    private static final String BACKUP_IMAGES_SUBFOLDER = "Images";
+
     private volatile boolean apkDownloadCancelled = false;
     private volatile boolean apkDownloadInProgress = false;
+    private volatile boolean safPickerOpen = false;
+    private volatile boolean hasResumedOnce = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -97,6 +123,757 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (!hasResumedOnce) {
+            hasResumedOnce = true;
+            return;
+        }
+        // Re-check persisted SAF status on resume (e.g., returning from Android Settings)
+        // and push immediately to WebView without reloading the app or prompting again.
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject status = evaluateSafFolderStatus(false);
+                    emitSafStatusToWebView(status, "resume");
+                } catch (Exception ignored) {
+                    // Never crash on resume check
+                }
+            }
+        }).start();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_OPEN_DOCUMENT_TREE) {
+            safPickerOpen = false;
+            handleOpenDocumentTreeResult(resultCode, data);
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+        int requestCode,
+        @NonNull String[] permissions,
+        @NonNull int[] grantResults
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE_PERMISSION) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        JSONObject status = evaluateSafFolderStatus(false);
+                        emitSafStatusToWebView(status, "permission_result");
+                    } catch (Exception ignored) {
+                        // Ignore
+                    }
+                }
+            }).start();
+        }
+    }
+
+    private SharedPreferences getSafPrefs() {
+        return getSharedPreferences(SAF_PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    private static String extractReadableFolderPath(Uri treeUri) {
+        if (treeUri == null) return "";
+        try {
+            String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (!TextUtils.isEmpty(treeDocId)) {
+                int colonIdx = treeDocId.indexOf(':');
+                if (colonIdx >= 0) {
+                    String volume = treeDocId.substring(0, colonIdx);
+                    String relPath = treeDocId.substring(colonIdx + 1)
+                        .replaceAll("^/+|/+$", "");
+                    if ("primary".equalsIgnoreCase(volume)) {
+                        return relPath.isEmpty() ? "Bộ nhớ trong" : relPath;
+                    }
+                    return relPath.isEmpty() ? volume : (volume + "/" + relPath);
+                }
+                return treeDocId;
+            }
+        } catch (Exception ignored) {
+            // Fall through to segment parsing
+        }
+        String last = treeUri.getLastPathSegment();
+        return last != null ? last : treeUri.toString();
+    }
+
+    private static String extractFolderNameFromPath(String displayPath, String fallback) {
+        if (TextUtils.isEmpty(displayPath)) return fallback;
+        String trimmed = displayPath.trim().replace('\\', '/').replaceAll("/+$", "");
+        int idx = trimmed.lastIndexOf('/');
+        String name = idx >= 0 ? trimmed.substring(idx + 1).trim() : trimmed;
+        return name.isEmpty() ? fallback : name;
+    }
+
+    private String queryDocumentDisplayName(Uri treeUri, String docId) {
+        Cursor cursor = null;
+        try {
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+            cursor = getContentResolver().query(
+                docUri,
+                new String[] {
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                },
+                null,
+                null,
+                null
+            );
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                if (nameIdx >= 0) {
+                    String displayName = cursor.getString(nameIdx);
+                    if (!TextUtils.isEmpty(displayName)) {
+                        return displayName.trim();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {
+                    // Ignore close error
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean verifyTreeRootExists(Uri treeUri, String[] outDisplayName) {
+        Cursor cursor = null;
+        try {
+            String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (TextUtils.isEmpty(treeDocId)) return false;
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+            cursor = getContentResolver().query(
+                docUri,
+                new String[] {
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                },
+                null,
+                null,
+                null
+            );
+            if (cursor != null && cursor.moveToFirst()) {
+                int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                if (mimeIdx >= 0) {
+                    String mime = cursor.getString(mimeIdx);
+                    if (mime != null && !DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                        return false;
+                    }
+                }
+                if (outDisplayName != null && outDisplayName.length > 0) {
+                    int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                    if (nameIdx >= 0) {
+                        outDisplayName[0] = cursor.getString(nameIdx);
+                    }
+                }
+                return true;
+            }
+            return false;
+        } catch (SecurityException se) {
+            return false;
+        } catch (IllegalArgumentException iae) {
+            return false;
+        } catch (Exception ex) {
+            return false;
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {
+                    // Ignore close error
+                }
+            }
+        }
+    }
+
+    private UriPermission findPersistedPermission(Uri targetUri) {
+        if (targetUri == null) return null;
+        try {
+            List<UriPermission> perms = getContentResolver().getPersistedUriPermissions();
+            if (perms == null) return null;
+            String targetStr = targetUri.toString();
+            for (UriPermission perm : perms) {
+                if (perm != null && perm.getUri() != null && targetStr.equals(perm.getUri().toString())) {
+                    return perm;
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    private Uri tryRecoverPersistedTreeUri() {
+        try {
+            List<UriPermission> perms = getContentResolver().getPersistedUriPermissions();
+            if (perms == null) return null;
+            Uri bestReadWrite = null;
+            long bestTime = -1L;
+            for (UriPermission perm : perms) {
+                if (perm == null || perm.getUri() == null) continue;
+                if (!perm.isReadPermission() || !perm.isWritePermission()) continue;
+                Uri candidate = perm.getUri();
+                if (!DocumentsContract.isTreeUri(candidate)) continue;
+                if (perm.getPersistedTime() >= bestTime) {
+                    bestTime = perm.getPersistedTime();
+                    bestReadWrite = candidate;
+                }
+            }
+            return bestReadWrite;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String findChildDocId(Uri treeUri, String parentDocId, String targetName, boolean expectDir) {
+        Cursor cursor = null;
+        try {
+            Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
+            cursor = getContentResolver().query(
+                childrenUri,
+                new String[] {
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                },
+                null,
+                null,
+                null
+            );
+            if (cursor == null) return null;
+            int idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            while (cursor.moveToNext()) {
+                if (idIdx < 0 || nameIdx < 0) continue;
+                String name = cursor.getString(nameIdx);
+                if (!targetName.equals(name)) continue;
+                String mime = mimeIdx >= 0 ? cursor.getString(mimeIdx) : "";
+                boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+                if (isDir == expectDir) {
+                    return cursor.getString(idIdx);
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {
+                    // Ignore
+                }
+            }
+        }
+        return null;
+    }
+
+    private String ensureChildDirectoryId(Uri treeUri, String parentDocId, String dirName, boolean create) {
+        String existingId = findChildDocId(treeUri, parentDocId, dirName, true);
+        if (!TextUtils.isEmpty(existingId)) {
+            return existingId;
+        }
+        if (!create) return null;
+        try {
+            Uri parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId);
+            Uri created = DocumentsContract.createDocument(
+                getContentResolver(),
+                parentUri,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                dirName
+            );
+            if (created != null) {
+                return DocumentsContract.getDocumentId(created);
+            }
+        } catch (Exception ignored) {
+            // Re-check in case HyperOS created the dir despite returning null/error
+            return findChildDocId(treeUri, parentDocId, dirName, true);
+        }
+        return null;
+    }
+
+    private String resolveBackupDatabaseDocId(Uri treeUri, String rootFolderName, boolean create) {
+        String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+        if (TextUtils.isEmpty(treeDocId)) return null;
+        String safeName = rootFolderName == null ? "" : rootFolderName.trim();
+        if (LEGACY_STORAGE_FOLDER.equals(safeName)) {
+            return null;
+        }
+        String backupDocId;
+        if (BACKUP_SUBFOLDER.equals(safeName)) {
+            backupDocId = treeDocId;
+        } else if (BACKUP_DATABASE_SUBFOLDER.equals(safeName)) {
+            return treeDocId;
+        } else if (APP_STORAGE_FOLDER.equals(safeName)) {
+            backupDocId = ensureChildDirectoryId(treeUri, treeDocId, BACKUP_SUBFOLDER, create);
+        } else {
+            String appDocId = ensureChildDirectoryId(treeUri, treeDocId, APP_STORAGE_FOLDER, create);
+            if (TextUtils.isEmpty(appDocId)) return null;
+            backupDocId = ensureChildDirectoryId(treeUri, appDocId, BACKUP_SUBFOLDER, create);
+        }
+        if (TextUtils.isEmpty(backupDocId)) return null;
+        return ensureChildDirectoryId(treeUri, backupDocId, BACKUP_DATABASE_SUBFOLDER, create);
+    }
+
+    private String resolveBackupImagesDocId(Uri treeUri, String rootFolderName, boolean create) {
+        String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+        if (TextUtils.isEmpty(treeDocId)) return null;
+        String safeName = rootFolderName == null ? "" : rootFolderName.trim();
+        if (LEGACY_STORAGE_FOLDER.equals(safeName)) {
+            return null;
+        }
+        String backupDocId;
+        if (BACKUP_SUBFOLDER.equals(safeName)) {
+            backupDocId = treeDocId;
+        } else if (APP_STORAGE_FOLDER.equals(safeName)) {
+            backupDocId = ensureChildDirectoryId(treeUri, treeDocId, BACKUP_SUBFOLDER, create);
+        } else {
+            String appDocId = ensureChildDirectoryId(treeUri, treeDocId, APP_STORAGE_FOLDER, create);
+            if (TextUtils.isEmpty(appDocId)) return null;
+            backupDocId = ensureChildDirectoryId(treeUri, appDocId, BACKUP_SUBFOLDER, create);
+        }
+        if (TextUtils.isEmpty(backupDocId)) return null;
+        return ensureChildDirectoryId(treeUri, backupDocId, BACKUP_IMAGES_SUBFOLDER, create);
+    }
+
+    private static byte[] readAllBytes(InputStream in) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            bos.write(buf, 0, read);
+        }
+        return bos.toByteArray();
+    }
+
+    private boolean[] runSafIoProbe(Uri treeUri, String[] outError) {
+        // Returns [writeOk, readOk, deleteOk]
+        boolean writeOk = false;
+        boolean readOk = false;
+        boolean deleteOk = false;
+        Uri probeDocUri = null;
+        ContentResolver resolver = getContentResolver();
+        try {
+            String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+            Uri parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+            String stamp = String.valueOf(System.currentTimeMillis());
+            String probeFileName = ".esmartpos_saf_probe_" + stamp + ".tmp";
+            String expectedPayload = "ESMARTPOS_SAF_OK_" + stamp;
+
+            probeDocUri = DocumentsContract.createDocument(
+                resolver,
+                parentUri,
+                "text/plain",
+                probeFileName
+            );
+            if (probeDocUri == null) {
+                if (outError != null && outError.length > 0) {
+                    outError[0] = "Không thể tạo tệp thử nghiệm trong thư mục đã chọn.";
+                }
+                return new boolean[] { false, false, false };
+            }
+
+            try (OutputStream os = resolver.openOutputStream(probeDocUri, "wt")) {
+                if (os == null) {
+                    throw new IllegalStateException("Không mở được luồng ghi vào thư mục đã chọn.");
+                }
+                os.write(expectedPayload.getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                writeOk = true;
+            }
+
+            try (InputStream is = resolver.openInputStream(probeDocUri)) {
+                if (is == null) {
+                    throw new IllegalStateException("Không mở được luồng đọc từ thư mục đã chọn.");
+                }
+                String actualPayload = new String(readAllBytes(is), StandardCharsets.UTF_8);
+                readOk = expectedPayload.equals(actualPayload);
+            }
+
+            try {
+                deleteOk = DocumentsContract.deleteDocument(resolver, probeDocUri);
+                probeDocUri = null;
+            } catch (Exception delEx) {
+                deleteOk = false;
+            }
+        } catch (SecurityException se) {
+            if (outError != null && outError.length > 0) {
+                outError[0] = "Hệ thống đã thu hồi quyền truy cập thư mục đã chọn. Vui lòng cấp lại quyền.";
+            }
+        } catch (Exception ex) {
+            if (outError != null && outError.length > 0) {
+                String msg = ex.getMessage();
+                outError[0] = msg != null && !msg.trim().isEmpty()
+                    ? msg
+                    : "Không thể xác minh quyền tạo/đọc/ghi/xóa trên thư mục đã chọn.";
+            }
+        } finally {
+            if (probeDocUri != null) {
+                try {
+                    DocumentsContract.deleteDocument(resolver, probeDocUri);
+                } catch (Exception ignored) {
+                    // Best-effort cleanup
+                }
+            }
+        }
+        return new boolean[] { writeOk, readOk, deleteOk };
+    }
+
+    private JSONObject evaluateSafFolderStatus(boolean runWriteProbe) {
+        JSONObject out = new JSONObject();
+        SharedPreferences prefs = getSafPrefs();
+        String savedUriStr = prefs.getString(KEY_SAF_TREE_URI, "");
+        String savedName = prefs.getString(KEY_SAF_TREE_NAME, "");
+        String savedPath = prefs.getString(KEY_SAF_TREE_PATH, "");
+        long linkedAt = prefs.getLong(KEY_SAF_LINKED_AT, 0L);
+
+        // If SharedPreferences was cleared but Android still holds a valid persisted read/write tree URI, recover it automatically.
+        if (TextUtils.isEmpty(savedUriStr)) {
+            Uri recovered = tryRecoverPersistedTreeUri();
+            if (recovered != null) {
+                String[] queriedName = new String[] { null };
+                if (verifyTreeRootExists(recovered, queriedName)) {
+                    savedUriStr = recovered.toString();
+                    savedPath = extractReadableFolderPath(recovered);
+                    savedName = !TextUtils.isEmpty(queriedName[0])
+                        ? queriedName[0].trim()
+                        : extractFolderNameFromPath(savedPath, "Thư mục đã chọn");
+                    linkedAt = System.currentTimeMillis();
+                    prefs.edit()
+                        .putString(KEY_SAF_TREE_URI, savedUriStr)
+                        .putString(KEY_SAF_TREE_NAME, savedName)
+                        .putString(KEY_SAF_TREE_PATH, savedPath)
+                        .putLong(KEY_SAF_LINKED_AT, linkedAt)
+                        .putString(KEY_SAF_LAST_ERROR, "")
+                        .commit();
+                }
+            }
+        }
+
+        try {
+            out.put("checkedAt", System.currentTimeMillis());
+            out.put("hasLegacyPermission", hasLegacyStoragePermission());
+
+            if (TextUtils.isEmpty(savedUriStr)) {
+                out.put("status", "unlinked");
+                out.put("linked", false);
+                out.put("treeUri", "");
+                out.put("folderName", "");
+                out.put("displayPath", "");
+                out.put("hasRead", false);
+                out.put("hasWrite", false);
+                out.put("probeOk", false);
+                out.put("probeRead", false);
+                out.put("probeWrite", false);
+                out.put("probeDelete", false);
+                out.put("linkedAt", 0L);
+                out.put("errorCode", "NO_URI");
+                out.put("message", "Chưa liên kết thư mục hệ thống. Nhấn \"Chọn thư mục lưu trữ\" để cấp quyền đọc/ghi.");
+                return out;
+            }
+
+            Uri treeUri = Uri.parse(savedUriStr);
+            if (TextUtils.isEmpty(savedPath)) {
+                savedPath = extractReadableFolderPath(treeUri);
+            }
+            if (TextUtils.isEmpty(savedName)) {
+                savedName = extractFolderNameFromPath(savedPath, "Thư mục đã chọn");
+            }
+
+            UriPermission perm = findPersistedPermission(treeUri);
+            boolean hasRead = perm != null && perm.isReadPermission();
+            boolean hasWrite = perm != null && perm.isWritePermission();
+
+            out.put("treeUri", savedUriStr);
+            out.put("folderName", savedName);
+            out.put("displayPath", savedPath);
+            out.put("hasRead", hasRead);
+            out.put("hasWrite", hasWrite);
+            out.put("linkedAt", linkedAt);
+
+            if (!hasRead || !hasWrite) {
+                String errCode = (hasRead && !hasWrite) ? "READ_ONLY" : "PERMISSION_REVOKED";
+                String msg = (hasRead && !hasWrite)
+                    ? "Thư mục \"" + savedPath + "\" chỉ còn quyền đọc (thiếu quyền ghi). Vui lòng cấp lại quyền."
+                    : "Quyền truy cập thư mục \"" + savedPath + "\" đã hết hiệu lực hoặc bị thu hồi. Vui lòng cấp lại quyền.";
+                out.put("status", "permission_lost");
+                out.put("linked", false);
+                out.put("probeOk", false);
+                out.put("probeRead", false);
+                out.put("probeWrite", false);
+                out.put("probeDelete", false);
+                out.put("errorCode", errCode);
+                out.put("message", msg);
+                return out;
+            }
+
+            String[] liveName = new String[] { null };
+            boolean rootExists = verifyTreeRootExists(treeUri, liveName);
+            if (!rootExists) {
+                out.put("status", "permission_lost");
+                out.put("linked", false);
+                out.put("probeOk", false);
+                out.put("probeRead", false);
+                out.put("probeWrite", false);
+                out.put("probeDelete", false);
+                out.put("errorCode", "URI_NOT_FOUND");
+                out.put("message", "Thư mục \"" + savedPath + "\" không còn tồn tại hoặc không thể truy cập. Vui lòng chọn lại thư mục.");
+                return out;
+            }
+
+            if (!TextUtils.isEmpty(liveName[0]) && !liveName[0].trim().equals(savedName)) {
+                savedName = liveName[0].trim();
+                out.put("folderName", savedName);
+                prefs.edit().putString(KEY_SAF_TREE_NAME, savedName).apply();
+            }
+
+            if (runWriteProbe) {
+                String[] probeErr = new String[] { "" };
+                boolean[] probe = runSafIoProbe(treeUri, probeErr);
+                boolean probeOk = probe[0] && probe[1];
+                out.put("probeWrite", probe[0]);
+                out.put("probeRead", probe[1]);
+                out.put("probeDelete", probe[2]);
+                out.put("probeOk", probeOk);
+                if (!probeOk) {
+                    String errMsg = !TextUtils.isEmpty(probeErr[0])
+                        ? probeErr[0]
+                        : "Không thể đọc/ghi vào thư mục \"" + savedPath + "\". Vui lòng cấp lại quyền hoặc chọn thư mục khác.";
+                    prefs.edit().putString(KEY_SAF_LAST_ERROR, errMsg).apply();
+                    out.put("status", "permission_lost");
+                    out.put("linked", false);
+                    out.put("errorCode", "PROBE_FAILED");
+                    out.put("message", errMsg);
+                    return out;
+                }
+                prefs.edit().putString(KEY_SAF_LAST_ERROR, "").commit();
+            } else {
+                // Fast check without spawning a temp file on every render
+                out.put("probeWrite", true);
+                out.put("probeRead", true);
+                out.put("probeDelete", true);
+                out.put("probeOk", true);
+            }
+
+            out.put("status", "linked");
+            out.put("linked", true);
+            out.put("errorCode", "");
+            out.put("message", "Đã liên kết thư mục \"" + savedPath + "\" với đầy đủ quyền đọc & ghi.");
+            return out;
+        } catch (Exception ex) {
+            try {
+                out.put("status", "permission_lost");
+                out.put("linked", false);
+                out.put("probeOk", false);
+                out.put("errorCode", "PROBE_FAILED");
+                out.put("message", ex.getMessage() != null ? ex.getMessage() : "Lỗi kiểm tra quyền thư mục hệ thống.");
+            } catch (Exception ignored) {
+                // Ignore JSON error
+            }
+            return out;
+        }
+    }
+
+    private void emitSafStatusToWebView(final JSONObject statusObj, final String eventType) {
+        if (statusObj == null) return;
+        try {
+            statusObj.put("event", eventType != null ? eventType : "status");
+        } catch (Exception ignored) {
+            // Ignore
+        }
+        final String payloadJson = statusObj.toString();
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (getBridge() == null || getBridge().getWebView() == null) return;
+                String quotedPayload = JSONObject.quote(payloadJson);
+                String js =
+                    "(function(){try{var p=JSON.parse(" + quotedPayload + ");"
+                        + "window.__esmartLastSafStatus=p;"
+                        + "if(typeof window.__esmartSafStatusChanged==='function'){window.__esmartSafStatusChanged(p);}"
+                        + "window.dispatchEvent(new CustomEvent('esmart-saf-status-changed',{detail:p}));"
+                        + "}catch(e){}})();";
+                getBridge().getWebView().evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    private void handleOpenDocumentTreeResult(final int resultCode, final Intent data) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+                        // User cancelled folder selection — keep any previously valid persisted URI intact!
+                        JSONObject current = evaluateSafFolderStatus(false);
+                        current.put("cancelled", true);
+                        emitSafStatusToWebView(current, "cancelled");
+                        return;
+                    }
+
+                    Uri treeUri = data.getData();
+                    String previousUriStr = getSafPrefs().getString(KEY_SAF_TREE_URI, "");
+
+                    int rawFlags = data.getFlags();
+                    int takeFlags = rawFlags & (
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    );
+                    // Xiaomi HyperOS / OEM pickers occasionally omit flag bits in result Intent despite granting tree access.
+                    if (takeFlags == 0) {
+                        takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                    }
+
+                    boolean persisted = false;
+                    String persistError = "";
+                    try {
+                        getContentResolver().takePersistableUriPermission(treeUri, takeFlags);
+                        persisted = true;
+                    } catch (SecurityException se) {
+                        // Retry explicitly with READ | WRITE in case rawFlags omitted one bit or HyperOS quirked
+                        try {
+                            getContentResolver().takePersistableUriPermission(
+                                treeUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            );
+                            persisted = true;
+                        } catch (Exception se2) {
+                            persistError = se2.getMessage() != null ? se2.getMessage() : se.getMessage();
+                        }
+                    } catch (Exception ex) {
+                        persistError = ex.getMessage();
+                    }
+
+                    if (!persisted) {
+                        JSONObject fail = evaluateSafFolderStatus(false);
+                        fail.put("selectionError", true);
+                        fail.put("errorCode", "NOT_PERSISTABLE");
+                        fail.put(
+                            "message",
+                            "Không thể lưu quyền lâu dài cho thư mục vừa chọn"
+                                + (!TextUtils.isEmpty(persistError) ? " (" + persistError + ")" : "")
+                                + ". Trên Xiaomi HyperOS, hãy chọn thư mục trong Bộ nhớ trong (ví dụ: Documents) bằng trình quản lý Tệp hệ thống."
+                        );
+                        emitSafStatusToWebView(fail, "error");
+                        return;
+                    }
+
+                    // Run real create/write/read/delete probe on the newly chosen folder BEFORE replacing old link
+                    String[] probeErr = new String[] { "" };
+                    boolean[] probe = runSafIoProbe(treeUri, probeErr);
+                    if (!probe[0] || !probe[1]) {
+                        try {
+                            getContentResolver().releasePersistableUriPermission(
+                                treeUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            );
+                        } catch (Exception ignored) {
+                            // Ignore cleanup
+                        }
+                        JSONObject fail = evaluateSafFolderStatus(false);
+                        fail.put("selectionError", true);
+                        fail.put("errorCode", "PROBE_FAILED");
+                        fail.put(
+                            "message",
+                            !TextUtils.isEmpty(probeErr[0])
+                                ? probeErr[0]
+                                : "Thư mục vừa chọn không cho phép đọc/ghi tệp. Hãy chọn thư mục khác (ví dụ: Documents hoặc Download/E-SMART_POS)."
+                        );
+                        emitSafStatusToWebView(fail, "error");
+                        return;
+                    }
+
+                    // Resolve human-readable folder name and path
+                    String displayPath = extractReadableFolderPath(treeUri);
+                    String[] liveName = new String[] { null };
+                    String folderName;
+                    if (verifyTreeRootExists(treeUri, liveName) && !TextUtils.isEmpty(liveName[0])) {
+                        folderName = liveName[0].trim();
+                    } else {
+                        folderName = extractFolderNameFromPath(displayPath, "Thư mục lưu trữ");
+                    }
+
+                    // Persist synchronously via commit() so cold exit / reboot immediately after selection retains URI
+                    getSafPrefs().edit()
+                        .putString(KEY_SAF_TREE_URI, treeUri.toString())
+                        .putString(KEY_SAF_TREE_NAME, folderName)
+                        .putString(KEY_SAF_TREE_PATH, displayPath)
+                        .putLong(KEY_SAF_LINKED_AT, System.currentTimeMillis())
+                        .putString(KEY_SAF_LAST_ERROR, "")
+                        .commit();
+
+                    // Release old persisted URI only after the new URI passed verification and saved cleanly
+                    if (!TextUtils.isEmpty(previousUriStr) && !previousUriStr.equals(treeUri.toString())) {
+                        try {
+                            getContentResolver().releasePersistableUriPermission(
+                                Uri.parse(previousUriStr),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            );
+                        } catch (Exception ignored) {
+                            // Ignore if already revoked
+                        }
+                    }
+
+                    JSONObject ok = new JSONObject();
+                    ok.put("status", "linked");
+                    ok.put("linked", true);
+                    ok.put("treeUri", treeUri.toString());
+                    ok.put("folderName", folderName);
+                    ok.put("displayPath", displayPath);
+                    ok.put("hasRead", true);
+                    ok.put("hasWrite", true);
+                    ok.put("probeOk", true);
+                    ok.put("probeRead", probe[1]);
+                    ok.put("probeWrite", probe[0]);
+                    ok.put("probeDelete", probe[2]);
+                    ok.put("linkedAt", getSafPrefs().getLong(KEY_SAF_LINKED_AT, System.currentTimeMillis()));
+                    ok.put("checkedAt", System.currentTimeMillis());
+                    ok.put("errorCode", "");
+                    ok.put("message", "Đã liên kết thư mục \"" + displayPath + "\" với đầy đủ quyền đọc & ghi.");
+                    emitSafStatusToWebView(ok, "granted");
+                } catch (Exception ex) {
+                    try {
+                        JSONObject err = new JSONObject();
+                        err.put("status", "permission_lost");
+                        err.put("linked", false);
+                        err.put("probeOk", false);
+                        err.put("selectionError", true);
+                        err.put("errorCode", "UNKNOWN");
+                        err.put("message", ex.getMessage() != null ? ex.getMessage() : "Không thể hoàn tất liên kết thư mục SAF.");
+                        emitSafStatusToWebView(err, "error");
+                    } catch (Exception ignored) {
+                        // Ignore
+                    }
+                }
+            }
+        }).start();
+    }
+
+    private boolean hasLegacyStoragePermission() {
+        // Android 10+ (API 29+) uses Scoped Storage / MediaStore / SAF without WRITE_EXTERNAL_STORAGE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return true;
+        }
+        return ContextCompat.checkSelfPermission(
+            MainActivity.this,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private static String sanitizeFileName(String rawName, String fallbackName) {
         String base = rawName == null ? "" : rawName.trim();
         int slashIdx = Math.max(base.lastIndexOf('/'), base.lastIndexOf('\\'));
@@ -148,23 +925,356 @@ public class MainActivity extends BridgeActivity {
 
     private class AndroidPosBridge {
         @JavascriptInterface
-        public boolean hasStoragePermission() {
-            // Android 10+ (API 29+) uses Scoped Storage / MediaStore without WRITE_EXTERNAL_STORAGE
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        public String getSafFolderStatus() {
+            return evaluateSafFolderStatus(false).toString();
+        }
+
+        @JavascriptInterface
+        public String verifySafFolderAccess() {
+            return evaluateSafFolderStatus(true).toString();
+        }
+
+        @JavascriptInterface
+        public String getPersistedSafDirectory() {
+            JSONObject status = evaluateSafFolderStatus(false);
+            if (status.optBoolean("linked", false)) {
+                return status.optString("treeUri", "");
+            }
+            return "";
+        }
+
+        @JavascriptInterface
+        public boolean openSafDirectoryPicker() {
+            if (safPickerOpen) {
                 return true;
             }
-            return ContextCompat.checkSelfPermission(
-                MainActivity.this,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED;
+            safPickerOpen = true;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        intent.addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        );
+                        intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+                        intent.putExtra("android.content.extra.SHOW_ADVANCED", true);
+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            String existingUriStr = getSafPrefs().getString(KEY_SAF_TREE_URI, "");
+                            if (!TextUtils.isEmpty(existingUriStr)) {
+                                try {
+                                    Uri existingTree = Uri.parse(existingUriStr);
+                                    String docId = DocumentsContract.getTreeDocumentId(existingTree);
+                                    if (!TextUtils.isEmpty(docId)) {
+                                        Uri initialUri = DocumentsContract.buildDocumentUriUsingTree(existingTree, docId);
+                                        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri);
+                                    }
+                                } catch (Exception ignored) {
+                                    // Optional hint — ignore on OEM devices that reject it
+                                }
+                            }
+                        }
+
+                        startActivityForResult(intent, REQ_OPEN_DOCUMENT_TREE);
+                    } catch (Exception ex) {
+                        safPickerOpen = false;
+                        try {
+                            JSONObject err = new JSONObject();
+                            err.put("status", "permission_lost");
+                            err.put("linked", false);
+                            err.put("selectionError", true);
+                            err.put("errorCode", "PICKER_UNAVAILABLE");
+                            err.put("message", "Không thể mở trình chọn thư mục hệ thống Android: " + (ex.getMessage() != null ? ex.getMessage() : "Không tìm thấy ứng dụng Tệp."));
+                            emitSafStatusToWebView(err, "error");
+                        } catch (Exception ignored) {
+                            // Ignore
+                        }
+                    }
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public String saveJsonToSafBackup(String fileName, String jsonContent) {
+            try {
+                JSONObject status = evaluateSafFolderStatus(false);
+                if (!status.optBoolean("linked", false)) {
+                    return "ERR:" + status.optString("message", "Chưa liên kết thư mục hệ thống.");
+                }
+                String safeName = sanitizeFileName(fileName, "backup_" + System.currentTimeMillis() + ".json");
+                Uri treeUri = Uri.parse(status.optString("treeUri", ""));
+                String folderName = status.optString("folderName", "");
+                String dbDocId = resolveBackupDatabaseDocId(treeUri, folderName, true);
+                if (TextUtils.isEmpty(dbDocId)) {
+                    return "ERR:Không thể tạo hoặc mở thư mục con E-SMART_POS/Backup/Database trong thư mục đã liên kết.";
+                }
+
+                ContentResolver resolver = getContentResolver();
+                String existingFileId = findChildDocId(treeUri, dbDocId, safeName, false);
+                Uri docUri;
+                if (!TextUtils.isEmpty(existingFileId)) {
+                    docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingFileId);
+                } else {
+                    Uri parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, dbDocId);
+                    docUri = DocumentsContract.createDocument(resolver, parentUri, "application/json", safeName);
+                }
+                if (docUri == null) {
+                    return "ERR:Không thể tạo tệp JSON trong thư mục đã liên kết.";
+                }
+                byte[] bytes = (jsonContent != null ? jsonContent : "").getBytes(StandardCharsets.UTF_8);
+                try (OutputStream os = resolver.openOutputStream(docUri, "wt")) {
+                    if (os == null) {
+                        return "ERR:Không mở được luồng ghi vào tệp JSON.";
+                    }
+                    os.write(bytes);
+                    os.flush();
+                }
+                return "OK:" + status.optString("displayPath", folderName) + "/" + safeName;
+            } catch (SecurityException se) {
+                return "ERR:Quyền truy cập thư mục đã bị thu hồi. Vui lòng cấp lại quyền.";
+            } catch (Exception ex) {
+                return "ERR:" + (ex.getMessage() != null ? ex.getMessage() : "Không thể ghi tệp JSON vào thư mục liên kết.");
+            }
+        }
+
+        @JavascriptInterface
+        public String listSafBackupJsonFiles() {
+            JSONObject result = new JSONObject();
+            JSONArray filesArr = new JSONArray();
+            try {
+                JSONObject status = evaluateSafFolderStatus(false);
+                if (!status.optBoolean("linked", false)) {
+                    result.put("ok", false);
+                    result.put("error", status.optString("message", "Chưa liên kết thư mục hệ thống."));
+                    result.put("files", filesArr);
+                    return result.toString();
+                }
+                Uri treeUri = Uri.parse(status.optString("treeUri", ""));
+                String folderName = status.optString("folderName", "");
+                String dbDocId = resolveBackupDatabaseDocId(treeUri, folderName, false);
+                int imageCount = 0;
+
+                if (!TextUtils.isEmpty(dbDocId)) {
+                    collectJsonFilesFromSafDir(treeUri, dbDocId, filesArr, false);
+                }
+                String imgDocId = resolveBackupImagesDocId(treeUri, folderName, false);
+                if (!TextUtils.isEmpty(imgDocId)) {
+                    imageCount += countFilesInSafDir(treeUri, imgDocId);
+                }
+
+                // Read-only scan of legacy XanhSM_POS/Backup/{Database,Images} if present
+                int legacyCount = 0;
+                int legacyImageCount = 0;
+                try {
+                    String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                    String legacyAppId = LEGACY_STORAGE_FOLDER.equals(folderName)
+                        ? treeDocId
+                        : findChildDocId(treeUri, treeDocId, LEGACY_STORAGE_FOLDER, true);
+                    if (!TextUtils.isEmpty(legacyAppId)) {
+                        String legacyBackupId = findChildDocId(treeUri, legacyAppId, BACKUP_SUBFOLDER, true);
+                        if (!TextUtils.isEmpty(legacyBackupId)) {
+                            String legacyDbId = findChildDocId(treeUri, legacyBackupId, BACKUP_DATABASE_SUBFOLDER, true);
+                            if (!TextUtils.isEmpty(legacyDbId)) {
+                                legacyCount = collectJsonFilesFromSafDir(treeUri, legacyDbId, filesArr, true);
+                            }
+                            String legacyImgId = findChildDocId(treeUri, legacyBackupId, BACKUP_IMAGES_SUBFOLDER, true);
+                            if (!TextUtils.isEmpty(legacyImgId)) {
+                                legacyImageCount = countFilesInSafDir(treeUri, legacyImgId);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Legacy folder lookup is best-effort read-only
+                }
+
+                result.put("ok", true);
+                result.put("files", filesArr);
+                result.put("imageCount", imageCount + legacyImageCount);
+                result.put("legacyFoundCount", legacyCount);
+                result.put("legacyImageCount", legacyImageCount);
+                return result.toString();
+            } catch (Exception ex) {
+                try {
+                    result.put("ok", false);
+                    result.put("error", ex.getMessage() != null ? ex.getMessage() : "Không thể đọc thư mục SAF.");
+                    result.put("files", filesArr);
+                } catch (Exception ignored) {
+                    // Ignore
+                }
+                return result.toString();
+            }
+        }
+
+        private int collectJsonFilesFromSafDir(Uri treeUri, String dirDocId, JSONArray outArr, boolean isLegacy) {
+            int count = 0;
+            Cursor cursor = null;
+            try {
+                Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId);
+                cursor = getContentResolver().query(
+                    childrenUri,
+                    new String[] {
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE,
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                        DocumentsContract.Document.COLUMN_SIZE,
+                    },
+                    null,
+                    null,
+                    null
+                );
+                if (cursor == null) return 0;
+                int idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                int nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                int modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                int sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+                while (cursor.moveToNext()) {
+                    if (idIdx < 0 || nameIdx < 0) continue;
+                    String docId = cursor.getString(idIdx);
+                    String name = cursor.getString(nameIdx);
+                    String mime = mimeIdx >= 0 ? cursor.getString(mimeIdx) : "";
+                    if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) continue;
+                    if (TextUtils.isEmpty(name) || !name.toLowerCase(Locale.US).endsWith(".json")) continue;
+                    if ("backup_info.json".equalsIgnoreCase(name)) continue;
+                    long lastMod = modIdx >= 0 ? cursor.getLong(modIdx) : System.currentTimeMillis();
+                    long size = sizeIdx >= 0 ? cursor.getLong(sizeIdx) : 0L;
+                    try {
+                        Uri fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+                        try (InputStream is = getContentResolver().openInputStream(fileUri)) {
+                            if (is == null) continue;
+                            String content = new String(readAllBytes(is), StandardCharsets.UTF_8);
+                            JSONObject item = new JSONObject();
+                            item.put("fileName", name);
+                            item.put("lastModified", lastMod);
+                            item.put("size", size);
+                            item.put("content", content);
+                            item.put("legacy", isLegacy);
+                            outArr.put(item);
+                            count++;
+                        }
+                    } catch (Exception ignored) {
+                        // Skip unreadable file safely
+                    }
+                }
+            } catch (Exception ignored) {
+                return count;
+            } finally {
+                if (cursor != null) {
+                    try {
+                        cursor.close();
+                    } catch (Exception ignored) {
+                        // Ignore
+                    }
+                }
+            }
+            return count;
+        }
+
+        private int countFilesInSafDir(Uri treeUri, String dirDocId) {
+            int count = 0;
+            Cursor cursor = null;
+            try {
+                Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId);
+                cursor = getContentResolver().query(
+                    childrenUri,
+                    new String[] { DocumentsContract.Document.COLUMN_MIME_TYPE },
+                    null,
+                    null,
+                    null
+                );
+                if (cursor == null) return 0;
+                int mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+                while (cursor.moveToNext()) {
+                    String mime = mimeIdx >= 0 ? cursor.getString(mimeIdx) : "";
+                    if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                        count++;
+                    }
+                }
+            } catch (Exception ignored) {
+                return count;
+            } finally {
+                if (cursor != null) {
+                    try {
+                        cursor.close();
+                    } catch (Exception ignored) {
+                        // Ignore
+                    }
+                }
+            }
+            return count;
+        }
+
+        @JavascriptInterface
+        public boolean deleteSafBackupFile(String fileName) {
+            try {
+                String safeName = sanitizeFileName(fileName, "");
+                if (safeName.isEmpty()) return false;
+                JSONObject status = evaluateSafFolderStatus(false);
+                if (!status.optBoolean("linked", false)) return false;
+                Uri treeUri = Uri.parse(status.optString("treeUri", ""));
+                String dbDocId = resolveBackupDatabaseDocId(treeUri, status.optString("folderName", ""), false);
+                if (TextUtils.isEmpty(dbDocId)) return false;
+                String targetId = findChildDocId(treeUri, dbDocId, safeName, false);
+                if (TextUtils.isEmpty(targetId)) return false;
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, targetId);
+                return DocumentsContract.deleteDocument(getContentResolver(), docUri);
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String saveBlobToSafImage(String base64Data, String fileName, String mimeType) {
+            try {
+                JSONObject status = evaluateSafFolderStatus(false);
+                if (!status.optBoolean("linked", false)) {
+                    return "ERR:UNLINKED";
+                }
+                String safeName = sanitizeFileName(fileName, "invoice_" + System.currentTimeMillis() + ".jpg");
+                String resolvedMime = inferMimeType(safeName, mimeType);
+                Uri treeUri = Uri.parse(status.optString("treeUri", ""));
+                String imgDocId = resolveBackupImagesDocId(treeUri, status.optString("folderName", ""), true);
+                if (TextUtils.isEmpty(imgDocId)) {
+                    return "ERR:Không thể tạo thư mục ảnh sao lưu.";
+                }
+                String existingId = findChildDocId(treeUri, imgDocId, safeName, false);
+                if (!TextUtils.isEmpty(existingId)) {
+                    return "OK:EXISTS";
+                }
+                byte[] bytes = decodeBase64Payload(base64Data);
+                Uri parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, imgDocId);
+                Uri docUri = DocumentsContract.createDocument(getContentResolver(), parentUri, resolvedMime, safeName);
+                if (docUri == null) {
+                    return "ERR:Không thể tạo tệp ảnh.";
+                }
+                try (OutputStream os = getContentResolver().openOutputStream(docUri, "wt")) {
+                    if (os == null) return "ERR:Không mở được luồng ghi ảnh.";
+                    os.write(bytes);
+                    os.flush();
+                }
+                return "OK:" + safeName;
+            } catch (Exception ex) {
+                return "ERR:" + (ex.getMessage() != null ? ex.getMessage() : "Không thể ghi ảnh SAF.");
+            }
+        }
+
+        @JavascriptInterface
+        public boolean hasStoragePermission() {
+            return hasLegacyStoragePermission();
         }
 
         @JavascriptInterface
         public boolean requestStoragePermission() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                return true;
+                return openSafDirectoryPicker();
             }
-            if (hasStoragePermission()) {
+            if (hasLegacyStoragePermission()) {
                 return true;
             }
             runOnUiThread(new Runnable() {
@@ -216,7 +1326,7 @@ public class MainActivity extends BridgeActivity {
                     return "ERR:Dữ liệu tệp rỗng.";
                 }
 
-                if (!hasStoragePermission()) {
+                if (!hasLegacyStoragePermission()) {
                     requestStoragePermission();
                     return "PERMISSION_REQUIRED";
                 }
@@ -475,6 +1585,28 @@ public class MainActivity extends BridgeActivity {
                 String safeName = sanitizeFileName(fileNameOrUri, "");
                 if (safeName.isEmpty()) return false;
                 boolean deletedAny = false;
+
+                // 1. Delete from linked SAF E-SMART_POS/Backup/Images if granted
+                try {
+                    JSONObject status = evaluateSafFolderStatus(false);
+                    if (status.optBoolean("linked", false)) {
+                        Uri treeUri = Uri.parse(status.optString("treeUri", ""));
+                        String imgDocId = resolveBackupImagesDocId(treeUri, status.optString("folderName", ""), false);
+                        if (!TextUtils.isEmpty(imgDocId)) {
+                            String targetId = findChildDocId(treeUri, imgDocId, safeName, false);
+                            if (!TextUtils.isEmpty(targetId)) {
+                                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, targetId);
+                                if (DocumentsContract.deleteDocument(getContentResolver(), docUri)) {
+                                    deletedAny = true;
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Continue legacy Pictures cleanup
+                }
+
+                // 2. Also remove copy in Pictures/E-SMART_POS if present
                 File picturesDir = Environment.getExternalStoragePublicDirectory(
                     Environment.DIRECTORY_PICTURES
                 );

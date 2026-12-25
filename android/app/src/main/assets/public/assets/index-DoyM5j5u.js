@@ -18045,16 +18045,16 @@ function resolveConfiguredGithubRepo() {
 		"appName": "E-SMART POS",
 		"versionName": "2.5.18",
 		"buildNumber": 29,
-		"buildId": "v2.5.18-b29-20261225174250",
-		"builtAt": "2026-12-25T17:42:50.736Z",
+		"buildId": "v2.5.18-b29-20261225180703",
+		"builtAt": "2026-12-25T18:07:03.875Z",
 		"githubRepo": "itmyduc/E-SMART-POS"
 	}.githubRepo) {
 		const bundledSlug = normalizeRepoSlug({
 			"appName": "E-SMART POS",
 			"versionName": "2.5.18",
 			"buildNumber": 29,
-			"buildId": "v2.5.18-b29-20261225174250",
-			"builtAt": "2026-12-25T17:42:50.736Z",
+			"buildId": "v2.5.18-b29-20261225180703",
+			"builtAt": "2026-12-25T18:07:03.875Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.githubRepo);
 		if (bundledSlug) return bundledSlug;
@@ -21250,8 +21250,159 @@ function formatBytes(bytes) {
 	if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
 	return `${(bytes / 1048576).toFixed(2)} MB`;
 }
+var safStatusListeners = /* @__PURE__ */ new Set();
+var safBridgeHooksInstalled = false;
+var pendingSafPickerResolve = null;
+var pendingSafPickerTimer = null;
+function parseNativeSafStatus(raw) {
+	if (!raw) return null;
+	let obj;
+	if (typeof raw === "string") {
+		const trimmed = raw.trim();
+		if (!trimmed) return null;
+		try {
+			const parsed = JSON.parse(trimmed);
+			if (!parsed || typeof parsed !== "object") return null;
+			obj = parsed;
+		} catch {
+			return null;
+		}
+	} else if (typeof raw === "object") obj = raw;
+	else return null;
+	const rawStatus = obj.status;
+	const hasRead = Boolean(obj.hasRead);
+	const hasWrite = Boolean(obj.hasWrite);
+	const treeUri = typeof obj.treeUri === "string" ? obj.treeUri : "";
+	const linkedFlag = Boolean(obj.linked);
+	let status;
+	if (rawStatus === "linked" || rawStatus === "unlinked" || rawStatus === "permission_lost") status = rawStatus;
+	else if (linkedFlag && hasRead && hasWrite && treeUri) status = "linked";
+	else if (treeUri) status = "permission_lost";
+	else status = "unlinked";
+	const validEvents = /* @__PURE__ */ new Set([
+		"status",
+		"resume",
+		"granted",
+		"cancelled",
+		"error",
+		"permission_result"
+	]);
+	const rawEvent = typeof obj.event === "string" ? obj.event : void 0;
+	return {
+		status,
+		linked: status === "linked" && (linkedFlag || Boolean(treeUri) && hasRead && hasWrite),
+		treeUri,
+		folderName: typeof obj.folderName === "string" ? obj.folderName : "",
+		displayPath: typeof obj.displayPath === "string" ? obj.displayPath : "",
+		hasRead,
+		hasWrite,
+		probeOk: Boolean(obj.probeOk),
+		probeRead: Boolean(obj.probeRead),
+		probeWrite: Boolean(obj.probeWrite),
+		probeDelete: Boolean(obj.probeDelete),
+		checkedAt: typeof obj.checkedAt === "number" && Number.isFinite(obj.checkedAt) ? obj.checkedAt : Date.now(),
+		linkedAt: typeof obj.linkedAt === "number" && Number.isFinite(obj.linkedAt) ? obj.linkedAt : 0,
+		errorCode: typeof obj.errorCode === "string" ? obj.errorCode : "",
+		message: typeof obj.message === "string" ? obj.message : "",
+		hasLegacyPermission: typeof obj.hasLegacyPermission === "boolean" ? obj.hasLegacyPermission : true,
+		event: rawEvent && validEvents.has(rawEvent) ? rawEvent : void 0,
+		cancelled: Boolean(obj.cancelled),
+		selectionError: Boolean(obj.selectionError)
+	};
+}
+function handleIncomingNativeSafPayload(raw) {
+	const payload = parseNativeSafStatus(raw);
+	if (!payload) return;
+	if (pendingSafPickerResolve && (payload.event === "granted" || payload.event === "cancelled" || payload.event === "error")) {
+		const resolveFn = pendingSafPickerResolve;
+		pendingSafPickerResolve = null;
+		if (pendingSafPickerTimer !== null && typeof window !== "undefined") {
+			window.clearTimeout(pendingSafPickerTimer);
+			pendingSafPickerTimer = null;
+		}
+		resolveFn(payload);
+	}
+	for (const listener of safStatusListeners) try {
+		listener(payload);
+	} catch {}
+}
+function ensureSafBridgeHooksInstalled() {
+	if (typeof window === "undefined" || safBridgeHooksInstalled) return;
+	safBridgeHooksInstalled = true;
+	const win = window;
+	win.__esmartSafStatusChanged = (payload) => {
+		handleIncomingNativeSafPayload(payload);
+	};
+	window.addEventListener("esmart-saf-status-changed", (evt) => {
+		const detail = evt.detail;
+		if (detail) handleIncomingNativeSafPayload(detail);
+	});
+}
+function subscribeSafFolderStatus(listener) {
+	ensureSafBridgeHooksInstalled();
+	safStatusListeners.add(listener);
+	return () => {
+		safStatusListeners.delete(listener);
+	};
+}
+function readNativeSafStatusSnapshot() {
+	const bridge = getAndroidBridge();
+	if (bridge?.getSafFolderStatus) try {
+		return parseNativeSafStatus(bridge.getSafFolderStatus());
+	} catch {
+		return null;
+	}
+	return null;
+}
+function hasNativeSafPicker() {
+	return Boolean(getAndroidBridge()?.openSafDirectoryPicker);
+}
+function openNativeSafDirectoryPicker(timeoutMs = 18e4) {
+	ensureSafBridgeHooksInstalled();
+	const bridge = getAndroidBridge();
+	if (!bridge?.openSafDirectoryPicker) return Promise.reject(/* @__PURE__ */ new Error("Thiết bị chưa hỗ trợ mở trình chọn thư mục hệ thống Android SAF."));
+	if (pendingSafPickerTimer !== null && typeof window !== "undefined") {
+		window.clearTimeout(pendingSafPickerTimer);
+		pendingSafPickerTimer = null;
+	}
+	pendingSafPickerResolve = null;
+	return new Promise((resolve, reject) => {
+		pendingSafPickerResolve = resolve;
+		if (typeof window !== "undefined") pendingSafPickerTimer = window.setTimeout(() => {
+			if (pendingSafPickerResolve === resolve) {
+				pendingSafPickerResolve = null;
+				pendingSafPickerTimer = null;
+				const fallback = readNativeSafStatusSnapshot();
+				if (fallback) resolve({
+					...fallback,
+					cancelled: true,
+					event: "cancelled"
+				});
+				else reject(/* @__PURE__ */ new Error("Hết thời gian chờ chọn thư mục hệ thống. Vui lòng thử lại."));
+			}
+		}, timeoutMs);
+		try {
+			if (bridge.openSafDirectoryPicker?.() === false) {
+				if (pendingSafPickerTimer !== null && typeof window !== "undefined") {
+					window.clearTimeout(pendingSafPickerTimer);
+					pendingSafPickerTimer = null;
+				}
+				pendingSafPickerResolve = null;
+				reject(/* @__PURE__ */ new Error("Không thể khởi chạy trình chọn thư mục hệ thống Android."));
+			}
+		} catch (err) {
+			if (pendingSafPickerTimer !== null && typeof window !== "undefined") {
+				window.clearTimeout(pendingSafPickerTimer);
+				pendingSafPickerTimer = null;
+			}
+			pendingSafPickerResolve = null;
+			reject(err instanceof Error ? err : /* @__PURE__ */ new Error("Lỗi mở trình chọn thư mục hệ thống Android."));
+		}
+	});
+}
 function isDirectoryPickerSupported() {
 	if (typeof window === "undefined") return false;
+	if (hasNativeSafPicker()) return true;
 	return typeof window.showDirectoryPicker === "function";
 }
 function openBackupDb() {
@@ -21349,59 +21500,213 @@ async function ensureFolderPermission(handle, allowPrompt) {
 	if (!allowPrompt || !handle.requestPermission) return false;
 	return await handle.requestPermission({ mode: "readwrite" }) === "granted";
 }
+function mapNativeSafStatusToPermissionState(saf) {
+	const displayName = saf.folderName || saf.displayPath || null;
+	const displayPath = saf.displayPath || saf.folderName || null;
+	const folderPermission = saf.status === "linked" ? "granted" : saf.status === "permission_lost" ? "denied" : "prompt";
+	return {
+		folderLinked: saf.status !== "unlinked" && Boolean(saf.treeUri || displayPath),
+		folderLinkStatus: saf.status,
+		folderName: displayName,
+		folderPath: displayPath,
+		folderPermission,
+		hasRead: saf.hasRead,
+		hasWrite: saf.hasWrite,
+		probeOk: saf.status === "unlinked" ? null : saf.probeOk,
+		statusMessage: saf.message || null,
+		errorCode: saf.errorCode || null,
+		androidBridgeAvailable: true,
+		androidStorageGranted: saf.status === "linked"
+	};
+}
 async function querySystemStoragePermission() {
+	ensureSafBridgeHooksInstalled();
 	const bridge = getAndroidBridge();
 	const androidBridgeAvailable = Boolean(bridge);
+	if (bridge?.getSafFolderStatus) {
+		const saf = readNativeSafStatusSnapshot();
+		if (saf) return mapNativeSafStatusToPermissionState(saf);
+	}
 	const androidStorageGranted = bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null;
 	const handle = await getSavedDirectoryHandle();
-	if (!handle) return {
-		folderLinked: false,
-		folderName: null,
-		folderPermission: isDirectoryPickerSupported() ? "prompt" : "unsupported",
-		androidBridgeAvailable,
-		androidStorageGranted
-	};
+	if (!handle) {
+		const fallbackStatus = androidBridgeAvailable && androidStorageGranted === true ? "linked" : "unlinked";
+		return {
+			folderLinked: false,
+			folderLinkStatus: fallbackStatus,
+			folderName: null,
+			folderPath: null,
+			folderPermission: isDirectoryPickerSupported() ? "prompt" : "unsupported",
+			hasRead: Boolean(androidStorageGranted),
+			hasWrite: Boolean(androidStorageGranted),
+			probeOk: null,
+			statusMessage: fallbackStatus === "unlinked" ? "Chưa liên kết thư mục hệ thống. Nhấn \"Chọn thư mục lưu trữ\" để cấp quyền đọc/ghi." : null,
+			errorCode: fallbackStatus === "unlinked" ? "NO_URI" : null,
+			androidBridgeAvailable,
+			androidStorageGranted
+		};
+	}
 	let folderPermission = "granted";
 	if (handle.queryPermission) try {
 		folderPermission = await handle.queryPermission({ mode: "readwrite" });
 	} catch {
 		folderPermission = "prompt";
 	}
+	const folderLinkStatus = folderPermission === "granted" ? "linked" : "permission_lost";
+	const displayPath = formatBackupFolderLabel(handle.name);
 	return {
 		folderLinked: true,
+		folderLinkStatus,
 		folderName: handle.name,
+		folderPath: displayPath,
 		folderPermission,
+		hasRead: folderPermission === "granted",
+		hasWrite: folderPermission === "granted",
+		probeOk: folderPermission === "granted" ? true : false,
+		statusMessage: folderPermission === "granted" ? `Đã liên kết thư mục "${displayPath}" với đầy đủ quyền đọc & ghi.` : `Quyền truy cập thư mục "${displayPath}" đã hết hiệu lực. Vui lòng cấp lại quyền.`,
+		errorCode: folderPermission === "granted" ? null : "PERMISSION_REVOKED",
 		androidBridgeAvailable,
 		androidStorageGranted
 	};
 }
+async function verifySystemFolderReadWriteAccess() {
+	const bridge = getAndroidBridge();
+	if (bridge?.verifySafFolderAccess) {
+		const saf = parseNativeSafStatus(bridge.verifySafFolderAccess());
+		if (saf) return mapNativeSafStatusToPermissionState(saf);
+	}
+	const handle = await getSavedDirectoryHandle();
+	if (!handle) return querySystemStoragePermission();
+	let granted = true;
+	if (handle.queryPermission) try {
+		granted = await handle.queryPermission({ mode: "readwrite" }) === "granted";
+	} catch {
+		granted = false;
+	}
+	const displayPath = formatBackupFolderLabel(handle.name);
+	if (!granted) return {
+		folderLinked: true,
+		folderLinkStatus: "permission_lost",
+		folderName: handle.name,
+		folderPath: displayPath,
+		folderPermission: "denied",
+		hasRead: false,
+		hasWrite: false,
+		probeOk: false,
+		statusMessage: `Mất quyền đọc/ghi trên thư mục "${displayPath}". Nhấn "Cấp lại quyền".`,
+		errorCode: "PERMISSION_REVOKED",
+		androidBridgeAvailable: Boolean(bridge),
+		androidStorageGranted: bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null
+	};
+	const probeName = `.esmartpos_probe_${Date.now()}.tmp`;
+	const payload = `ESMARTPOS_OK_${Date.now()}`;
+	try {
+		const fh = await handle.getFileHandle(probeName, { create: true });
+		const writable = await fh.createWritable();
+		await writable.write(payload);
+		await writable.close();
+		const actual = await (await fh.getFile()).text();
+		let deleteOk = false;
+		try {
+			await handle.removeEntry(probeName);
+			deleteOk = true;
+		} catch {
+			deleteOk = false;
+		}
+		const ok = actual === payload && deleteOk;
+		return {
+			folderLinked: true,
+			folderLinkStatus: ok ? "linked" : "permission_lost",
+			folderName: handle.name,
+			folderPath: displayPath,
+			folderPermission: ok ? "granted" : "denied",
+			hasRead: actual === payload,
+			hasWrite: true,
+			probeOk: ok,
+			statusMessage: ok ? `Đã xác minh quyền tạo/đọc/ghi/xóa trên "${displayPath}".` : `Thư mục "${displayPath}" không hoàn tất kiểm tra đọc/ghi/xóa.`,
+			errorCode: ok ? null : "PROBE_FAILED",
+			androidBridgeAvailable: Boolean(bridge),
+			androidStorageGranted: bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null
+		};
+	} catch (err) {
+		try {
+			await handle.removeEntry(probeName);
+		} catch {}
+		return {
+			folderLinked: true,
+			folderLinkStatus: "permission_lost",
+			folderName: handle.name,
+			folderPath: displayPath,
+			folderPermission: "denied",
+			hasRead: false,
+			hasWrite: false,
+			probeOk: false,
+			statusMessage: err instanceof Error ? err.message : `Không thể ghi thử nghiệm vào thư mục "${displayPath}".`,
+			errorCode: "PROBE_FAILED",
+			androidBridgeAvailable: Boolean(bridge),
+			androidStorageGranted: bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null
+		};
+	}
+}
 async function requestSystemFolderReadWritePermission() {
 	const bridge = getAndroidBridge();
+	if (bridge?.openSafDirectoryPicker) {
+		const safResult = await openNativeSafDirectoryPicker();
+		if (safResult.cancelled) {
+			const stillValid = safResult.status === "linked";
+			return {
+				granted: stillValid,
+				cancelled: true,
+				folderName: safResult.folderName || void 0,
+				folderPath: safResult.displayPath || void 0,
+				status: safResult.status,
+				message: stillValid ? `Đã hủy đổi thư mục — vẫn giữ nguyên liên kết "${safResult.displayPath || safResult.folderName}".` : "Đã hủy chọn thư mục lưu trữ."
+			};
+		}
+		const ok = safResult.status === "linked" && !safResult.selectionError;
+		return {
+			granted: ok,
+			folderName: safResult.folderName || void 0,
+			folderPath: safResult.displayPath || void 0,
+			status: safResult.status,
+			message: safResult.message || (ok ? `Đã liên kết và xác minh quyền đọc/ghi cho "${safResult.displayPath || safResult.folderName}".` : "Không thể cấp quyền đọc/ghi cho thư mục vừa chọn.")
+		};
+	}
 	if (bridge?.requestStoragePermission) {
 		const grantedNow = bridge.requestStoragePermission();
 		return {
 			granted: grantedNow,
+			status: grantedNow ? "linked" : "permission_lost",
 			message: grantedNow ? "Ứng dụng Android đã có quyền đọc và ghi tệp vào bộ nhớ máy." : "Đã gửi hộp thoại xin quyền bộ nhớ Android. Vui lòng chọn \"Cho phép\" rồi nhấn kiểm tra lại."
 		};
 	}
 	const existing = await getSavedDirectoryHandle();
 	if (existing && existing.requestPermission) try {
-		if (await existing.requestPermission({ mode: "readwrite" }) === "granted") return {
-			granted: true,
-			folderName: existing.name,
-			message: `Đã cấp quyền đọc & ghi cho thư mục "${existing.name}".`
-		};
+		if (await existing.requestPermission({ mode: "readwrite" }) === "granted") {
+			const displayPath = formatBackupFolderLabel(existing.name);
+			return {
+				granted: true,
+				folderName: existing.name,
+				folderPath: displayPath,
+				status: "linked",
+				message: `Đã cấp quyền đọc & ghi cho thư mục "${displayPath}".`
+			};
+		}
 	} catch {}
 	if (!isDirectoryPickerSupported()) return {
 		granted: false,
+		status: "unlinked",
 		message: "Trình duyệt / WebView hiện tại không hỗ trợ chọn thư mục SAF trực tiếp; ứng dụng vẫn cho phép tải về và nhập file JSON bình thường."
 	};
 	const handle = await pickAndSaveBackupDirectory();
 	const ok = await ensureFolderPermission(handle, true);
+	const displayPath = formatBackupFolderLabel(handle.name);
 	return {
 		granted: ok,
 		folderName: handle.name,
-		message: ok ? `Đã cấp quyền đọc & ghi cho thư mục "${formatBackupFolderLabel(handle.name)}".` : "Bạn chưa cấp quyền ghi cho thư mục vừa chọn."
+		folderPath: displayPath,
+		status: ok ? "linked" : "permission_lost",
+		message: ok ? `Đã cấp quyền đọc & ghi cho thư mục "${displayPath}".` : "Bạn chưa cấp quyền ghi cho thư mục vừa chọn."
 	};
 }
 function toBase64(bytes) {
@@ -21667,8 +21972,24 @@ async function createBackupSnapshot(params) {
 	}, null, 2);
 	const byteSize = new TextEncoder().encode(jsonText).byteLength;
 	let writtenToDeviceFolder = false;
+	const bridge = getAndroidBridge();
+	const nativeSaf = bridge?.saveJsonToSafBackup ? readNativeSafStatusSnapshot() : null;
 	const dirHandle = await getSavedDirectoryHandle();
-	if (dirHandle) try {
+	if (bridge?.saveJsonToSafBackup && nativeSaf?.status === "linked") try {
+		if ((bridge.saveJsonToSafBackup(fileName, jsonText) || "").startsWith("OK:")) {
+			writtenToDeviceFolder = true;
+			if (bridge.saveBlobToSafImage) for (const rec of existingImageMap.values()) {
+				const shortName = rec.path.replace(/^Images\//, "");
+				try {
+					const b64 = await blobToBase64Data(rec.blob);
+					bridge.saveBlobToSafImage(b64, shortName, rec.mimeType || "image/jpeg");
+				} catch {}
+			}
+		}
+	} catch {
+		writtenToDeviceFolder = false;
+	}
+	else if (dirHandle) try {
 		if (await ensureFolderPermission(dirHandle, allowFolderPermissionPrompt)) {
 			const { backupDir, databaseDir, imagesDir } = await resolveBackupSubdirs(dirHandle);
 			await writeTextFile(databaseDir, fileName, jsonText);
@@ -21714,10 +22035,15 @@ async function createBackupSnapshot(params) {
 		for (const old of toRemove) {
 			await idbDelete(STORE_BACKUPS, old.id);
 			prunedIds.push(old.id);
-			if (writtenToDeviceFolder && dirHandle) try {
-				const { databaseDir } = await resolveBackupSubdirs(dirHandle, { create: false });
-				await databaseDir.removeEntry(old.fileName);
-			} catch {}
+			if (writtenToDeviceFolder) {
+				if (bridge?.deleteSafBackupFile && nativeSaf?.status === "linked") try {
+					bridge.deleteSafBackupFile(old.fileName);
+				} catch {}
+				else if (dirHandle) try {
+					const { databaseDir } = await resolveBackupSubdirs(dirHandle, { create: false });
+					await databaseDir.removeEntry(old.fileName);
+				} catch {}
+			}
 		}
 	}
 	return {
@@ -21732,6 +22058,14 @@ async function deleteBackupRecord(record) {
 async function deleteBackupRecords(recordsToDelete) {
 	if (recordsToDelete.length === 0) return;
 	for (const record of recordsToDelete) await idbDelete(STORE_BACKUPS, record.id);
+	const bridge = getAndroidBridge();
+	const nativeSaf = bridge?.deleteSafBackupFile ? readNativeSafStatusSnapshot() : null;
+	if (bridge?.deleteSafBackupFile && nativeSaf?.status === "linked") {
+		for (const record of recordsToDelete) try {
+			bridge.deleteSafBackupFile(record.fileName);
+		} catch {}
+		return;
+	}
 	const dirHandle = await getSavedDirectoryHandle();
 	if (dirHandle) try {
 		if (await ensureFolderPermission(dirHandle, false)) {
@@ -21781,7 +22115,11 @@ async function deleteBackupImages(imagesToDelete, options = {}) {
 	if (uniqueTargets.size === 0) return result;
 	const bridge = getAndroidBridge();
 	let androidStoragePermitted = true;
-	if (bridge?.hasStoragePermission) {
+	if (bridge?.getSafFolderStatus) {
+		const saf = readNativeSafStatusSnapshot();
+		androidStoragePermitted = saf?.status === "linked";
+		if (!androidStoragePermitted && saf?.status === "permission_lost") result.permissionWarning = saf.message || "Quyền truy cập thư mục hệ thống đã mất. Ảnh chỉ được xóa khỏi kho nội bộ của ứng dụng.";
+	} else if (bridge?.hasStoragePermission) {
 		androidStoragePermitted = Boolean(bridge.hasStoragePermission());
 		if (!androidStoragePermitted && options.requestFolderPermissionIfNeeded && bridge.requestStoragePermission) androidStoragePermitted = Boolean(bridge.requestStoragePermission());
 		if (!androidStoragePermitted) result.permissionWarning = "Ứng dụng Android chưa có quyền truy cập bộ nhớ để xóa bản sao trên thẻ nhớ; ảnh chỉ được xóa khỏi kho nội bộ của ứng dụng.";
@@ -21955,6 +22293,82 @@ async function countFilesInDir(dir) {
 	return count;
 }
 async function readBackupFilesFromSystemFolder() {
+	const bridge = getAndroidBridge();
+	if (bridge?.listSafBackupJsonFiles) {
+		const safStatus = readNativeSafStatusSnapshot();
+		if (!safStatus || safStatus.status === "unlinked") throw new Error("Chưa liên kết thư mục hệ thống. Vui lòng nhấn \"Chọn thư mục lưu trữ\" để cấp quyền đọc/ghi.");
+		if (safStatus.status === "permission_lost") throw new Error(safStatus.message || "Mất quyền truy cập thư mục hệ thống đã liên kết. Vui lòng nhấn \"Cấp lại quyền\".");
+		const rawRes = bridge.listSafBackupJsonFiles();
+		let parsedRes;
+		try {
+			parsedRes = JSON.parse(rawRes || "{}");
+		} catch {
+			throw new Error("Không thể phân tích danh sách tệp từ thư mục SAF Android.");
+		}
+		if (!parsedRes.ok) throw new Error(parsedRes.error || "Không thể đọc thư mục hệ thống đã liên kết. Vui lòng kiểm tra lại quyền truy cập.");
+		const existingRecords = await listBackupRecords();
+		const existingNames = new Set(existingRecords.map((r) => r.fileName));
+		const existingIds = new Set(existingRecords.map((r) => r.id));
+		const files = Array.isArray(parsedRes.files) ? parsedRes.files : [];
+		let importedCount = 0;
+		let legacyImportedCount = 0;
+		for (const file of files) {
+			const name = typeof file.fileName === "string" ? file.fileName.trim() : "";
+			const rawText = typeof file.content === "string" ? file.content : "";
+			if (!name || !rawText || !name.toLowerCase().endsWith(".json")) continue;
+			if (existingNames.has(name)) continue;
+			try {
+				const parsed = JSON.parse(rawText);
+				const lastMod = typeof file.lastModified === "number" && file.lastModified > 0 ? file.lastModified : Date.now();
+				const recordId = typeof parsed.backupId === "string" ? parsed.backupId : `disk_${lastMod}_${name}`;
+				if (existingIds.has(recordId)) continue;
+				let receiptCount = 0;
+				let imageCount = 0;
+				let encrypted = false;
+				let checksumSha256 = "";
+				let createdAt = new Date(lastMod).toISOString();
+				let trigger = "manual";
+				if (parsed.schemaVersion === 2 && parsed.encrypted === true) {
+					encrypted = true;
+					checksumSha256 = typeof parsed.checksumSha256 === "string" ? parsed.checksumSha256 : await sha256Hex(rawText);
+					if (typeof parsed.createdAt === "string") createdAt = parsed.createdAt;
+					if (typeof parsed.trigger === "string") trigger = parsed.trigger;
+				} else {
+					const validated = await parseAndValidateBackupJson(rawText);
+					receiptCount = validated.history.length;
+					imageCount = validated.imageFiles ? Object.keys(validated.imageFiles).length : 0;
+					checksumSha256 = typeof parsed.checksumSha256 === "string" ? parsed.checksumSha256 : await sha256Hex(rawText);
+					if (validated.createdAt) createdAt = validated.createdAt;
+					if (typeof parsed.trigger === "string") trigger = parsed.trigger;
+				}
+				await idbPut(STORE_BACKUPS, {
+					id: recordId,
+					fileName: name,
+					createdAt,
+					trigger,
+					receiptCount,
+					imageCount,
+					byteSize: new TextEncoder().encode(rawText).byteLength,
+					encrypted,
+					checksumSha256,
+					jsonText: rawText,
+					writtenToDeviceFolder: true
+				});
+				existingIds.add(recordId);
+				existingNames.add(name);
+				importedCount += 1;
+				if (file.legacy) legacyImportedCount += 1;
+			} catch {}
+		}
+		return {
+			totalFoundOnDisk: files.length,
+			importedCount,
+			imageCountOnDisk: typeof parsedRes.imageCount === "number" ? parsedRes.imageCount : 0,
+			legacyFoundCount: typeof parsedRes.legacyFoundCount === "number" ? parsedRes.legacyFoundCount : 0,
+			legacyImportedCount,
+			legacyImageCount: typeof parsedRes.legacyImageCount === "number" ? parsedRes.legacyImageCount : 0
+		};
+	}
 	const dirHandle = await getSavedDirectoryHandle();
 	if (!dirHandle) throw new Error("Chưa liên kết thư mục hệ thống. Vui lòng bấm \"Cấp quyền đọc/ghi\" hoặc \"Chọn thư mục lưu trữ\" trước.");
 	if (!await ensureFolderPermission(dirHandle, true)) throw new Error("Chưa được cấp quyền đọc và ghi cho thư mục đã chọn.");
@@ -22096,14 +22510,22 @@ async function downloadBackupJsonToDevice(jsonText, fileName) {
 	}
 	if (bridge) {
 		let savedToSaf = false;
-		const dirHandle = await getSavedDirectoryHandle();
-		if (dirHandle) try {
-			if (await ensureFolderPermission(dirHandle, false)) {
-				const { databaseDir } = await resolveBackupSubdirs(dirHandle);
-				await writeTextFile(databaseDir, fileName, jsonText);
-				savedToSaf = true;
-			}
-		} catch {}
+		const nativeSaf = bridge.saveJsonToSafBackup ? readNativeSafStatusSnapshot() : null;
+		if (bridge.saveJsonToSafBackup && nativeSaf?.status === "linked") try {
+			savedToSaf = (bridge.saveJsonToSafBackup(fileName, jsonText) || "").startsWith("OK:");
+		} catch {
+			savedToSaf = false;
+		}
+		else {
+			const dirHandle = await getSavedDirectoryHandle();
+			if (dirHandle) try {
+				if (await ensureFolderPermission(dirHandle, false)) {
+					const { databaseDir } = await resolveBackupSubdirs(dirHandle);
+					await writeTextFile(databaseDir, fileName, jsonText);
+					savedToSaf = true;
+				}
+			} catch {}
+		}
 		const base64 = toBase64(new TextEncoder().encode(jsonText));
 		if (bridge.saveFileToDevice) {
 			const saveResult = bridge.saveFileToDevice(base64, fileName, "application/json", "E-SMART_POS/Backup") || "";
@@ -22617,7 +23039,6 @@ function formatTriggerLabel(trigger) {
 var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionTick, onUpdateBackupSettings, onRunManualBackup, onRestoreBackup }) => {
 	const [records, setRecords] = (0, import_react.useState)([]);
 	const [images, setImages] = (0, import_react.useState)([]);
-	const [hasLinkedFolder, setHasLinkedFolder] = (0, import_react.useState)(false);
 	const [notice, setNotice] = (0, import_react.useState)(null);
 	const [error, setError] = (0, import_react.useState)(null);
 	const [passwordInput, setPasswordInput] = (0, import_react.useState)(() => getSessionBackupPassword() || "");
@@ -22657,28 +23078,73 @@ var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionT
 	const [rowShareFeedback, setRowShareFeedback] = (0, import_react.useState)(null);
 	const [rowDownloadFeedback, setRowDownloadFeedback] = (0, import_react.useState)(null);
 	const fileInputRef = (0, import_react.useRef)(null);
+	const backupSettingsRef = (0, import_react.useRef)(backupSettings);
+	const onUpdateBackupSettingsRef = (0, import_react.useRef)(onUpdateBackupSettings);
+	const showFolderModalRef = (0, import_react.useRef)(showFolderModal);
+	backupSettingsRef.current = backupSettings;
+	onUpdateBackupSettingsRef.current = onUpdateBackupSettings;
+	showFolderModalRef.current = showFolderModal;
 	const dirPickerSupported = isDirectoryPickerSupported();
 	const flashFeedback = (setter, state) => {
 		setter(state);
 		window.setTimeout(() => setter("idle"), 2e3);
 	};
 	const refreshVault = async () => {
-		const [bkp, imgs, dirHandle, pState] = await Promise.all([
+		const [bkp, imgs, pState] = await Promise.all([
 			listBackupRecords(),
 			listStoredImages(),
-			getSavedDirectoryHandle(),
 			querySystemStoragePermission()
 		]);
 		setRecords(bkp);
 		setImages(imgs);
-		setHasLinkedFolder(Boolean(dirHandle));
 		setPermState(pState);
-		const info = await buildBackupInfoJson(bkp, backupSettings.folderLabel);
+		const info = await buildBackupInfoJson(bkp, backupSettingsRef.current.folderLabel);
 		setInfoJsonPreview(info);
 	};
 	(0, import_react.useEffect)(() => {
 		refreshVault();
 	}, [backupVersionTick, backupSettings.folderLabel]);
+	(0, import_react.useEffect)(() => {
+		const unsubscribe = subscribeSafFolderStatus((payload) => {
+			const nextState = mapNativeSafStatusToPermissionState(payload);
+			setPermState(nextState);
+			const preferredLabel = payload.displayPath || payload.folderName;
+			if (payload.event === "granted" && preferredLabel) {
+				const nextLabel = formatBackupFolderLabel(preferredLabel);
+				if (nextLabel !== backupSettingsRef.current.folderLabel) onUpdateBackupSettingsRef.current({
+					...backupSettingsRef.current,
+					folderLabel: nextLabel
+				});
+				const okMsg = payload.message || `Đã liên kết thư mục "${preferredLabel}" với đầy đủ quyền đọc & ghi.`;
+				setError(null);
+				setNotice(okMsg);
+				if (showFolderModalRef.current) {
+					setFolderError(null);
+					setFolderNotice(okMsg);
+				}
+			} else if (payload.event === "error" && payload.selectionError) {
+				const errMsg = payload.message || "Không thể liên kết thư mục đã chọn.";
+				setError(errMsg);
+				if (showFolderModalRef.current) setFolderError(errMsg);
+			} else if (payload.event === "resume" && payload.status === "linked" && preferredLabel) {
+				const nextLabel = formatBackupFolderLabel(preferredLabel);
+				if (backupSettingsRef.current.folderLabel === "Documents/E-SMART_POS/Backup" && nextLabel !== backupSettingsRef.current.folderLabel) onUpdateBackupSettingsRef.current({
+					...backupSettingsRef.current,
+					folderLabel: nextLabel
+				});
+			}
+		});
+		const handleVisibility = () => {
+			if (document.visibilityState === "visible") querySystemStoragePermission().then((pState) => {
+				setPermState(pState);
+			});
+		};
+		document.addEventListener("visibilitychange", handleVisibility);
+		return () => {
+			unsubscribe();
+			document.removeEventListener("visibilitychange", handleVisibility);
+		};
+	}, []);
 	const databaseTotalBytes = (0, import_react.useMemo)(() => records.reduce((s, r) => s + r.byteSize, 0), [records]);
 	const totalUsedBytes = (0, import_react.useMemo)(() => {
 		const imgBytes = images.reduce((s, i) => s + i.byteSize, 0);
@@ -22791,8 +23257,48 @@ var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionT
 	const handleChooseFolder = async () => {
 		setError(null);
 		setNotice(null);
+		if (hasNativeSafPicker()) {
+			setPermBtnFeedback("loading");
+			try {
+				const res = await openNativeSafDirectoryPicker();
+				const nextState = mapNativeSafStatusToPermissionState(res);
+				setPermState(nextState);
+				if (res.cancelled) {
+					setPermBtnFeedback("idle");
+					if (res.status === "linked") setNotice(`Đã hủy đổi thư mục — vẫn giữ nguyên liên kết "${res.displayPath || res.folderName}".`);
+					return;
+				}
+				if (res.status === "linked" && !res.selectionError) {
+					const nextLabel = formatBackupFolderLabel(res.displayPath || res.folderName);
+					onUpdateBackupSettings({
+						...backupSettings,
+						folderLabel: nextLabel
+					});
+					setNotice(res.message || `Đã liên kết thư mục "${res.displayPath || res.folderName}" với đầy đủ quyền đọc & ghi.`);
+					if (showFolderModal) {
+						setFolderError(null);
+						setFolderNotice(res.message);
+					}
+					setPermBtnFeedback("success");
+					window.setTimeout(() => setPermBtnFeedback("idle"), 2e3);
+				} else {
+					const msg = res.message || "Thư mục vừa chọn không có đủ quyền đọc/ghi. Vui lòng chọn thư mục khác trong Bộ nhớ trong.";
+					setError(msg);
+					if (showFolderModal) setFolderError(msg);
+					setPermBtnFeedback("error");
+					window.setTimeout(() => setPermBtnFeedback("idle"), 2e3);
+				}
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : "Không thể mở trình chọn thư mục hệ thống Android.";
+				setError(msg);
+				if (showFolderModal) setFolderError(msg);
+				setPermBtnFeedback("error");
+				window.setTimeout(() => setPermBtnFeedback("idle"), 2e3);
+			}
+			return;
+		}
 		if (!dirPickerSupported) {
-			setError("Trong WebView APK / trình duyệt này, Android không hỗ trợ chọn thư mục SAF web. Hãy bấm \"Cấp quyền đọc/ghi\" để mở quyền bộ nhớ Android và dùng nút Tải về file JSON.");
+			setError("Trình duyệt / WebView này chưa hỗ trợ chọn thư mục trực tiếp (SAF). Bạn vẫn có thể tải về và nhập file JSON bình thường.");
 			return;
 		}
 		try {
@@ -22807,23 +23313,59 @@ var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionT
 			setError(err instanceof Error ? err.message : "Không thể chọn thư mục lưu.");
 		}
 	};
+	const handleVerifyFolderAccess = async () => {
+		setError(null);
+		setNotice(null);
+		setPermBtnFeedback("loading");
+		try {
+			const verified = await verifySystemFolderReadWriteAccess();
+			setPermState(verified);
+			if (verified.folderLinkStatus === "linked") {
+				const msg = verified.statusMessage || `Thư mục "${verified.folderPath || verified.folderName}" đang hoạt động tốt với đầy đủ quyền đọc & ghi.`;
+				setNotice(msg);
+				if (showFolderModal) {
+					setFolderError(null);
+					setFolderNotice(msg);
+				}
+				setPermBtnFeedback("success");
+				window.setTimeout(() => setPermBtnFeedback("idle"), 2e3);
+			} else {
+				const msg = verified.statusMessage || "Mất quyền truy cập thư mục đã liên kết. Vui lòng nhấn \"Cấp lại quyền\".";
+				setError(msg);
+				if (showFolderModal) setFolderError(msg);
+				setPermBtnFeedback("error");
+				window.setTimeout(() => setPermBtnFeedback("idle"), 2e3);
+			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : "Không thể kiểm tra quyền đọc/ghi của thư mục.";
+			setError(msg);
+			setPermBtnFeedback("error");
+			window.setTimeout(() => setPermBtnFeedback("idle"), 2e3);
+		}
+	};
 	const handleRequestReadWritePermission = async () => {
 		setError(null);
 		setNotice(null);
 		setPermBtnFeedback("loading");
 		try {
 			const res = await requestSystemFolderReadWritePermission();
-			if (res.folderName) onUpdateBackupSettings({
+			if (res.cancelled) {
+				await refreshVault();
+				setPermBtnFeedback("idle");
+				if (res.granted) setNotice(res.message);
+				return;
+			}
+			if (res.granted && (res.folderPath || res.folderName)) onUpdateBackupSettings({
 				...backupSettings,
-				folderLabel: formatBackupFolderLabel(res.folderName)
+				folderLabel: formatBackupFolderLabel(res.folderPath || res.folderName)
 			});
-			window.setTimeout(() => {
-				refreshVault();
-			}, 600);
 			await refreshVault();
 			if (res.granted) {
 				setNotice(res.message);
-				if (showFolderModal) setFolderNotice(res.message);
+				if (showFolderModal) {
+					setFolderError(null);
+					setFolderNotice(res.message);
+				}
 				setPermBtnFeedback("success");
 				window.setTimeout(() => setPermBtnFeedback("idle"), 2e3);
 			} else {
@@ -23290,8 +23832,11 @@ var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionT
 	const statusText = isBackingUp ? "Đang lưu..." : backupSettings.lastStatus === "error" ? "Lỗi sao lưu" : backupSettings.enabled ? `Bật · ${backupSettings.intervalDays} ngày` : "Tắt";
 	const lastBackupFormatted = backupSettings.lastBackupAt ? new Date(backupSettings.lastBackupAt).toLocaleString("vi-VN") : "Chưa sao lưu";
 	const retentionPct = Math.min(100, Math.round(records.length / backupSettings.retentionCount * 100));
-	const isPermGranted = Boolean(permState?.androidBridgeAvailable ? permState.androidStorageGranted : permState?.folderLinked && permState.folderPermission === "granted");
-	const permSummary = permState?.androidBridgeAvailable ? permState.androidStorageGranted ? "APK · Đã cấp quyền" : "APK · Chưa cấp quyền" : permState?.folderLinked && permState.folderPermission === "granted" ? `Đã cấp quyền · ${formatBackupFolderLabel(permState.folderName)}` : permState?.folderLinked ? `Cần xác nhận · ${permState.folderName}` : dirPickerSupported ? "Chưa liên kết thư mục" : "Lưu qua Downloads";
+	const folderLinkStatus = permState?.folderLinkStatus ?? "unlinked";
+	const linkedDisplayPath = permState?.folderPath || permState?.folderName || null;
+	const isPermGranted = folderLinkStatus === "linked";
+	const isPermLost = folderLinkStatus === "permission_lost";
+	const permSummary = folderLinkStatus === "linked" ? "Đã liên kết" : folderLinkStatus === "permission_lost" ? "Mất quyền truy cập" : "Chưa liên kết";
 	const handleRowShare = async (rec) => {
 		setRowShareFeedback({
 			id: rec.id,
@@ -23490,10 +24035,16 @@ var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionT
 									className: "min-w-0 truncate",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "font-mono text-[#3A3A3C]",
-										children: backupSettings.folderLabel
-									}), hasLinkedFolder && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[#007070] font-medium",
-										children: " · Liên kết"
+										children: linkedDisplayPath || backupSettings.folderLabel
+									}), isPermGranted ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[#1E8E3E] font-medium",
+										children: " · Đã liên kết"
+									}) : isPermLost ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[#C26A00] font-medium",
+										children: " · Mất quyền"
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[#8E8E93]",
+										children: " · Chưa liên kết"
 									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "tabular-nums shrink-0 whitespace-nowrap",
@@ -23607,31 +24158,65 @@ var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionT
 						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "px-4 py-3 sm:px-5 flex items-center justify-between gap-3",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-3 min-w-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconTile, {
-								tone: isPermGranted ? "emerald" : "neutral",
-								size: "md",
-								flat: true,
-								className: "rounded-[11px]",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShield, { className: "w-[17px] h-[17px]" })
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "min-w-0",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "text-[14px] font-semibold text-[#1C1C1E] truncate",
-									children: "Quyền bộ nhớ"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "text-[11px] text-[#6E6E73] truncate",
-									children: permSummary
+						className: "px-4 py-3.5 sm:px-5 space-y-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "flex items-start justify-between gap-3",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start gap-3 min-w-0 flex-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconTile, {
+									tone: isPermGranted ? "emerald" : isPermLost ? "amber" : "neutral",
+									size: "md",
+									flat: true,
+									className: "rounded-[11px] shrink-0 mt-0.5",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShield, { className: "w-[17px] h-[17px]" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0 flex-1",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2 min-w-0 flex-wrap",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[14px] font-semibold text-[#1C1C1E] truncate",
+												children: "Thư mục hệ thống"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: `inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap ${isPermGranted ? "text-[#1E8E3E]" : isPermLost ? "text-[#C26A00]" : "text-[#6E6E73]"}`,
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													"aria-hidden": "true",
+													className: `inline-block w-2 h-2 rounded-full shrink-0 ${isPermGranted ? "bg-[#34C759]" : isPermLost ? "bg-[#FF9500]" : "bg-[#8E8E93]"}`
+												}), permSummary]
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "text-[11px] text-[#6E6E73] truncate mt-0.5 font-mono",
+											children: linkedDisplayPath ? linkedDisplayPath : dirPickerSupported ? "Chưa chọn thư mục (nhấn Chọn thư mục lưu trữ)" : "Trình duyệt không hỗ trợ SAF — lưu qua Downloads"
+										}),
+										isPermLost && permState?.statusMessage && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-[#C26A00] leading-snug mt-1",
+											children: permState.statusMessage
+										})
+									]
+								})]
+							})
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: isPermGranted ? handleVerifyFolderAccess : handleRequestReadWritePermission,
+								disabled: permBtnFeedback === "loading",
+								className: `min-h-[40px] px-2.5 rounded-[11px] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-60 ${permBtnFeedback === "success" || isPermGranted ? "bg-[#34C759]/12 text-[#1E8E3E] hover:bg-[#34C759]/20" : permBtnFeedback === "error" ? "bg-[#FF3B30]/12 text-[#D70015]" : isPermLost ? "bg-[#FF9500]/16 text-[#9C5700] hover:bg-[#FF9500]/24" : "bg-[#1C1C1E] hover:bg-[#3A3A3C] text-white"}`,
+								children: [permBtnFeedback === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconLoading, { className: "w-3.5 h-3.5 animate-spin shrink-0" }) : permBtnFeedback === "success" || isPermGranted ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconCheck, { className: "w-3.5 h-3.5 shrink-0" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShield, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "truncate",
+									children: isPermGranted ? "Kiểm tra quyền" : isPermLost ? "Cấp lại quyền" : "Cấp quyền đọc/ghi"
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: handleChooseFolder,
+								disabled: permBtnFeedback === "loading",
+								className: "min-h-[40px] px-2.5 rounded-[11px] bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#1C1C1E] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-60",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconFolder, { className: "w-3.5 h-3.5 text-[#008080] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "truncate",
+									children: isPermGranted || isPermLost ? "Thay đổi thư mục" : "Chọn thư mục lưu trữ"
 								})]
 							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: handleRequestReadWritePermission,
-							disabled: permBtnFeedback === "loading",
-							className: `min-h-[36px] px-3 rounded-[10px] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.96] ${permBtnFeedback === "success" || isPermGranted ? "bg-[#34C759]/12 text-[#1E8E3E] hover:bg-[#34C759]/20" : permBtnFeedback === "error" ? "bg-[#FF3B30]/12 text-[#D70015]" : "bg-[#1C1C1E] hover:bg-[#3A3A3C] text-white"}`,
-							children: [permBtnFeedback === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconLoading, { className: "w-3.5 h-3.5 animate-spin" }) : permBtnFeedback === "success" || isPermGranted ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconCheck, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconShield, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isPermGranted ? "Đã cấp" : "Cấp quyền" })]
 						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -24470,19 +25055,19 @@ var BackupRestorePanel = ({ history, backupSettings, isBackingUp, backupVersionT
 						})),
 						folderTab === "images" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "space-y-2.5",
-							children: [(permState?.androidBridgeAvailable && permState.androidStorageGranted === false || permState?.folderLinked && permState.folderPermission !== "granted") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							children: [permState && permState.folderLinkStatus !== "linked" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "rounded-[14px] border border-[#FF9500]/25 bg-[#FF9500]/10 px-3 py-2.5 flex items-center justify-between gap-2.5",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "flex items-start gap-2 min-w-0",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconWarning, { className: "w-4 h-4 text-[#C26A00] dark:text-[#FFC062] mt-0.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 										className: "text-[11px] text-[#8F4F00] dark:text-[#FFD699] leading-snug",
-										children: "Cần quyền thư mục để đồng bộ xóa ảnh trên bộ nhớ ngoài."
+										children: permState.folderLinkStatus === "permission_lost" ? "Mất quyền thư mục hệ thống — cấp lại quyền để đồng bộ xóa ảnh trên máy." : "Chưa liên kết thư mục hệ thống để đồng bộ xóa ảnh trên bộ nhớ ngoài."
 									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: handleRequestReadWritePermission,
 									className: "min-h-[36px] px-3 rounded-[10px] bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.12] text-[11px] font-semibold text-[#1C1C1E] dark:text-white active:scale-[0.96] shrink-0 whitespace-nowrap transition-all",
-									children: "Cấp quyền"
+									children: permState.folderLinkStatus === "permission_lost" ? "Cấp lại quyền" : "Cấp quyền"
 								})]
 							}), images.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] py-10 px-6 text-center space-y-2",
@@ -58907,8 +59492,8 @@ function getLocalBuildVersion() {
 			"appName": "E-SMART POS",
 			"versionName": "2.5.18",
 			"buildNumber": 29,
-			"buildId": "v2.5.18-b29-20261225174250",
-			"builtAt": "2026-12-25T17:42:50.736Z",
+			"buildId": "v2.5.18-b29-20261225180703",
+			"builtAt": "2026-12-25T18:07:03.875Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		};
 	} catch {}

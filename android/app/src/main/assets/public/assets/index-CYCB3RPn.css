@@ -2397,6 +2397,10 @@
     background-color: oklab(76.5241% .0807011 .155514 / .12);
   }
 
+  .bg-\[\#FF9500\]\/16 {
+    background-color: oklab(76.5241% .0807011 .155514 / .16);
+  }
+
   .bg-amber-50\/85 {
     background-color: #fffbebd9;
   }
@@ -3697,6 +3701,10 @@
     color: #8f4f00;
   }
 
+  .text-\[\#9C5700\] {
+    color: #9c5700;
+  }
+
   .text-\[\#0077B6\] {
     color: #0077b6;
   }
@@ -4403,6 +4411,10 @@
 
     .hover\:bg-\[\#FF3B30\]\/\[0\.16\]:hover {
       background-color: oklab(65.4215% .203696 .111332 / .16);
+    }
+
+    .hover\:bg-\[\#FF9500\]\/24:hover {
+      background-color: oklab(76.5241% .0807011 .155514 / .24);
     }
 
     .hover\:bg-amber-100\/90:hover {

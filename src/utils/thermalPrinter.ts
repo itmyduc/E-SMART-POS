@@ -445,6 +445,17 @@ export interface AndroidPosBridgeInterface {
   requestStoragePermission?: () => boolean;
   openAppSettings?: () => void;
   getPersistedSafDirectory?: () => string;
+  getSafFolderStatus?: () => string;
+  verifySafFolderAccess?: () => string;
+  openSafDirectoryPicker?: () => boolean;
+  saveJsonToSafBackup?: (fileName: string, jsonContent: string) => string;
+  listSafBackupJsonFiles?: () => string;
+  deleteSafBackupFile?: (fileName: string) => boolean;
+  saveBlobToSafImage?: (
+    base64Data: string,
+    fileName: string,
+    mimeType: string
+  ) => string;
   deleteSafImage?: (fileNameOrUri: string) => Promise<boolean> | boolean;
   saveFileToDevice?: (
     base64: string,

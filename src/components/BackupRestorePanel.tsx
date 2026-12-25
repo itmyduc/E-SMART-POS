@@ -52,18 +52,22 @@ import {
   deleteBackupRecords,
   downloadBackupJsonToDevice,
   formatBytes,
-  getSavedDirectoryHandle,
   getSessionBackupPassword,
+  hasNativeSafPicker,
   isDirectoryPickerSupported,
   listBackupRecords,
   listStoredImages,
+  mapNativeSafStatusToPermissionState,
   migrateLegacyBackupFolderToNew,
+  openNativeSafDirectoryPicker,
   parseAndValidateBackupJson,
   pickAndSaveBackupDirectory,
   querySystemStoragePermission,
   readBackupFilesFromSystemFolder,
   requestSystemFolderReadWritePermission,
   setSessionBackupPassword,
+  subscribeSafFolderStatus,
+  verifySystemFolderReadWriteAccess,
 } from '../utils/backupManager';
 import {
   APP_STORAGE_FOLDER,
@@ -120,7 +124,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
 }) => {
   const [records, setRecords] = useState<BackupRecord[]>([]);
   const [images, setImages] = useState<StoredImageRecord[]>([]);
-  const [hasLinkedFolder, setHasLinkedFolder] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -204,6 +207,13 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   const [rowDownloadFeedback, setRowDownloadFeedback] = useState<{ id: string; state: 'loading' | 'success' | 'error' } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const backupSettingsRef = useRef(backupSettings);
+  const onUpdateBackupSettingsRef = useRef(onUpdateBackupSettings);
+  const showFolderModalRef = useRef(showFolderModal);
+  backupSettingsRef.current = backupSettings;
+  onUpdateBackupSettingsRef.current = onUpdateBackupSettings;
+  showFolderModalRef.current = showFolderModal;
+
   const dirPickerSupported = isDirectoryPickerSupported();
 
   const flashFeedback = (
@@ -215,23 +225,81 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   };
 
   const refreshVault = async () => {
-    const [bkp, imgs, dirHandle, pState] = await Promise.all([
+    const [bkp, imgs, pState] = await Promise.all([
       listBackupRecords(),
       listStoredImages(),
-      getSavedDirectoryHandle(),
       querySystemStoragePermission(),
     ]);
     setRecords(bkp);
     setImages(imgs);
-    setHasLinkedFolder(Boolean(dirHandle));
     setPermState(pState);
-    const info = await buildBackupInfoJson(bkp, backupSettings.folderLabel);
+    const info = await buildBackupInfoJson(bkp, backupSettingsRef.current.folderLabel);
     setInfoJsonPreview(info);
   };
 
   useEffect(() => {
     refreshVault();
   }, [backupVersionTick, backupSettings.folderLabel]);
+
+  // Real-time SAF status sync from Android Native Bridge (onActivityResult & onResume) — zero reload
+  useEffect(() => {
+    const unsubscribe = subscribeSafFolderStatus((payload) => {
+      const nextState = mapNativeSafStatusToPermissionState(payload);
+      setPermState(nextState);
+
+      const preferredLabel = payload.displayPath || payload.folderName;
+      if (payload.event === 'granted' && preferredLabel) {
+        const nextLabel = formatBackupFolderLabel(preferredLabel);
+        if (nextLabel !== backupSettingsRef.current.folderLabel) {
+          onUpdateBackupSettingsRef.current({
+            ...backupSettingsRef.current,
+            folderLabel: nextLabel,
+          });
+        }
+        const okMsg =
+          payload.message ||
+          `Đã liên kết thư mục "${preferredLabel}" với đầy đủ quyền đọc & ghi.`;
+        setError(null);
+        setNotice(okMsg);
+        if (showFolderModalRef.current) {
+          setFolderError(null);
+          setFolderNotice(okMsg);
+        }
+      } else if (payload.event === 'error' && payload.selectionError) {
+        const errMsg =
+          payload.message || 'Không thể liên kết thư mục đã chọn.';
+        setError(errMsg);
+        if (showFolderModalRef.current) {
+          setFolderError(errMsg);
+        }
+      } else if (payload.event === 'resume' && payload.status === 'linked' && preferredLabel) {
+        // Silently sync folder label if recovered after Settings return, no prompt
+        const nextLabel = formatBackupFolderLabel(preferredLabel);
+        if (
+          backupSettingsRef.current.folderLabel === 'Documents/E-SMART_POS/Backup' &&
+          nextLabel !== backupSettingsRef.current.folderLabel
+        ) {
+          onUpdateBackupSettingsRef.current({
+            ...backupSettingsRef.current,
+            folderLabel: nextLabel,
+          });
+        }
+      }
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void querySystemStoragePermission().then((pState) => {
+          setPermState(pState);
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
 
   const databaseTotalBytes = useMemo(
     () => records.reduce((s, r) => s + r.byteSize, 0),
@@ -386,9 +454,65 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   const handleChooseFolder = async () => {
     setError(null);
     setNotice(null);
+
+    if (hasNativeSafPicker()) {
+      setPermBtnFeedback('loading');
+      try {
+        const res = await openNativeSafDirectoryPicker();
+        const nextState = mapNativeSafStatusToPermissionState(res);
+        setPermState(nextState);
+        if (res.cancelled) {
+          setPermBtnFeedback('idle');
+          if (res.status === 'linked') {
+            setNotice(
+              `Đã hủy đổi thư mục — vẫn giữ nguyên liên kết "${res.displayPath || res.folderName}".`
+            );
+          }
+          return;
+        }
+        if (res.status === 'linked' && !res.selectionError) {
+          const nextLabel = formatBackupFolderLabel(
+            res.displayPath || res.folderName
+          );
+          onUpdateBackupSettings({
+            ...backupSettings,
+            folderLabel: nextLabel,
+          });
+          setNotice(
+            res.message ||
+              `Đã liên kết thư mục "${res.displayPath || res.folderName}" với đầy đủ quyền đọc & ghi.`
+          );
+          if (showFolderModal) {
+            setFolderError(null);
+            setFolderNotice(res.message);
+          }
+          setPermBtnFeedback('success');
+          window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
+        } else {
+          const msg =
+            res.message ||
+            'Thư mục vừa chọn không có đủ quyền đọc/ghi. Vui lòng chọn thư mục khác trong Bộ nhớ trong.';
+          setError(msg);
+          if (showFolderModal) setFolderError(msg);
+          setPermBtnFeedback('error');
+          window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể mở trình chọn thư mục hệ thống Android.';
+        setError(msg);
+        if (showFolderModal) setFolderError(msg);
+        setPermBtnFeedback('error');
+        window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
+      }
+      return;
+    }
+
     if (!dirPickerSupported) {
       setError(
-        'Trong WebView APK / trình duyệt này, Android không hỗ trợ chọn thư mục SAF web. Hãy bấm "Cấp quyền đọc/ghi" để mở quyền bộ nhớ Android và dùng nút Tải về file JSON.'
+        'Trình duyệt / WebView này chưa hỗ trợ chọn thư mục trực tiếp (SAF). Bạn vẫn có thể tải về và nhập file JSON bình thường.'
       );
       return;
     }
@@ -410,25 +534,71 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     }
   };
 
+  const handleVerifyFolderAccess = async () => {
+    setError(null);
+    setNotice(null);
+    setPermBtnFeedback('loading');
+    try {
+      const verified = await verifySystemFolderReadWriteAccess();
+      setPermState(verified);
+      if (verified.folderLinkStatus === 'linked') {
+        const msg =
+          verified.statusMessage ||
+          `Thư mục "${verified.folderPath || verified.folderName}" đang hoạt động tốt với đầy đủ quyền đọc & ghi.`;
+        setNotice(msg);
+        if (showFolderModal) {
+          setFolderError(null);
+          setFolderNotice(msg);
+        }
+        setPermBtnFeedback('success');
+        window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
+      } else {
+        const msg =
+          verified.statusMessage ||
+          'Mất quyền truy cập thư mục đã liên kết. Vui lòng nhấn "Cấp lại quyền".';
+        setError(msg);
+        if (showFolderModal) setFolderError(msg);
+        setPermBtnFeedback('error');
+        window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Không thể kiểm tra quyền đọc/ghi của thư mục.';
+      setError(msg);
+      setPermBtnFeedback('error');
+      window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
+    }
+  };
+
   const handleRequestReadWritePermission = async () => {
     setError(null);
     setNotice(null);
     setPermBtnFeedback('loading');
     try {
       const res = await requestSystemFolderReadWritePermission();
-      if (res.folderName) {
+      if (res.cancelled) {
+        await refreshVault();
+        setPermBtnFeedback('idle');
+        if (res.granted) {
+          setNotice(res.message);
+        }
+        return;
+      }
+      if (res.granted && (res.folderPath || res.folderName)) {
         onUpdateBackupSettings({
           ...backupSettings,
-          folderLabel: formatBackupFolderLabel(res.folderName),
+          folderLabel: formatBackupFolderLabel(res.folderPath || res.folderName),
         });
       }
-      window.setTimeout(() => {
-        void refreshVault();
-      }, 600);
       await refreshVault();
       if (res.granted) {
         setNotice(res.message);
-        if (showFolderModal) setFolderNotice(res.message);
+        if (showFolderModal) {
+          setFolderError(null);
+          setFolderNotice(res.message);
+        }
         setPermBtnFeedback('success');
         window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
       } else {
@@ -1052,23 +1222,18 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     Math.round((records.length / backupSettings.retentionCount) * 100)
   );
 
-  const isPermGranted = Boolean(
-    permState?.androidBridgeAvailable
-      ? permState.androidStorageGranted
-      : permState?.folderLinked && permState.folderPermission === 'granted'
-  );
+  const folderLinkStatus = permState?.folderLinkStatus ?? 'unlinked';
+  const linkedDisplayPath =
+    permState?.folderPath || permState?.folderName || null;
+  const isPermGranted = folderLinkStatus === 'linked';
+  const isPermLost = folderLinkStatus === 'permission_lost';
 
-  const permSummary = permState?.androidBridgeAvailable
-    ? permState.androidStorageGranted
-      ? 'APK · Đã cấp quyền'
-      : 'APK · Chưa cấp quyền'
-    : permState?.folderLinked && permState.folderPermission === 'granted'
-      ? `Đã cấp quyền · ${formatBackupFolderLabel(permState.folderName)}`
-      : permState?.folderLinked
-        ? `Cần xác nhận · ${permState.folderName}`
-        : dirPickerSupported
-          ? 'Chưa liên kết thư mục'
-          : 'Lưu qua Downloads';
+  const permSummary =
+    folderLinkStatus === 'linked'
+      ? 'Đã liên kết'
+      : folderLinkStatus === 'permission_lost'
+        ? 'Mất quyền truy cập'
+        : 'Chưa liên kết';
 
   const handleRowShare = async (rec: BackupRecord) => {
     setRowShareFeedback({ id: rec.id, state: 'loading' });
@@ -1319,9 +1484,15 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           {/* Metadata đường dẫn phẳng, gọn một dòng */}
           <div className="pt-1 flex items-center justify-between gap-2 text-[11px] text-[#6E6E73]">
             <span className="min-w-0 truncate">
-              <span className="font-mono text-[#3A3A3C]">{backupSettings.folderLabel}</span>
-              {hasLinkedFolder && (
-                <span className="text-[#007070] font-medium"> · Liên kết</span>
+              <span className="font-mono text-[#3A3A3C]">
+                {linkedDisplayPath || backupSettings.folderLabel}
+              </span>
+              {isPermGranted ? (
+                <span className="text-[#1E8E3E] font-medium"> · Đã liên kết</span>
+              ) : isPermLost ? (
+                <span className="text-[#C26A00] font-medium"> · Mất quyền</span>
+              ) : (
+                <span className="text-[#8E8E93]"> · Chưa liên kết</span>
               )}
             </span>
             <span className="tabular-nums shrink-0 whitespace-nowrap">
@@ -1453,48 +1624,110 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           </div>
         </div>
 
-        {/* Quyền bộ nhớ */}
-        <div className="px-4 py-3 sm:px-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <IconTile
-              tone={isPermGranted ? 'emerald' : 'neutral'}
-              size="md"
-              flat
-              className="rounded-[11px]"
-            >
-              <IconShield className="w-[17px] h-[17px]" />
-            </IconTile>
-            <div className="min-w-0">
-              <div className="text-[14px] font-semibold text-[#1C1C1E] truncate">
-                Quyền bộ nhớ
-              </div>
-              <div className="text-[11px] text-[#6E6E73] truncate">
-                {permSummary}
+        {/* Liên kết thư mục hệ thống & Quyền bộ nhớ (Android SAF) */}
+        <div className="px-4 py-3.5 sm:px-5 space-y-2.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <IconTile
+                tone={isPermGranted ? 'emerald' : isPermLost ? 'amber' : 'neutral'}
+                size="md"
+                flat
+                className="rounded-[11px] shrink-0 mt-0.5"
+              >
+                <IconShield className="w-[17px] h-[17px]" />
+              </IconTile>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                  <span className="text-[14px] font-semibold text-[#1C1C1E] truncate">
+                    Thư mục hệ thống
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap ${
+                      isPermGranted
+                        ? 'text-[#1E8E3E]'
+                        : isPermLost
+                          ? 'text-[#C26A00]'
+                          : 'text-[#6E6E73]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+                        isPermGranted
+                          ? 'bg-[#34C759]'
+                          : isPermLost
+                            ? 'bg-[#FF9500]'
+                            : 'bg-[#8E8E93]'
+                      }`}
+                    />
+                    {permSummary}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#6E6E73] truncate mt-0.5 font-mono">
+                  {linkedDisplayPath
+                    ? linkedDisplayPath
+                    : dirPickerSupported
+                      ? 'Chưa chọn thư mục (nhấn Chọn thư mục lưu trữ)'
+                      : 'Trình duyệt không hỗ trợ SAF — lưu qua Downloads'}
+                </div>
+                {isPermLost && permState?.statusMessage && (
+                  <p className="text-[11px] text-[#C26A00] leading-snug mt-1">
+                    {permState.statusMessage}
+                  </p>
+                )}
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleRequestReadWritePermission}
-            disabled={permBtnFeedback === 'loading'}
-            className={`min-h-[36px] px-3 rounded-[10px] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.96] ${
-              permBtnFeedback === 'success' || isPermGranted
-                ? 'bg-[#34C759]/12 text-[#1E8E3E] hover:bg-[#34C759]/20'
-                : permBtnFeedback === 'error'
-                  ? 'bg-[#FF3B30]/12 text-[#D70015]'
-                  : 'bg-[#1C1C1E] hover:bg-[#3A3A3C] text-white'
-            }`}
-          >
-            {permBtnFeedback === 'loading' ? (
-              <IconLoading className="w-3.5 h-3.5 animate-spin" />
-            ) : permBtnFeedback === 'success' || isPermGranted ? (
-              <IconCheck className="w-3.5 h-3.5" />
-            ) : (
-              <IconShield className="w-3.5 h-3.5" />
-            )}
-            <span>{isPermGranted ? 'Đã cấp' : 'Cấp quyền'}</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={
+                isPermGranted
+                  ? handleVerifyFolderAccess
+                  : handleRequestReadWritePermission
+              }
+              disabled={permBtnFeedback === 'loading'}
+              className={`min-h-[40px] px-2.5 rounded-[11px] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-60 ${
+                permBtnFeedback === 'success' || isPermGranted
+                  ? 'bg-[#34C759]/12 text-[#1E8E3E] hover:bg-[#34C759]/20'
+                  : permBtnFeedback === 'error'
+                    ? 'bg-[#FF3B30]/12 text-[#D70015]'
+                    : isPermLost
+                      ? 'bg-[#FF9500]/16 text-[#9C5700] hover:bg-[#FF9500]/24'
+                      : 'bg-[#1C1C1E] hover:bg-[#3A3A3C] text-white'
+              }`}
+            >
+              {permBtnFeedback === 'loading' ? (
+                <IconLoading className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : permBtnFeedback === 'success' || isPermGranted ? (
+                <IconCheck className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <IconShield className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">
+                {isPermGranted
+                  ? 'Kiểm tra quyền'
+                  : isPermLost
+                    ? 'Cấp lại quyền'
+                    : 'Cấp quyền đọc/ghi'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleChooseFolder}
+              disabled={permBtnFeedback === 'loading'}
+              className="min-h-[40px] px-2.5 rounded-[11px] bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#1C1C1E] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-60"
+            >
+              <IconFolder className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+              <span className="truncate">
+                {isPermGranted || isPermLost
+                  ? 'Thay đổi thư mục'
+                  : 'Chọn thư mục lưu trữ'}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Bảo mật AES-256 */}
@@ -2533,15 +2766,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
 
           {folderTab === 'images' && (
             <div className="space-y-2.5">
-              {((permState?.androidBridgeAvailable &&
-                permState.androidStorageGranted === false) ||
-                (permState?.folderLinked &&
-                  permState.folderPermission !== 'granted')) && (
+              {permState && permState.folderLinkStatus !== 'linked' && (
                 <div className="rounded-[14px] border border-[#FF9500]/25 bg-[#FF9500]/10 px-3 py-2.5 flex items-center justify-between gap-2.5">
                   <div className="flex items-start gap-2 min-w-0">
                     <IconWarning className="w-4 h-4 text-[#C26A00] dark:text-[#FFC062] mt-0.5 shrink-0" />
                     <p className="text-[11px] text-[#8F4F00] dark:text-[#FFD699] leading-snug">
-                      Cần quyền thư mục để đồng bộ xóa ảnh trên bộ nhớ ngoài.
+                      {permState.folderLinkStatus === 'permission_lost'
+                        ? 'Mất quyền thư mục hệ thống — cấp lại quyền để đồng bộ xóa ảnh trên máy.'
+                        : 'Chưa liên kết thư mục hệ thống để đồng bộ xóa ảnh trên bộ nhớ ngoài.'}
                     </p>
                   </div>
                   <button
@@ -2549,7 +2781,9 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                     onClick={handleRequestReadWritePermission}
                     className="min-h-[36px] px-3 rounded-[10px] bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.12] text-[11px] font-semibold text-[#1C1C1E] dark:text-white active:scale-[0.96] shrink-0 whitespace-nowrap transition-all"
                   >
-                    Cấp quyền
+                    {permState.folderLinkStatus === 'permission_lost'
+                      ? 'Cấp lại quyền'
+                      : 'Cấp quyền'}
                   </button>
                 </div>
               )}
