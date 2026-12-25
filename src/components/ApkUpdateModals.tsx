@@ -614,18 +614,29 @@ export const ApkUpdateFlowModal: React.FC<ApkUpdateFlowModalProps> = ({
             <div className="h-px bg-slate-200/70 dark:bg-white/[0.07]" />
 
             <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Kiểm tra tập tin</span>
+              <span
+                role="img"
+                aria-label="Kiểm tra tập tin"
+                title="Kiểm tra tập tin"
+                className="w-8 h-8 rounded-xl bg-[#008080]/10 dark:bg-[#008080]/20 border border-[#008080]/20 text-[#008080] dark:text-[#5EEAD4] inline-flex items-center justify-center shrink-0"
+              >
+                <FileCheck2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               </span>
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {isNativeAndroidInstaller
-                    ? 'Hợp lệ (định dạng APK)'
-                    : 'Đã chuyển tải xuống'}
+              {isNativeAndroidInstaller ? (
+                <span
+                  role="img"
+                  aria-label="Hợp lệ (định dạng APK)"
+                  title="Hợp lệ (định dạng APK)"
+                  className="w-8 h-8 rounded-xl bg-emerald-500/12 dark:bg-emerald-500/20 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0"
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </span>
-              </span>
+              ) : (
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Đã chuyển tải xuống</span>
+                </span>
+              )}
             </div>
 
             {sha256Hash && (

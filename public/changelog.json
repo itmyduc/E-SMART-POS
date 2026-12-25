@@ -1,10 +1,24 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "latestVersion": "2.5.18",
-  "latestBuildNumber": 29,
-  "updatedAt": "2026-12-25T17:43:00.000Z",
+  "latestVersion": "2.5.19",
+  "latestBuildNumber": 30,
+  "updatedAt": "2026-12-25T18:19:00.000Z",
   "entries": [
+    {
+      "versionName": "2.5.19",
+      "buildNumber": 30,
+      "releaseDate": "2026-12-25",
+      "title": "Sửa liên kết thư mục hệ thống Android SAF, tối ưu bảng Sẵn sàng cài đặt & đồng bộ v2.5.19",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Khắc phục toàn diện lỗi chưa liên kết thư mục hệ thống trên Android 13–16 và Xiaomi HyperOS bằng Storage Access Framework (ACTION_OPEN_DOCUMENT_TREE + takePersistableUriPermission) kèm kiểm tra tạo/đọc/ghi/xóa tệp thật.",
+        "Đồng bộ tức thì trạng thái liên kết thư mục giữa Android Native và WebView ngay sau khi chọn thư mục hoặc quay lại ứng dụng (không cần tải lại, không hỏi cấp quyền lặp lại, giữ nguyên liên kết cũ khi hủy chọn).",
+        "Nâng cấp giao diện quản lý thư mục sao lưu theo 3 trạng thái rõ ràng (Đã liên kết / Chưa liên kết / Mất quyền truy cập) với các nút Cấp quyền đọc/ghi, Chọn thư mục lưu trữ, Kiểm tra quyền, Cấp lại quyền và Thay đổi thư mục.",
+        "Thay thế hai nhãn chữ trong bảng Sẵn sàng cài đặt APK bằng hai icon trực quan (FileCheck2 & ShieldCheck) có màu sắc phân biệt, tooltip và nhãn hỗ trợ tiếp cận.",
+        "Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên và cấu hình dự án Android lên v2.5.19 (Build 30), giữ nguyên mã gói com.esmartpos.app, GitHub Releases (itmyduc/E-SMART-POS) và toàn bộ dữ liệu người dùng."
+      ]
+    },
     {
       "versionName": "2.5.18",
       "buildNumber": 29,

@@ -14545,8 +14545,22 @@ var ServiceNotificationModal = ({ isOpen, isMandatory, onClose, onOpenTerms, onA
 	});
 };
 // src/data/changelog.ts
-var CURRENT_APP_VERSION_NAME = "2.5.18";
+var CURRENT_APP_VERSION_NAME = "2.5.19";
 var BUNDLED_CHANGELOG = [
+	{
+		versionName: "2.5.19",
+		buildNumber: 30,
+		releaseDate: "2026-12-25",
+		title: "Sửa liên kết thư mục hệ thống Android SAF, tối ưu bảng Sẵn sàng cài đặt & đồng bộ v2.5.19",
+		packageId: "com.esmartpos.app",
+		highlights: [
+			"Khắc phục toàn diện lỗi chưa liên kết thư mục hệ thống trên Android 13–16 và Xiaomi HyperOS bằng Storage Access Framework (ACTION_OPEN_DOCUMENT_TREE + takePersistableUriPermission) kèm kiểm tra tạo/đọc/ghi/xóa tệp thật.",
+			"Đồng bộ tức thì trạng thái liên kết thư mục giữa Android Native và WebView ngay sau khi chọn thư mục hoặc quay lại ứng dụng (không cần tải lại, không hỏi cấp quyền lặp lại, giữ nguyên liên kết cũ khi hủy chọn).",
+			"Nâng cấp giao diện quản lý thư mục sao lưu theo 3 trạng thái rõ ràng (Đã liên kết / Chưa liên kết / Mất quyền truy cập) với các nút Cấp quyền đọc/ghi, Chọn thư mục lưu trữ, Kiểm tra quyền, Cấp lại quyền và Thay đổi thư mục.",
+			"Thay thế hai nhãn chữ trong bảng Sẵn sàng cài đặt APK bằng hai icon trực quan (FileCheck2 & ShieldCheck) có màu sắc phân biệt, tooltip và nhãn hỗ trợ tiếp cận.",
+			"Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên và cấu hình dự án Android lên v2.5.19 (Build 30), giữ nguyên mã gói com.esmartpos.app, GitHub Releases (itmyduc/E-SMART-POS) và toàn bộ dữ liệu người dùng."
+		]
+	},
 	{
 		versionName: "2.5.18",
 		buildNumber: 29,
@@ -14858,7 +14872,7 @@ function mergeChangelogEntries(params) {
 		const norm = normalizeEntry(item);
 		if (!norm) continue;
 		const existing = byBuild.get(norm.buildNumber);
-		if (!existing || norm.buildNumber >= 29) byBuild.set(norm.buildNumber, norm);
+		if (!existing || norm.buildNumber >= 30) byBuild.set(norm.buildNumber, norm);
 		else if (norm.highlights.length >= existing.highlights.length) byBuild.set(norm.buildNumber, norm);
 	}
 	return Array.from(byBuild.values()).sort((a, b) => {
@@ -14869,7 +14883,7 @@ function mergeChangelogEntries(params) {
 function buildChangelogEntryFromRelease(release) {
 	const vn = (release.versionName || "").trim();
 	if (!vn) return null;
-	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 30;
+	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 31;
 	const noteLines = (release.releaseNotes || "").split(/\r?\n/).map((line) => line.replace(/^[-*#>\s]+/, "").trim()).filter((line) => line.length >= 6 && !/^https?:\/\//i.test(line)).slice(0, 6);
 	return {
 		versionName: vn,
@@ -14896,7 +14910,7 @@ function readCachedMeta() {
 		const raw = localStorage.getItem(CHANGELOG_META_KEY);
 		if (!raw) return {
 			lastSyncedAt: null,
-			lastBundleBuild: 29
+			lastBundleBuild: 30
 		};
 		const parsed = JSON.parse(raw);
 		return {
@@ -14915,7 +14929,7 @@ function persistChangelogState(entries, lastSyncedAt) {
 		localStorage.setItem(CHANGELOG_CACHE_KEY, JSON.stringify(entries));
 		const meta = {
 			lastSyncedAt,
-			lastBundleBuild: 29
+			lastBundleBuild: 30
 		};
 		localStorage.setItem(CHANGELOG_META_KEY, JSON.stringify(meta));
 	} catch {}
@@ -14927,7 +14941,7 @@ function getImmediateChangelogSnapshot() {
 		cached,
 		bundled: BUNDLED_CHANGELOG
 	});
-	if (meta.lastBundleBuild < 29 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
+	if (meta.lastBundleBuild < 30 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
 	return {
 		entries: merged,
 		source: "cache",
@@ -18043,18 +18057,18 @@ function resolveConfiguredGithubRepo() {
 	}
 	if ({
 		"appName": "E-SMART POS",
-		"versionName": "2.5.18",
-		"buildNumber": 29,
-		"buildId": "v2.5.18-b29-20261225180703",
-		"builtAt": "2026-12-25T18:07:03.875Z",
+		"versionName": "2.5.19",
+		"buildNumber": 30,
+		"buildId": "v2.5.19-b30-20261225181934",
+		"builtAt": "2026-12-25T18:19:34.445Z",
 		"githubRepo": "itmyduc/E-SMART-POS"
 	}.githubRepo) {
 		const bundledSlug = normalizeRepoSlug({
 			"appName": "E-SMART POS",
-			"versionName": "2.5.18",
-			"buildNumber": 29,
-			"buildId": "v2.5.18-b29-20261225180703",
-			"builtAt": "2026-12-25T18:07:03.875Z",
+			"versionName": "2.5.19",
+			"buildNumber": 30,
+			"buildId": "v2.5.19-b30-20261225181934",
+			"builtAt": "2026-12-25T18:19:34.445Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.githubRepo);
 		if (bundledSlug) return bundledSlug;
@@ -18140,7 +18154,7 @@ function getInstalledAppVersion() {
 			if (raw) {
 				const parsed = JSON.parse(raw);
 				const vn = typeof parsed.versionName === "string" && parsed.versionName.trim() ? parsed.versionName.trim() : CURRENT_APP_VERSION_NAME;
-				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 29;
+				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 30;
 				if (vc > 0) return {
 					versionName: vn,
 					versionCode: vc
@@ -18150,7 +18164,7 @@ function getInstalledAppVersion() {
 	} catch {}
 	return {
 		versionName: CURRENT_APP_VERSION_NAME,
-		versionCode: 29
+		versionCode: 30
 	};
 }
 function compareSemver(a, b) {
@@ -19442,12 +19456,27 @@ var ApkUpdateFlowModal = ({ mode, releaseInfo, installedVersion, downloadProgres
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "h-px bg-slate-200/70 dark:bg-white/[0.07]" }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "flex items-center justify-between gap-3",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileCheck2, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Kiểm tra tập tin" })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								role: "img",
+								"aria-label": "Kiểm tra tập tin",
+								title: "Kiểm tra tập tin",
+								className: "w-8 h-8 rounded-xl bg-[#008080]/10 dark:bg-[#008080]/20 border border-[#008080]/20 text-[#008080] dark:text-[#5EEAD4] inline-flex items-center justify-center shrink-0",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileCheck2, {
+									className: "w-4 h-4 shrink-0",
+									"aria-hidden": "true"
+								})
+							}), isNativeAndroidInstaller ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								role: "img",
+								"aria-label": "Hợp lệ (định dạng APK)",
+								title: "Hợp lệ (định dạng APK)",
+								className: "w-8 h-8 rounded-xl bg-emerald-500/12 dark:bg-emerald-500/20 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, {
+									className: "w-4 h-4 shrink-0",
+									"aria-hidden": "true"
+								})
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 								className: "font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isNativeAndroidInstaller ? "Hợp lệ (định dạng APK)" : "Đã chuyển tải xuống" })]
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đã chuyển tải xuống" })]
 							})]
 						}),
 						sha256Hash && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "h-px bg-slate-200/70 dark:bg-white/[0.07]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -19751,7 +19780,7 @@ var APK_META = {
 	fileName: "e-smart-pos-release.apk",
 	targetPackageId: "com.esmartpos.app",
 	targetAppName: "E-SMART POS",
-	version: `${CURRENT_APP_VERSION_NAME} (build 29)`,
+	version: `${CURRENT_APP_VERSION_NAME} (build 30)`,
 	signerDn: "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN"
 };
 var STATUS_TONE_CLASSES = {
@@ -25577,8 +25606,8 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 	const { versionName, buildNumber } = (0, import_react.useMemo)(() => {
 		const installed = getInstalledAppVersion();
 		return {
-			versionName: installed.versionName || "2.5.18",
-			buildNumber: String(installed.versionCode || 29)
+			versionName: installed.versionName || "2.5.19",
+			buildNumber: String(installed.versionCode || 30)
 		};
 	}, []);
 	const officialWebsite = (0, import_react.useMemo)(() => getConfiguredWebsite(), []);
@@ -25590,7 +25619,7 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 			return officialWebsite;
 		}
 	}, [officialWebsite]);
-	const installedBuildNum = Number.parseInt(buildNumber, 10) || 29;
+	const installedBuildNum = Number.parseInt(buildNumber, 10) || 30;
 	const hasNewGithubUpdate = Boolean(latestGithubRelease && compareWithInstalledVersion(latestGithubRelease, {
 		versionName,
 		versionCode: installedBuildNum
@@ -59490,18 +59519,18 @@ function getLocalBuildVersion() {
 	try {
 		return {
 			"appName": "E-SMART POS",
-			"versionName": "2.5.18",
-			"buildNumber": 29,
-			"buildId": "v2.5.18-b29-20261225180703",
-			"builtAt": "2026-12-25T18:07:03.875Z",
+			"versionName": "2.5.19",
+			"buildNumber": 30,
+			"buildId": "v2.5.19-b30-20261225181934",
+			"builtAt": "2026-12-25T18:19:34.445Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		};
 	} catch {}
 	return {
 		appName: "E-SMART POS",
 		versionName: CURRENT_APP_VERSION_NAME,
-		buildNumber: 29,
-		buildId: `v${CURRENT_APP_VERSION_NAME}-b29`,
+		buildNumber: 30,
+		buildId: `v${CURRENT_APP_VERSION_NAME}-b30`,
 		builtAt: "",
 		githubRepo: null
 	};
