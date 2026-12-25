@@ -7,10 +7,23 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.14';
-export const CURRENT_APP_BUILD_NUMBER = 25;
+export const CURRENT_APP_VERSION_NAME = '2.5.15';
+export const CURRENT_APP_BUILD_NUMBER = 26;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.15',
+    buildNumber: 26,
+    releaseDate: '2026-12-25',
+    title: 'Thiết kế lại khu vực Nhà phát triển & Đồng bộ WebAPK / Android (v2.5.15)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại toàn diện khu vực Nhà phát triển trong Tab Tổng quan theo phong cách iOS hiện đại: Developer Profile Card thương hiệu Trung Thông, trạng thái Đang hoạt động và phiên bản động từ hệ thống.',
+      'Chuẩn hóa danh sách Kênh liên hệ & Thông tin chỉ hiển thị các mục đã cấu hình thực tế (Thông tin nhà phát triển, Website chính thức nếu có, Email hỗ trợ, GitHub Repository và Lịch sử cập nhật phiên bản).',
+      'Bổ sung trạng thái đang tải, báo lỗi và nút thử lại trực tiếp ngay trên mục lịch sử cập nhật phiên bản.',
+      'Tinh chỉnh đồng bộ giao diện Tab Tổng quan và đồng bộ tài nguyên WebAPK (PWA) cùng dự án Android (Build 26), bảo toàn 100% dữ liệu hóa đơn, danh bạ và cấu hình khi cập nhật đè.',
+    ],
+  },
   {
     versionName: '2.5.14',
     buildNumber: 25,

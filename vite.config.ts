@@ -9,8 +9,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 function readBuildVersionMetadata() {
-  let versionName = '2.5.13';
-  let buildNumber = 24;
+  let versionName = '2.5.15';
+  let buildNumber = 26;
   let githubRepo: string | null =
     (
       process.env.VITE_GITHUB_REPOSITORY ||
