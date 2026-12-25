@@ -1,10 +1,23 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "latestVersion": "2.5.13",
-  "latestBuildNumber": 24,
-  "updatedAt": "2026-12-24T19:12:00.000Z",
+  "latestVersion": "2.5.14",
+  "latestBuildNumber": 25,
+  "updatedAt": "2026-12-25T02:00:00.000Z",
   "entries": [
+    {
+      "versionName": "2.5.14",
+      "buildNumber": 25,
+      "releaseDate": "2026-12-25",
+      "title": "Nâng cấp giao diện Tab Tổng quan & Thay thế chữ bằng icon Tab Cài APK (v2.5.14)",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Thay thế toàn bộ nhãn chữ trong mục Cài APK bằng icon tối giản 18–20px chuẩn iOS & Material Design 3 (Smartphone xanh dương cho \"Đang sử dụng\", BadgeCheck xanh lá cho \"Phiên bản mới nhất\", ShieldCheck xanh lá cho \"Bảo mật\") kèm tooltip khi chạm / nhấn giữ.",
+        "Tái thiết kế toàn diện Tab Tổng quan: Developer Profile Card cao cấp, phím tắt gọi điện, nhắn Zalo, email, GitHub và bộ 9 tiện ích hỗ trợ (Hướng dẫn sử dụng 5 bước, FAQ thường gặp, Hỗ trợ kỹ thuật 24/7, Báo lỗi, Điều khoản và Chính sách).",
+        "Đồng bộ hoàn toàn cơ chế GitHub Releases trung gian bảo mật (itmyduc/E-SMART-POS), kiểm tra phiên bản mới và tải APK chính thức.",
+        "Bảo toàn 100% dữ liệu lịch sử hóa đơn, danh bạ người đi, cấu hình in nhiệt và an toàn tuyệt đối khi cập nhật đè."
+      ]
+    },
     {
       "versionName": "2.5.13",
       "buildNumber": 24,

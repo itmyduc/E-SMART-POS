@@ -7,10 +7,23 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.13';
-export const CURRENT_APP_BUILD_NUMBER = 24;
+export const CURRENT_APP_VERSION_NAME = '2.5.14';
+export const CURRENT_APP_BUILD_NUMBER = 25;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.14',
+    buildNumber: 25,
+    releaseDate: '2026-12-25',
+    title: 'Nâng cấp giao diện Tab Tổng quan & Thay thế chữ bằng icon Tab Cài APK (v2.5.14)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thay thế toàn bộ nhãn chữ trong mục Cài APK bằng icon tối giản 18–20px chuẩn iOS & Material Design 3 (Smartphone xanh dương cho "Đang sử dụng", BadgeCheck xanh lá cho "Phiên bản mới nhất", ShieldCheck xanh lá cho "Bảo mật") kèm tooltip khi chạm / nhấn giữ.',
+      'Tái thiết kế toàn diện Tab Tổng quan: Developer Profile Card cao cấp, phím tắt gọi điện, nhắn Zalo, email, GitHub và bộ 9 tiện ích hỗ trợ (Hướng dẫn sử dụng 5 bước, FAQ thường gặp, Hỗ trợ kỹ thuật 24/7, Báo lỗi, Điều khoản và Chính sách).',
+      'Đồng bộ hoàn toàn cơ chế GitHub Releases trung gian bảo mật (itmyduc/E-SMART-POS), kiểm tra phiên bản mới và tải APK chính thức.',
+      'Bảo toàn 100% dữ liệu lịch sử hóa đơn, danh bạ người đi, cấu hình in nhiệt và an toàn tuyệt đối khi cập nhật đè.',
+    ],
+  },
   {
     versionName: '2.5.13',
     buildNumber: 24,
