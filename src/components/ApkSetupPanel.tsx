@@ -1,12 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CloudDownload,
-  Github,
-  Package,
+  AlertTriangle,
+  BadgeCheck,
+  CheckCheck,
+  CheckCircle2,
   Clock,
+  CloudDownload,
   ExternalLink,
-  XCircle,
+  Github,
   HardDriveDownload,
+  Loader2,
+  Package,
+  Shield,
+  ShieldCheck,
+  Smartphone,
+  XCircle,
 } from 'lucide-react';
 import {
   IconCheck,
@@ -62,6 +70,115 @@ export const APK_META = {
   signerDn:
     'CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN',
 };
+
+interface StatusTooltipBadgeProps {
+  icon: React.ComponentType<{ className?: string; size?: number; strokeWidth?: number }>;
+  tooltip: string;
+  tone: 'blue' | 'green' | 'amber' | 'red' | 'teal';
+  size?: number;
+  spinning?: boolean;
+  className?: string;
+}
+
+const STATUS_TONE_CLASSES: Record<
+  'blue' | 'green' | 'amber' | 'red' | 'teal',
+  { container: string; icon: string }
+> = {
+  blue: {
+    container: 'bg-blue-50/95 hover:bg-blue-100/90 border-blue-200/90 text-blue-600 active:bg-blue-100',
+    icon: 'text-blue-600',
+  },
+  green: {
+    container: 'bg-emerald-50/95 hover:bg-emerald-100/90 border-emerald-200/90 text-emerald-600 active:bg-emerald-100',
+    icon: 'text-emerald-600',
+  },
+  amber: {
+    container: 'bg-amber-50/95 hover:bg-amber-100/90 border-amber-200/90 text-amber-600 active:bg-amber-100',
+    icon: 'text-amber-600',
+  },
+  red: {
+    container: 'bg-red-50/95 hover:bg-red-100/90 border-red-200/90 text-red-600 active:bg-red-100',
+    icon: 'text-red-600',
+  },
+  teal: {
+    container: 'bg-teal-50/95 hover:bg-teal-100/90 border-teal-200/90 text-[#008080] active:bg-teal-100',
+    icon: 'text-[#008080]',
+  },
+};
+
+export const StatusTooltipBadge: React.FC<StatusTooltipBadgeProps> = ({
+  icon: IconComponent,
+  tooltip,
+  tone,
+  size = 19,
+  spinning = false,
+  className = '',
+}) => {
+  const [showTooltip, setShowTooltip] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  const handleTrigger = useCallback(() => {
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+    }
+    setShowTooltip(true);
+    timerRef.current = window.setTimeout(() => {
+      setShowTooltip(false);
+    }, 2200);
+  }, []);
+
+  const handleDismiss = useCallback(() => {
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+    }
+    setShowTooltip(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const colors = STATUS_TONE_CLASSES[tone] || STATUS_TONE_CLASSES.green;
+
+  return (
+    <div className="relative inline-flex items-center shrink-0">
+      <button
+        type="button"
+        title={tooltip}
+        aria-label={tooltip}
+        onClick={handleTrigger}
+        onPointerDown={handleTrigger}
+        onMouseEnter={() => setShowTooltip(true)}
+        onMouseLeave={handleDismiss}
+        onFocus={() => setShowTooltip(true)}
+        onBlur={handleDismiss}
+        className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl border flex items-center justify-center transition-all duration-150 active:scale-90 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#008080] touch-manipulation select-none ${colors.container} ${className}`}
+      >
+        <IconComponent
+          size={size}
+          strokeWidth={2.1}
+          className={`${colors.icon} ${spinning ? 'animate-spin' : ''} shrink-0`}
+        />
+      </button>
+
+      {/* Floating Tooltip Bubble */}
+      {showTooltip && (
+        <div
+          role="tooltip"
+          className="absolute right-0 bottom-full mb-2 z-50 px-2.5 py-1 rounded-xl bg-slate-900/95 backdrop-blur text-white text-[11px] font-medium whitespace-nowrap shadow-xl pointer-events-none select-none transition-all duration-150 animate-in fade-in zoom-in-95"
+        >
+          {tooltip}
+          <span className="absolute top-full right-3.5 -mt-0.5 border-4 border-transparent border-t-slate-900/95" />
+        </div>
+      )}
+    </div>
+  );
+};
+
 
 export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   profile,
@@ -385,10 +502,12 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
               </h2>
             </div>
           </div>
-          <span className="px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
-            <IconSuccess className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Đang sử dụng</span>
-          </span>
+          <StatusTooltipBadge
+            icon={Smartphone}
+            tooltip="Đang sử dụng"
+            tone="blue"
+            size={19}
+          />
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100 text-xs">
@@ -424,25 +543,36 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
               Trạng thái kiểm tra cập nhật
             </h3>
           </div>
-          <span
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-              isCheckingRelease
-                ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                : syncError
-                  ? 'bg-red-50 text-red-800 border border-red-200'
-                  : comparisonStatus === 'update-available'
-                    ? 'bg-teal-50 text-teal-900 border border-teal-200'
-                    : 'bg-emerald-50 text-emerald-900 border border-emerald-200'
-            }`}
-          >
-            {isCheckingRelease
-              ? 'Đang kiểm tra...'
-              : syncError
-                ? 'Lỗi kết nối'
-                : comparisonStatus === 'update-available'
-                  ? 'Có bản cập nhật mới'
-                  : 'Đã là bản mới nhất'}
-          </span>
+          {isCheckingRelease ? (
+            <StatusTooltipBadge
+              icon={Loader2}
+              tooltip="Đang kiểm tra cập nhật..."
+              tone="amber"
+              size={19}
+              spinning
+            />
+          ) : syncError ? (
+            <StatusTooltipBadge
+              icon={AlertTriangle}
+              tooltip="Lỗi kết nối GitHub"
+              tone="red"
+              size={19}
+            />
+          ) : comparisonStatus === 'update-available' ? (
+            <StatusTooltipBadge
+              icon={CloudDownload}
+              tooltip="Có bản cập nhật mới"
+              tone="teal"
+              size={19}
+            />
+          ) : (
+            <StatusTooltipBadge
+              icon={BadgeCheck}
+              tooltip="Phiên bản mới nhất"
+              tone="green"
+              size={19}
+            />
+          )}
         </div>
 
         {/* Sync Status Banners */}
@@ -712,9 +842,13 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
                   <span className="font-bold text-slate-900 font-mono">
                     {releaseInfo.tagName}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-teal-100/80 text-[#007070] font-semibold text-[10px]">
-                    Mới nhất
-                  </span>
+                  <StatusTooltipBadge
+                    icon={BadgeCheck}
+                    tooltip="Phiên bản mới nhất"
+                    tone="green"
+                    size={18}
+                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl"
+                  />
                 </div>
                 <div className="text-slate-500 text-[11px]">
                   Phát hành: {formatReleaseDateVi(releaseInfo.publishedAt)} · {apkAsset ? formatBytesCompact(apkAsset.size) : ''}
@@ -757,9 +891,12 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
               </p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium">
-            Bảo mật
-          </span>
+          <StatusTooltipBadge
+            icon={ShieldCheck}
+            tooltip="Bảo mật"
+            tone="green"
+            size={19}
+          />
         </div>
 
         <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-100 text-xs space-y-2 text-slate-600">
