@@ -5,6 +5,59 @@ import {
 import { getAndroidBridge } from './thermalPrinter';
 
 export const DEFAULT_GITHUB_REPO = 'itmyduc/E-SMART-POS';
+export const BACKEND_URL_STORAGE_KEY = 'esmartpos_backend_api_url_v1';
+
+export function normalizeBackendUrlCandidate(raw: unknown): {
+  ok: boolean;
+  origin?: string;
+  error?: string;
+} {
+  if (typeof raw !== 'string') return { ok: false, error: 'URL máy chủ không hợp lệ.' };
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, origin: '' };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { ok: false, error: 'URL máy chủ phải bắt đầu bằng https:// hoặc http://.' };
+    }
+    return { ok: true, origin: parsed.origin };
+  } catch {
+    return { ok: false, error: 'Định dạng URL máy chủ không hợp lệ.' };
+  }
+}
+
+export function getBuiltinBackendUrl(): string {
+  const envViteApp = (import.meta.env.VITE_APP_URL || '').trim();
+  const envViteBackend = ((import.meta.env as unknown as { VITE_BACKEND_URL?: string }).VITE_BACKEND_URL || '').trim();
+  const candidate = envViteApp || envViteBackend;
+  const normalized = normalizeBackendUrlCandidate(candidate);
+  return normalized.ok && normalized.origin ? normalized.origin : '';
+}
+
+export function getSavedBackendApiBaseUrl(): string {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    const raw = localStorage.getItem(BACKEND_URL_STORAGE_KEY) || '';
+    const normalized = normalizeBackendUrlCandidate(raw);
+    return normalized.ok && normalized.origin ? normalized.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+export function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http') && !window.location.hostname.includes('localhost')) {
+    return window.location.origin;
+  }
+  const saved = getSavedBackendApiBaseUrl();
+  if (saved) return saved;
+  const builtin = getBuiltinBackendUrl();
+  if (builtin) return builtin;
+  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
+    return window.location.origin;
+  }
+  return 'https://ais-dev-jq4rscus4vrhex4cviqrec-201556448274.asia-southeast1.run.app';
+}
 
 export interface GithubRateLimitInfo {
   limit: number | null;
@@ -785,59 +838,56 @@ export async function fetchLatestGithubRelease(options?: {
 
   const runSync = async (): Promise<GithubLatestReleaseInfo> => {
     const repo = resolveConfiguredGithubRepo();
+    const apiBase = getApiBaseUrl().replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 9500);
+    try {
+      const query = force ? `?force=1&t=${Date.now()}` : `?t=${Date.now()}`;
+      const resp = await fetch(`${apiBase}/api/github/releases/latest${query}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+        signal: controller.signal,
+      });
 
-    // In web browser served from backend, attempt relative same-origin /api/github/releases/latest first
-    if (!isRunningInNativeShell()) {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 9500);
-      try {
-        const query = force ? `?force=1&t=${Date.now()}` : `?t=${Date.now()}`;
-        const resp = await fetch(`/api/github/releases/latest${query}`, {
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' },
-          signal: controller.signal,
-        });
-
-        if (resp.ok) {
-          const data = (await resp.json()) as GithubLatestReleaseInfo;
-          if (data && data.tagName) {
-            saveCachedGithubRelease(data);
-            return data;
-          }
-        } else {
-          const errData = (await resp.json().catch(() => null)) as {
-            error?: string;
-            errorCode?: string;
-            guidance?: string;
-            rateLimit?: GithubRateLimitInfo;
-            tokenConfigured?: boolean;
-            cachedFallback?: GithubLatestReleaseInfo | null;
-          } | null;
-
-          if (errData && errData.error) {
-            throw new GithubReleaseSyncError(
-              errData.error,
-              errData.errorCode || `HTTP_${resp.status}`,
-              repo,
-              {
-                httpStatus: resp.status,
-                guidance: errData.guidance,
-                rateLimit: errData.rateLimit,
-                tokenConfigured: errData.tokenConfigured,
-                cachedFallback: errData.cachedFallback || getCachedGithubRelease(),
-              }
-            );
-          }
+      if (resp.ok) {
+        const data = (await resp.json()) as GithubLatestReleaseInfo;
+        if (data && data.tagName) {
+          saveCachedGithubRelease(data);
+          return data;
         }
-      } catch (err) {
-        if (err instanceof GithubReleaseSyncError) throw err;
-        // If relative endpoint unavailable, fallback to direct GitHub REST API
-      } finally {
-        window.clearTimeout(timer);
+      } else {
+        const errData = (await resp.json().catch(() => null)) as {
+          error?: string;
+          errorCode?: string;
+          guidance?: string;
+          rateLimit?: GithubRateLimitInfo;
+          tokenConfigured?: boolean;
+          cachedFallback?: GithubLatestReleaseInfo | null;
+        } | null;
+
+        if (errData && errData.error) {
+          throw new GithubReleaseSyncError(
+            errData.error,
+            errData.errorCode || `HTTP_${resp.status}`,
+            repo,
+            {
+              httpStatus: resp.status,
+              guidance: errData.guidance,
+              rateLimit: errData.rateLimit,
+              tokenConfigured: errData.tokenConfigured,
+              cachedFallback: errData.cachedFallback || getCachedGithubRelease(),
+            }
+          );
+        }
       }
+    } catch (err) {
+      if (err instanceof GithubReleaseSyncError) throw err;
+      // If backend API unreachable, fallback to direct GitHub REST API
+    } finally {
+      window.clearTimeout(timer);
     }
 
-    // Direct GitHub REST API query (used by native Android APK & fallback)
+    // Direct GitHub REST API query fallback
     return fetchPublicGithubReleaseDirect(repo);
   };
 
@@ -852,32 +902,30 @@ export async function checkGithubConnectionStatus(options?: {
 }): Promise<GithubConnectionStatus> {
   const force = options?.force !== false;
   const repo = resolveConfiguredGithubRepo();
+  const apiBase = getApiBaseUrl().replace(/\/+$/, '');
 
-  // Try relative backend status endpoint if not in native shell
-  if (!isRunningInNativeShell()) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 9500);
-    try {
-      const resp = await fetch(
-        `/api/github/status?force=${force ? '1' : '0'}&t=${Date.now()}`,
-        {
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' },
-          signal: controller.signal,
-        }
-      );
-      const data = (await resp.json().catch(() => null)) as GithubConnectionStatus | null;
-      if (data && typeof data.ok === 'boolean') {
-        return data;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 9500);
+  try {
+    const resp = await fetch(
+      `${apiBase}/api/github/status?force=${force ? '1' : '0'}&t=${Date.now()}`,
+      {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+        signal: controller.signal,
       }
-    } catch {
-      // Fallback to direct check
-    } finally {
-      window.clearTimeout(timer);
+    );
+    const data = (await resp.json().catch(() => null)) as GithubConnectionStatus | null;
+    if (data && typeof data.ok === 'boolean') {
+      return data;
     }
+  } catch {
+    // Fallback to direct check
+  } finally {
+    window.clearTimeout(timer);
   }
 
-  // Direct GitHub API check for native APK shell or standalone
+  // Direct GitHub API check fallback
   try {
     const rel = await fetchPublicGithubReleaseDirect(repo);
     return {
