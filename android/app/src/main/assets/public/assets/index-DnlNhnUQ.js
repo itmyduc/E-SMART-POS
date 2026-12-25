@@ -12545,30 +12545,6 @@ var PackageCheck = createLucideIcon("package-check", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
-var Package = createLucideIcon("package", [
-	["path", {
-		d: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z",
-		key: "1a0edw"
-	}],
-	["path", {
-		d: "M12 22V12",
-		key: "d0xqtd"
-	}],
-	["polyline", {
-		points: "3.29 7 12 12 20.71 7",
-		key: "ousv84"
-	}],
-	["path", {
-		d: "m7.5 4.27 9 5.15",
-		key: "1c824w"
-	}]
-]);
-/**
-* @license lucide-react v0.546.0 - ISC
-*
-* This source code is licensed under the ISC license.
-* See the LICENSE file in the root directory of this source tree.
-*/
 var PhoneCall = createLucideIcon("phone-call", [
 	["path", {
 		d: "M13 2a9 9 0 0 1 9 9",
@@ -14569,8 +14545,21 @@ var ServiceNotificationModal = ({ isOpen, isMandatory, onClose, onOpenTerms, onA
 	});
 };
 // src/data/changelog.ts
-var CURRENT_APP_VERSION_NAME = "2.5.16";
+var CURRENT_APP_VERSION_NAME = "2.5.17";
 var BUNDLED_CHANGELOG = [
+	{
+		versionName: "2.5.17",
+		buildNumber: 28,
+		releaseDate: "2026-12-25",
+		title: "Tối ưu Lịch sử phiên bản một dòng gọn gàng & đồng bộ WebAPK / Android (v2.5.17)",
+		packageId: "com.esmartpos.app",
+		highlights: [
+			"Tinh gọn mục Lịch sử phiên bản: ẩn toàn bộ ghi chú dài trên giao diện chính, chỉ hiển thị icon, số phiên bản, ngày phát hành, nhãn NEW / LATEST / trạng thái tải và mũi tên mở rộng.",
+			"Giới hạn mặc định tối đa 4 phiên bản mới nhất (mới nhất lên đầu), mỗi phiên bản trên đúng một dòng ngang duy nhất tối ưu cho màn hình Android nhỏ, kèm nút Xem tất cả / Thu gọn khi có hơn 4 phiên bản.",
+			"Chạm vào từng phiên bản để mở rộng mượt mà toàn bộ ghi chú phân loại (Tính năng mới, Cải tiến hiệu suất & bảo mật, Các lỗi đã sửa, Nội dung thay đổi) kèm nút Thu gọn rõ ràng bên trong.",
+			"Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên dự án Android lên v2.5.17 (Build 28), giữ nguyên mã gói com.esmartpos.app, kết nối GitHub Releases và toàn bộ dữ liệu người dùng."
+		]
+	},
 	{
 		versionName: "2.5.16",
 		buildNumber: 27,
@@ -14856,7 +14845,7 @@ function mergeChangelogEntries(params) {
 		const norm = normalizeEntry(item);
 		if (!norm) continue;
 		const existing = byBuild.get(norm.buildNumber);
-		if (!existing || norm.buildNumber >= 27) byBuild.set(norm.buildNumber, norm);
+		if (!existing || norm.buildNumber >= 28) byBuild.set(norm.buildNumber, norm);
 		else if (norm.highlights.length >= existing.highlights.length) byBuild.set(norm.buildNumber, norm);
 	}
 	return Array.from(byBuild.values()).sort((a, b) => {
@@ -14867,7 +14856,7 @@ function mergeChangelogEntries(params) {
 function buildChangelogEntryFromRelease(release) {
 	const vn = (release.versionName || "").trim();
 	if (!vn) return null;
-	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 28;
+	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 29;
 	const noteLines = (release.releaseNotes || "").split(/\r?\n/).map((line) => line.replace(/^[-*#>\s]+/, "").trim()).filter((line) => line.length >= 6 && !/^https?:\/\//i.test(line)).slice(0, 6);
 	return {
 		versionName: vn,
@@ -14894,7 +14883,7 @@ function readCachedMeta() {
 		const raw = localStorage.getItem(CHANGELOG_META_KEY);
 		if (!raw) return {
 			lastSyncedAt: null,
-			lastBundleBuild: 27
+			lastBundleBuild: 28
 		};
 		const parsed = JSON.parse(raw);
 		return {
@@ -14913,7 +14902,7 @@ function persistChangelogState(entries, lastSyncedAt) {
 		localStorage.setItem(CHANGELOG_CACHE_KEY, JSON.stringify(entries));
 		const meta = {
 			lastSyncedAt,
-			lastBundleBuild: 27
+			lastBundleBuild: 28
 		};
 		localStorage.setItem(CHANGELOG_META_KEY, JSON.stringify(meta));
 	} catch {}
@@ -14925,7 +14914,7 @@ function getImmediateChangelogSnapshot() {
 		cached,
 		bundled: BUNDLED_CHANGELOG
 	});
-	if (meta.lastBundleBuild < 27 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
+	if (meta.lastBundleBuild < 28 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
 	return {
 		entries: merged,
 		source: "cache",
@@ -18041,18 +18030,18 @@ function resolveConfiguredGithubRepo() {
 	}
 	if ({
 		"appName": "E-SMART POS",
-		"versionName": "2.5.16",
-		"buildNumber": 27,
-		"buildId": "v2.5.16-b27-20261225160613",
-		"builtAt": "2026-12-25T16:06:13.657Z",
+		"versionName": "2.5.17",
+		"buildNumber": 28,
+		"buildId": "v2.5.17-b28-20261225164600",
+		"builtAt": "2026-12-25T16:46:00.258Z",
 		"githubRepo": "itmyduc/E-SMART-POS"
 	}.githubRepo) {
 		const bundledSlug = normalizeRepoSlug({
 			"appName": "E-SMART POS",
-			"versionName": "2.5.16",
-			"buildNumber": 27,
-			"buildId": "v2.5.16-b27-20261225160613",
-			"builtAt": "2026-12-25T16:06:13.657Z",
+			"versionName": "2.5.17",
+			"buildNumber": 28,
+			"buildId": "v2.5.17-b28-20261225164600",
+			"builtAt": "2026-12-25T16:46:00.258Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.githubRepo);
 		if (bundledSlug) return bundledSlug;
@@ -18138,7 +18127,7 @@ function getInstalledAppVersion() {
 			if (raw) {
 				const parsed = JSON.parse(raw);
 				const vn = typeof parsed.versionName === "string" && parsed.versionName.trim() ? parsed.versionName.trim() : CURRENT_APP_VERSION_NAME;
-				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 27;
+				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 28;
 				if (vc > 0) return {
 					versionName: vn,
 					versionCode: vc
@@ -18148,7 +18137,7 @@ function getInstalledAppVersion() {
 	} catch {}
 	return {
 		versionName: CURRENT_APP_VERSION_NAME,
-		versionCode: 27
+		versionCode: 28
 	};
 }
 function compareSemver(a, b) {
@@ -19727,18 +19716,12 @@ function getVisibleReleases(sortedEntries, showAll, maxVisible = 4) {
 		totalCount
 	};
 }
-/**
-* Picks the single most informative real change summary line for a collapsed version card.
-*/
-function getPrimarySummaryLine(notes) {
-	return notes.features[0] || notes.improvements[0] || notes.fixes[0] || notes.other[0] || null;
-}
 // src/components/ApkSetupPanel.tsx
 var APK_META = {
 	fileName: "e-smart-pos-release.apk",
 	targetPackageId: "com.esmartpos.app",
 	targetAppName: "E-SMART POS",
-	version: `${CURRENT_APP_VERSION_NAME} (build 27)`,
+	version: `${CURRENT_APP_VERSION_NAME} (build 28)`,
 	signerDn: "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN"
 };
 var STATUS_TONE_CLASSES = {
@@ -19958,10 +19941,24 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 		} catch {}
 		await handleCopyApkLink();
 	};
-	const releaseEntries = sortReleasesNewestFirst(buildReleaseEntriesFromLatest(releaseInfo));
-	const { visible: visibleReleaseEntries, hasMore: hasMoreReleases, hiddenCount: hiddenReleaseCount, totalCount: totalReleaseCount } = getVisibleReleases(releaseEntries, showAllReleases, 4);
-	const newestEligibleReleaseId = findNewestEligibleReleaseId(releaseEntries, installedVersion);
-	const latestEntryRef = releaseEntries.find((entry) => entry.isLatestAsset) || releaseEntries[0] || null;
+	const releaseEntries = (0, import_react.useMemo)(() => sortReleasesNewestFirst(buildReleaseEntriesFromLatest(releaseInfo)), [releaseInfo]);
+	const { visible: visibleReleaseEntries, hasMore: hasMoreReleases, hiddenCount: hiddenReleaseCount, totalCount: totalReleaseCount } = (0, import_react.useMemo)(() => getVisibleReleases(releaseEntries, showAllReleases, 4), [releaseEntries, showAllReleases]);
+	const newestEligibleReleaseId = (0, import_react.useMemo)(() => findNewestEligibleReleaseId(releaseEntries, installedVersion), [releaseEntries, installedVersion]);
+	const latestEntryRef = (0, import_react.useMemo)(() => releaseEntries.find((entry) => entry.isLatestAsset) || releaseEntries[0] || null, [releaseEntries]);
+	const parsedNotesByKey = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		for (const entry of releaseEntries) {
+			const key = getCanonicalReleaseId(entry);
+			map.set(key, parseRealReleaseNotes({
+				releaseName: entry.releaseName,
+				releaseNotes: entry.isLatestAsset ? releaseInfo?.releaseNotes : null,
+				tagName: entry.tagName,
+				versionName: entry.versionName,
+				versionCode: entry.versionCode
+			}));
+		}
+		return map;
+	}, [releaseEntries, releaseInfo?.releaseNotes]);
 	const activeReleaseId = latestEntryRef ? getCanonicalReleaseId(latestEntryRef) : releaseInfo ? getCanonicalReleaseId({
 		repository: releaseInfo.repository,
 		tagName: releaseInfo.tagName,
@@ -20634,35 +20631,32 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 				"data-version-history-section": "true",
 				"data-version-history-total": totalReleaseCount,
 				"data-version-history-visible": visibleReleaseEntries.length,
-				"data-version-history-expanded": showAllReleases ? "true" : "false",
+				"data-version-history-show-all": showAllReleases ? "true" : "false",
 				className: "rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#1C1C1E] shadow-sm overflow-hidden max-w-full",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.06]",
+					className: "px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.06]",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-2.5 min-w-0",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/50 flex items-center justify-center text-[#008080] dark:text-[#5EEAD4] shrink-0",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-4 h-4" })
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/50 text-[#008080] dark:text-[#5EEAD4] flex items-center justify-center shrink-0",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(History, {
+								className: "w-4 h-4",
+								strokeWidth: 2.2
+							})
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "min-w-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-baseline gap-1.5 flex-wrap",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-									className: "text-sm font-bold text-slate-900 dark:text-white leading-tight",
-									children: "Lịch sử phiên bản"
-								}), totalReleaseCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums",
-									children: [
-										"(",
-										visibleReleaseEntries.length,
-										"/",
-										totalReleaseCount,
-										")"
-									]
-								})]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug",
-								children: "Mới nhất xếp trên đầu · Nhấn dòng để xem chi tiết"
+							className: "flex items-baseline gap-1.5 min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-[13.5px] sm:text-sm font-bold text-slate-900 dark:text-white truncate whitespace-nowrap",
+								children: "Lịch sử phiên bản"
+							}), totalReleaseCount > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0 whitespace-nowrap",
+								children: [
+									"(",
+									visibleReleaseEntries.length,
+									"/",
+									totalReleaseCount,
+									")"
+								]
 							})]
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -20671,55 +20665,39 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 						disabled: isCheckingRelease || isDownloading,
 						"aria-label": "Làm mới lịch sử phiên bản",
 						title: "Làm mới lịch sử phiên bản",
-						className: "w-9 h-9 rounded-xl bg-slate-100/90 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-600 dark:text-slate-300 inline-flex items-center justify-center shrink-0 disabled:opacity-50 active:scale-90 transition-all",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 ${isCheckingRelease ? "animate-spin text-[#008080] dark:text-[#5EEAD4]" : ""}` })
+						className: "w-8 h-8 rounded-lg bg-slate-100/90 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-600 dark:text-slate-300 inline-flex items-center justify-center shrink-0 disabled:opacity-50 active:scale-90 transition-all",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-3.5 h-3.5 ${isCheckingRelease ? "animate-spin text-[#008080] dark:text-[#5EEAD4]" : ""}` })
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "max-w-full overflow-hidden",
 					children: isCheckingRelease && totalReleaseCount === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "px-4 py-8 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-5 h-5 animate-spin text-[#008080] dark:text-[#5EEAD4]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đang tải lịch sử phiên bản từ GitHub Releases..." })]
+						className: "px-4 py-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-4 h-4 animate-spin text-[#008080] dark:text-[#5EEAD4] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đang tải lịch sử phiên bản..." })]
 					}) : syncError && totalReleaseCount === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-red-50/70 dark:bg-red-950/25 text-xs",
+						className: "px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-2.5 bg-red-50/70 dark:bg-red-950/25 text-xs",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-start gap-2.5 min-w-0 text-red-800 dark:text-red-200",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "min-w-0 space-y-0.5",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "font-semibold break-words",
-									children: getSyncErrorTitle(syncErrorCode, syncError)
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-									className: "text-[11px] opacity-90 break-words leading-relaxed",
-									children: syncErrorCode === "NO_RELEASE_FOUND" ? "Kho lưu trữ GitHub hiện chưa có bản phát hành nào." : "Không thể tải danh sách phiên bản lúc này. Chức năng tải APK ở trên vẫn hoạt động khi có dữ liệu đã lưu."
-								})]
+							className: "flex items-center gap-2 min-w-0 text-red-800 dark:text-red-200",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-4 h-4 text-red-600 dark:text-red-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "font-medium truncate",
+								children: getSyncErrorTitle(syncErrorCode, syncError)
 							})]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
 							onClick: () => void checkLatestRelease(true),
-							className: "self-start sm:self-center min-h-[36px] px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-red-200 dark:border-red-800/80 text-red-700 dark:text-red-200 text-xs font-semibold whitespace-nowrap shrink-0 active:scale-95 transition-all",
+							className: "min-h-[32px] px-2.5 rounded-lg bg-white dark:bg-white/[0.08] border border-red-200 dark:border-red-800/80 text-red-700 dark:text-red-200 text-[11px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition-all",
 							children: "Thử lại"
 						})]
-					}) : totalReleaseCount === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "px-4 py-8 text-center space-y-1.5",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Package, { className: "w-6 h-6 mx-auto text-slate-300 dark:text-slate-600" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "text-xs font-semibold text-slate-700 dark:text-slate-300",
-								children: "Chưa có bản phát hành nào"
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-[11px] text-slate-500 dark:text-slate-400",
-								children: "GitHub Releases chưa có dữ liệu phiên bản để hiển thị."
-							})
-						]
+					}) : totalReleaseCount === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400",
+						children: "Chưa có bản phát hành nào trên GitHub Releases."
 					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 						syncError && isUsingCachedFallback && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "px-4 py-2 bg-amber-50/85 dark:bg-amber-950/30 border-b border-amber-100 dark:border-amber-900/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200",
+							className: "px-3.5 sm:px-4 py-1.5 bg-amber-50/85 dark:bg-amber-950/30 border-b border-amber-100 dark:border-amber-900/50 flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "flex items-center gap-1.5 min-w-0 break-words",
+								className: "flex items-center gap-1.5 min-w-0 truncate",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(WifiOff, { className: "w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-									className: "break-words",
-									children: [getSyncErrorTitle(syncErrorCode, syncError), " · Đang hiển thị bản lưu"]
+									className: "truncate",
+									children: [getSyncErrorTitle(syncErrorCode, syncError), " · Bản lưu"]
 								})]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
@@ -20732,140 +20710,88 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "divide-y divide-slate-100 dark:divide-white/[0.06]",
 							children: visibleReleaseEntries.map((entry) => {
+								const canonicalKey = getCanonicalReleaseId(entry);
 								const badge = releaseBadgeStore.resolveBadge(entry, installedVersion, newestEligibleReleaseId);
 								const isExpanded = expandedReleaseIds.has(badge.releaseId);
 								const isLatestRow = Boolean(entry.isLatestAsset);
 								const rowIsDownloading = isLatestRow && badge.state === "downloading";
 								const rowIsSuccess = isLatestRow && badge.state === "success";
 								const rowIsError = isLatestRow && badge.state === "error";
-								const isCurrentInstalled = !badge.isNewerThanInstalled && (typeof entry.versionCode === "number" && entry.versionCode > 0 && entry.versionCode === installedVersion.versionCode || (entry.versionName || "").replace(/^v/i, "").trim() === installedVersion.versionName.replace(/^v/i, "").trim());
-								const parsedNotes = parseRealReleaseNotes({
-									releaseName: entry.releaseName,
-									releaseNotes: isLatestRow ? releaseInfo?.releaseNotes : null,
-									tagName: entry.tagName,
-									versionName: entry.versionName,
-									versionCode: entry.versionCode
-								});
-								const displayTitle = parsedNotes.title || (entry.releaseName && entry.releaseName !== entry.tagName ? entry.releaseName : `Cập nhật ${entry.tagName}`);
-								const primarySummary = getPrimarySummaryLine(parsedNotes);
+								const isOlderRow = !isLatestRow && !badge.isNewerThanInstalled;
+								const dt = entry.publishedAt ? new Date(entry.publishedAt) : null;
+								const hasValidDate = Boolean(dt && !Number.isNaN(dt.getTime()));
+								const dateCompact = hasValidDate ? `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getFullYear()).slice(-2)}` : "";
+								const dateFull = hasValidDate ? dt.toLocaleDateString("vi-VN", {
+									day: "2-digit",
+									month: "2-digit",
+									year: "numeric"
+								}) : "";
 								const sizeLabel = entry.apkSize ? formatBytesCompact(entry.apkSize) : null;
-								const statusMeta = rowIsDownloading ? {
-									label: `Đang tải ${downloadProgress.percent}%`,
-									className: "text-[#008080] dark:text-[#5EEAD4] font-semibold"
-								} : rowIsError ? {
-									label: "Tải thất bại",
-									className: "text-red-600 dark:text-red-400 font-semibold"
-								} : rowIsSuccess ? {
-									label: "Đã tải APK",
-									className: "text-emerald-600 dark:text-emerald-400 font-semibold"
-								} : badge.state === "new" ? {
-									label: "Có bản cập nhật mới",
-									className: "text-[#008080] dark:text-[#5EEAD4] font-semibold"
-								} : isCurrentInstalled ? {
-									label: "Đang sử dụng",
-									className: "text-emerald-600 dark:text-emerald-400 font-semibold"
-								} : badge.isNewerThanInstalled ? {
-									label: "Đã xem · Có thể cập nhật",
-									className: "text-blue-600 dark:text-blue-400 font-medium"
-								} : isLatestRow ? {
-									label: "Phiên bản mới nhất",
-									className: "text-emerald-600 dark:text-emerald-400 font-medium"
-								} : {
-									label: "Phiên bản cũ",
-									className: "text-slate-500 dark:text-slate-400 font-normal"
+								const parsedNotes = parsedNotesByKey.get(canonicalKey) || {
+									title: null,
+									features: [],
+									improvements: [],
+									fixes: [],
+									other: [],
+									hasAnyNotes: false
 								};
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
 									"data-history-release-id": badge.releaseId,
 									"data-history-state": badge.state,
-									className: `max-w-full transition-colors ${isLatestRow ? "bg-teal-50/25 dark:bg-teal-950/15" : "bg-transparent"}`,
+									className: isLatestRow ? "bg-teal-50/25 dark:bg-teal-950/15" : "bg-transparent",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										"aria-expanded": isExpanded,
 										onClick: () => toggleReleaseExpanded(badge.releaseId),
-										className: `w-full max-w-full text-left px-3.5 sm:px-4 py-3.5 transition-colors active:opacity-85 ${isExpanded ? "bg-slate-50/90 dark:bg-white/[0.04]" : "hover:bg-slate-50/75 dark:hover:bg-white/[0.03]"}`,
+										className: `w-full min-h-[48px] px-3 min-[360px]:px-3.5 sm:px-4 py-2 flex items-center flex-nowrap gap-2 sm:gap-2.5 text-left overflow-hidden touch-manipulation select-none transition-colors active:bg-slate-100/80 dark:active:bg-white/[0.06] ${isExpanded ? "bg-slate-50/90 dark:bg-white/[0.04]" : "hover:bg-slate-50/75 dark:hover:bg-white/[0.03]"}`,
 										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-start justify-between gap-2.5",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center flex-wrap gap-2 min-w-0",
-													children: [
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: `w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isLatestRow || badge.state === "new" ? "bg-teal-500/12 dark:bg-teal-400/15 text-[#008080] dark:text-[#5EEAD4]" : "bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500"}`,
-															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, {
-																className: "w-3.5 h-3.5",
-																strokeWidth: 2.2
-															})
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "font-mono text-[13.5px] font-bold text-slate-900 dark:text-white tabular-nums break-all sm:break-normal",
-															children: entry.tagName
-														}),
-														badge.state === "new" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
-															state: "new",
-															sizeClass: "w-7 h-7",
-															compact: true
-														}) : rowIsDownloading ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
-															state: "downloading",
-															sizeClass: "w-6 h-6"
-														}) : rowIsSuccess ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
-															state: "success",
-															sizeClass: "w-6 h-6"
-														}) : rowIsError ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
-															state: "error",
-															sizeClass: "w-6 h-6"
-														}) : null,
-														isLatestRow && badge.state !== "new" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-700/60 text-[10px] font-bold tracking-wider uppercase text-[#007070] dark:text-[#5EEAD4] whitespace-nowrap shrink-0",
-															children: "LATEST"
-														})
-													]
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "inline-flex items-center gap-1 pt-0.5 text-[11px] font-semibold text-[#008080] dark:text-[#5EEAD4] shrink-0 whitespace-nowrap",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "hidden min-[360px]:inline",
-														children: isExpanded ? "Thu gọn" : "Chi tiết"
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: `w-4 h-4 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}` })]
-												})]
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												className: "mt-2 pl-9 text-[13px] font-semibold text-slate-800 dark:text-slate-100 leading-snug break-words",
-												children: displayTitle
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												className: "mt-1 pl-9 text-[12px] leading-relaxed break-words",
-												children: primarySummary ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "text-slate-600 dark:text-slate-300",
-													children: primarySummary
-												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "text-slate-400 dark:text-slate-500 italic",
-													children: "Chưa có ghi chú chi tiết."
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isLatestRow || badge.state === "new" ? "bg-teal-500/12 dark:bg-teal-400/15 text-[#008080] dark:text-[#5EEAD4]" : "bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500"}`,
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, {
+													className: "w-3.5 h-3.5",
+													strokeWidth: 2.2
 												})
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "mt-2.5 pl-9 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums",
-												children: [
-													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-														className: "inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: formatReleaseDateVi(entry.publishedAt) })]
-													}),
-													sizeLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														"aria-hidden": "true",
-														className: "text-slate-300 dark:text-slate-600",
-														children: "·"
+												className: "flex-1 min-w-0 flex items-center flex-nowrap gap-1.5 sm:gap-2 overflow-hidden",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													title: entry.tagName || "",
+													className: `font-mono text-[13px] tabular-nums truncate whitespace-nowrap ${isOlderRow ? "font-semibold text-slate-700 dark:text-slate-300" : "font-bold text-slate-900 dark:text-white"}`,
+													children: entry.tagName
+												}), hasValidDate && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													"aria-hidden": "true",
+													className: "text-slate-300 dark:text-slate-600 shrink-0",
+													children: "·"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "sm:hidden",
+														children: dateCompact
 													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap",
-														children: sizeLabel
-													})] }),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														"aria-hidden": "true",
-														className: "text-slate-300 dark:text-slate-600",
-														children: "·"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: `break-words ${statusMeta.className}`,
-														children: statusMeta.label
-													})
-												]
+														className: "hidden sm:inline",
+														children: dateFull
+													})]
+												})] })]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center flex-nowrap gap-1.5 shrink-0",
+												children: [badge.state === "new" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+													state: "new",
+													sizeClass: "w-6 h-6 sm:w-7 sm:h-7",
+													compact: true
+												}) : rowIsDownloading ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+													state: "downloading",
+													sizeClass: "w-6 h-6"
+												}) : rowIsSuccess ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+													state: "success",
+													sizeClass: "w-6 h-6"
+												}) : rowIsError ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ReleaseStatusIcon, {
+													state: "error",
+													sizeClass: "w-6 h-6"
+												}) : isLatestRow ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "hidden min-[360px]:inline-flex items-center px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-700/60 text-[9.5px] font-bold tracking-wider uppercase text-[#007070] dark:text-[#5EEAD4] whitespace-nowrap shrink-0",
+													children: "LATEST"
+												}) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: `w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-200 shrink-0 ${isExpanded ? "rotate-180 text-[#008080] dark:text-[#5EEAD4]" : ""}` })]
 											})
 										]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -20875,30 +20801,40 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "apk-accordion-inner",
 											children: isExpanded && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "px-3.5 sm:px-4 pb-4 pt-2.5 pl-12 sm:pl-[3.25rem] bg-slate-50/85 dark:bg-white/[0.03] border-t border-slate-100 dark:border-white/[0.06] text-xs space-y-3",
+												className: "px-3.5 sm:px-4 pb-3.5 pt-2.5 bg-slate-50/85 dark:bg-white/[0.03] border-t border-slate-100 dark:border-white/[0.06] text-xs space-y-3",
 												children: [
 													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums",
-														children: [
-															entry.versionCode ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-																className: "font-mono",
-																children: ["Build ", entry.versionCode]
-															}) : null,
-															entry.apkName && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [entry.versionCode ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																"aria-hidden": "true",
-																children: "·"
-															}) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "font-mono break-all",
-																children: entry.apkName
-															})] }),
-															entry.prerelease && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																"aria-hidden": "true",
-																children: "·"
-															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "font-medium text-amber-700 dark:text-amber-300",
-																children: "Pre-release"
-															})] })
-														]
+														className: "space-y-1",
+														children: [(parsedNotes.title || entry.releaseName && entry.releaseName !== entry.tagName) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: "font-semibold text-[12.5px] text-slate-900 dark:text-white leading-snug break-words",
+															children: parsedNotes.title || entry.releaseName
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums",
+															children: [
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: formatReleaseDateVi(entry.publishedAt) }),
+																entry.versionCode ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	"aria-hidden": "true",
+																	children: "·"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																	className: "font-mono",
+																	children: ["Build ", entry.versionCode]
+																})] }) : null,
+																sizeLabel && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	"aria-hidden": "true",
+																	children: "·"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-mono",
+																	children: sizeLabel
+																})] }),
+																entry.prerelease && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	"aria-hidden": "true",
+																	children: "·"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-medium text-amber-700 dark:text-amber-300",
+																	children: "Pre-release"
+																})] })
+															]
+														})]
 													}),
 													parsedNotes.hasAnyNotes ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 														className: "space-y-2.5",
@@ -20909,7 +20845,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 																	className: "flex items-center gap-1.5 text-[11px] font-bold text-[#008080] dark:text-[#5EEAD4]",
 																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlus, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Tính năng mới" })]
 																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
-																	className: "space-y-1 pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
+																	className: "space-y-1 pl-4 sm:pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
 																	children: parsedNotes.features.map((line, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: line }, `feat-${idx}`))
 																})]
 															}),
@@ -20917,9 +20853,9 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 																className: "space-y-1",
 																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 																	className: "flex items-center gap-1.5 text-[11px] font-bold text-blue-600 dark:text-blue-400",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TrendingUp, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cải tiến" })]
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TrendingUp, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cải thiện hiệu suất & bảo mật" })]
 																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
-																	className: "space-y-1 pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
+																	className: "space-y-1 pl-4 sm:pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
 																	children: parsedNotes.improvements.map((line, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: line }, `imp-${idx}`))
 																})]
 															}),
@@ -20927,9 +20863,9 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 																className: "space-y-1",
 																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 																	className: "flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Lỗi đã sửa" })]
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wrench, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Các lỗi đã sửa" })]
 																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
-																	className: "space-y-1 pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
+																	className: "space-y-1 pl-4 sm:pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
 																	children: parsedNotes.fixes.map((line, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: line }, `fix-${idx}`))
 																})]
 															}),
@@ -20937,9 +20873,9 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 																className: "space-y-1",
 																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 																	className: "flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Info, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Thông tin bổ sung" })]
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Info, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Nội dung thay đổi" })]
 																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
-																	className: "space-y-1 pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
+																	className: "space-y-1 pl-4 sm:pl-5 list-disc text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 break-words",
 																	children: parsedNotes.other.map((line, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: line }, `oth-${idx}`))
 																})]
 															})
@@ -20948,24 +20884,29 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 														className: "text-[11.5px] text-slate-500 dark:text-slate-400",
 														children: "Chưa có ghi chú chi tiết cho bản phát hành này."
 													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: "pt-2 border-t border-slate-200/60 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2",
-														children: isLatestRow && apkAsset ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "pt-2 border-t border-slate-200/60 dark:border-white/[0.06] flex items-center justify-between gap-2",
+														children: [isLatestRow && apkAsset ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 															type: "button",
 															onClick: () => void handleDownloadReleaseApk(),
 															disabled: isDownloading,
-															className: "min-h-[38px] px-3.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 transition-all",
+															className: "min-h-[36px] px-3.5 rounded-xl bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 transition-all",
 															children: [isDownloading ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-3.5 h-3.5 animate-spin" }) : rowIsError ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3.5 h-3.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isDownloading ? "Đang tải..." : rowIsError ? "Tải lại APK" : "Tải APK" })]
 														}) : entry.directAssetUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
 															href: entry.directAssetUrl,
 															target: "_blank",
 															rel: "noreferrer",
-															className: "min-h-[38px] px-3.5 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] hover:bg-slate-100 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 transition-all",
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ExternalLink, { className: "w-3.5 h-3.5 text-[#008080] dark:text-[#5EEAD4]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Tải APK phiên bản này" })]
+															className: "min-h-[36px] px-3 rounded-xl border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] hover:bg-slate-100 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap active:scale-95 transition-all",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ExternalLink, { className: "w-3.5 h-3.5 text-[#008080] dark:text-[#5EEAD4]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Tải APK" })]
 														}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 															className: "text-[11px] text-slate-400 dark:text-slate-500",
-															children: "Không có tệp APK đính kèm"
-														})
+															children: "Không có APK"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+															type: "button",
+															onClick: () => toggleReleaseExpanded(badge.releaseId),
+															className: "min-h-[36px] px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/[0.08] inline-flex items-center gap-1 whitespace-nowrap active:scale-95 transition-all",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Thu gọn" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: "w-3.5 h-3.5 rotate-180" })]
+														})]
 													})
 												]
 											})
@@ -20978,8 +20919,8 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 							type: "button",
 							onClick: () => setShowAllReleases((prev) => !prev),
 							"aria-expanded": showAllReleases,
-							className: "w-full min-h-[48px] px-4 py-2.5 border-t border-slate-100 dark:border-white/[0.06] bg-slate-50/75 dark:bg-white/[0.02] hover:bg-teal-50/60 dark:hover:bg-teal-950/30 text-[#008080] dark:text-[#5EEAD4] text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.99] touch-manipulation",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: showAllReleases ? "Thu gọn" : `Xem tất cả (${totalReleaseCount} phiên bản · còn ${hiddenReleaseCount})` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: `w-4 h-4 transition-transform duration-200 ${showAllReleases ? "rotate-180" : ""}` })]
+							className: "w-full min-h-[44px] px-4 border-t border-slate-100 dark:border-white/[0.06] bg-slate-50/70 dark:bg-white/[0.02] hover:bg-teal-50/60 dark:hover:bg-teal-950/30 text-[#008080] dark:text-[#5EEAD4] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors active:scale-[0.99] touch-manipulation",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: showAllReleases ? "Thu gọn (4 bản mới nhất)" : `Xem tất cả (${totalReleaseCount} phiên bản · còn ${hiddenReleaseCount})` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IconChevronDown, { className: `w-3.5 h-3.5 transition-transform duration-200 ${showAllReleases ? "rotate-180" : ""}` })]
 						})
 					] })
 				})]
@@ -25016,8 +24957,8 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 	const { versionName, buildNumber } = (0, import_react.useMemo)(() => {
 		const installed = getInstalledAppVersion();
 		return {
-			versionName: installed.versionName || "2.5.16",
-			buildNumber: String(installed.versionCode || 27)
+			versionName: installed.versionName || "2.5.17",
+			buildNumber: String(installed.versionCode || 28)
 		};
 	}, []);
 	const officialWebsite = (0, import_react.useMemo)(() => getConfiguredWebsite(), []);
@@ -25029,7 +24970,7 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 			return officialWebsite;
 		}
 	}, [officialWebsite]);
-	const installedBuildNum = Number.parseInt(buildNumber, 10) || 27;
+	const installedBuildNum = Number.parseInt(buildNumber, 10) || 28;
 	const hasNewGithubUpdate = Boolean(latestGithubRelease && compareWithInstalledVersion(latestGithubRelease, {
 		versionName,
 		versionCode: installedBuildNum
@@ -58929,18 +58870,18 @@ function getLocalBuildVersion() {
 	try {
 		return {
 			"appName": "E-SMART POS",
-			"versionName": "2.5.16",
-			"buildNumber": 27,
-			"buildId": "v2.5.16-b27-20261225160613",
-			"builtAt": "2026-12-25T16:06:13.657Z",
+			"versionName": "2.5.17",
+			"buildNumber": 28,
+			"buildId": "v2.5.17-b28-20261225164600",
+			"builtAt": "2026-12-25T16:46:00.258Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		};
 	} catch {}
 	return {
 		appName: "E-SMART POS",
 		versionName: CURRENT_APP_VERSION_NAME,
-		buildNumber: 27,
-		buildId: `v${CURRENT_APP_VERSION_NAME}-b27`,
+		buildNumber: 28,
+		buildId: `v${CURRENT_APP_VERSION_NAME}-b28`,
 		builtAt: "",
 		githubRepo: null
 	};

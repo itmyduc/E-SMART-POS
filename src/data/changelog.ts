@@ -7,10 +7,23 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.16';
-export const CURRENT_APP_BUILD_NUMBER = 27;
+export const CURRENT_APP_VERSION_NAME = '2.5.17';
+export const CURRENT_APP_BUILD_NUMBER = 28;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.17',
+    buildNumber: 28,
+    releaseDate: '2026-12-25',
+    title: 'Tối ưu Lịch sử phiên bản một dòng gọn gàng & đồng bộ WebAPK / Android (v2.5.17)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Tinh gọn mục Lịch sử phiên bản: ẩn toàn bộ ghi chú dài trên giao diện chính, chỉ hiển thị icon, số phiên bản, ngày phát hành, nhãn NEW / LATEST / trạng thái tải và mũi tên mở rộng.',
+      'Giới hạn mặc định tối đa 4 phiên bản mới nhất (mới nhất lên đầu), mỗi phiên bản trên đúng một dòng ngang duy nhất tối ưu cho màn hình Android nhỏ, kèm nút Xem tất cả / Thu gọn khi có hơn 4 phiên bản.',
+      'Chạm vào từng phiên bản để mở rộng mượt mà toàn bộ ghi chú phân loại (Tính năng mới, Cải tiến hiệu suất & bảo mật, Các lỗi đã sửa, Nội dung thay đổi) kèm nút Thu gọn rõ ràng bên trong.',
+      'Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên dự án Android lên v2.5.17 (Build 28), giữ nguyên mã gói com.esmartpos.app, kết nối GitHub Releases và toàn bộ dữ liệu người dùng.',
+    ],
+  },
   {
     versionName: '2.5.16',
     buildNumber: 27,
