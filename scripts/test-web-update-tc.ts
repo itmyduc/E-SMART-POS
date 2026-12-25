@@ -16,6 +16,7 @@ import {
   parseAndValidateServerVersionPayload,
   setAutoCheckOnOpenSetting,
 } from '../src/utils/webUpdateManager';
+import { detectAppPlatform } from '../src/utils/platformDetection';
 
 async function runTests() {
   const { app, resolveServerWebChannelVersion } = await import('../server');
@@ -419,11 +420,18 @@ async function runTests() {
       'utf-8'
     );
 
+    const updaterSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/utils/webApkUpdater.ts'),
+      'utf-8'
+    );
+
     assert.ok(devPanel.includes('<span className="truncate">Cài đặt</span>'));
     assert.ok(!devPanel.includes('<span className="truncate">Cài APK</span>'));
     assert.ok(apkPanel.includes('Cài đặt'));
-    assert.ok(apkPanel.includes('<WebAppUpdateCard />'));
-    assert.ok(webCard.includes('CẬP NHẬT ỨNG DỤNG WEB'));
+    assert.ok(apkPanel.includes('{!isAndroidApk && <WebAppUpdateCard />}'));
+    assert.ok(webCard.includes('Cập nhật ứng dụng WebAPK và PWA'));
+    assert.ok(webCard.includes('if (platform.isAndroidApk || updater.isNativeApk)'));
+    assert.ok(updaterSrc.includes('if (state.isNativeApk) {\n    return state;'));
     assert.ok(webCard.includes('title="WebAPK"'));
     assert.ok(webCard.includes('title="PWA"'));
     assert.ok(webCard.includes('AppWindow'));
@@ -437,7 +445,80 @@ async function runTests() {
     console.log('  [PASS] TC10: UI rename, compact mobile layout & WebAppUpdateCard verified');
   }
 
-  console.log('ALL 10 MANDATORY TEST CASES PASSED!');
+  // TC11: Multi-signal platform detection (Web vs PWA vs Android APK, never User-Agent alone)
+  {
+    const desktopWeb = detectAppPlatform({
+      hasAndroidPosBridge: false,
+      capacitorIsNative: false,
+      capacitorPlatform: null,
+      protocol: 'https:',
+      hostname: 'esmartpos.example.com',
+      port: '',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      isStandaloneDisplayMode: false,
+      navigatorStandalone: false,
+    });
+    assert.equal(desktopWeb.platform, 'web');
+    assert.equal(desktopWeb.isAndroidApk, false);
+    assert.equal(desktopWeb.isWebOrPwa, true);
+
+    const androidChromePwa = detectAppPlatform({
+      hasAndroidPosBridge: false,
+      capacitorIsNative: false,
+      capacitorPlatform: null,
+      protocol: 'https:',
+      hostname: 'ais-pre-jq4rscus4vrhex4cviqrec-201556448274.asia-southeast1.run.app',
+      port: '',
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36',
+      isStandaloneDisplayMode: true,
+      navigatorStandalone: false,
+    });
+    assert.equal(androidChromePwa.platform, 'pwa_standalone');
+    assert.equal(androidChromePwa.isAndroidApk, false);
+    assert.equal(androidChromePwa.isPwaStandalone, true);
+    assert.equal(androidChromePwa.isWebOrPwa, true);
+
+    const androidApkByBridge = detectAppPlatform({
+      hasAndroidPosBridge: true,
+      capacitorIsNative: false,
+      capacitorPlatform: null,
+      protocol: 'https:',
+      hostname: 'localhost',
+      port: '',
+      userAgent: 'Mozilla/5.0 (Linux; Android 14)',
+    });
+    assert.equal(androidApkByBridge.platform, 'android_apk');
+    assert.equal(androidApkByBridge.isAndroidApk, true);
+    assert.equal(androidApkByBridge.isWebOrPwa, false);
+
+    const androidApkByCapacitor = detectAppPlatform({
+      hasAndroidPosBridge: false,
+      capacitorIsNative: true,
+      capacitorPlatform: 'android',
+      protocol: 'capacitor:',
+      hostname: 'localhost',
+      port: '',
+      userAgent: '',
+    });
+    assert.equal(androidApkByCapacitor.platform, 'android_apk');
+    assert.equal(androidApkByCapacitor.isAndroidApk, true);
+
+    const devLocalhostWeb = detectAppPlatform({
+      hasAndroidPosBridge: false,
+      capacitorIsNative: false,
+      capacitorPlatform: null,
+      protocol: 'http:',
+      hostname: 'localhost',
+      port: '3000',
+      userAgent: 'Mozilla/5.0 (Linux; Android 14)',
+    });
+    assert.equal(devLocalhostWeb.platform, 'web');
+    assert.equal(devLocalhostWeb.isAndroidApk, false);
+
+    console.log('  [PASS] TC11: Multi-signal platform detection (Web / PWA / Android APK) verified');
+  }
+
+  console.log('ALL 11 TEST CASES PASSED!');
 }
 
 runTests().catch((err) => {

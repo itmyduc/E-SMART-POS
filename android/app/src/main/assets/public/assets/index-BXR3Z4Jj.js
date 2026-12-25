@@ -14617,8 +14617,21 @@ var ServiceNotificationModal = ({ isOpen, isMandatory, onClose, onOpenTerms, onA
 	});
 };
 // src/data/changelog.ts
-var CURRENT_APP_VERSION_NAME = "2.5.20";
+var CURRENT_APP_VERSION_NAME = "2.5.21";
 var BUNDLED_CHANGELOG = [
+	{
+		versionName: "2.5.21",
+		buildNumber: 32,
+		releaseDate: "2026-12-25",
+		title: "Điều chỉnh hiển thị Cập nhật ứng dụng WebAPK và PWA theo đúng nền tảng Web / Android APK (v2.5.21)",
+		packageId: "com.esmartpos.app",
+		highlights: [
+			"Trên Web và PWA (WebAPK): hiển thị đầy đủ mục \"Cập nhật ứng dụng WebAPK và PWA\" trong Tab Cài đặt với trạng thái phiên bản hiện tại, phiên bản mới từ máy chủ và nút kiểm tra/cập nhật.",
+			"Trên Android APK: tự động nhận diện môi trường ứng dụng bằng cầu nối gốc AndroidPosBridge, Capacitor native runtime và giao thức nhúng (không chỉ dựa vào User-Agent), ẩn hoàn toàn giao diện và thông báo cập nhật WebAPK/PWA.",
+			"Giữ nguyên và đảm bảo hoạt động ổn định cho toàn bộ quy trình kiểm tra, tải về và cài đặt cập nhật Android APK qua GitHub Releases cùng lịch sử phiên bản và dữ liệu người dùng.",
+			"Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên và cấu hình dự án Android lên v2.5.21 (Build 32), giữ cố định com.esmartpos.app."
+		]
+	},
 	{
 		versionName: "2.5.20",
 		buildNumber: 31,
@@ -14905,6 +14918,80 @@ var BUNDLED_CHANGELOG = [
 		highlights: ["Tối ưu dashboard phân tích doanh thu và sao lưu/khôi phục JSON.", "Hỗ trợ in nhiệt K57/K80 qua RawBT, Bluetooth và xuất ảnh PNG."]
 	}
 ];
+// src/utils/platformDetection.ts
+function readBrowserPlatformSnapshot() {
+	if (typeof window === "undefined") return null;
+	const win = window;
+	let isStandaloneDisplayMode = false;
+	try {
+		isStandaloneDisplayMode = window.matchMedia("(display-mode: standalone)").matches;
+	} catch {
+		isStandaloneDisplayMode = false;
+	}
+	let capacitorIsNative = false;
+	let capacitorPlatform = null;
+	try {
+		capacitorIsNative = Boolean(win.Capacitor?.isNativePlatform?.());
+		capacitorPlatform = typeof win.Capacitor?.getPlatform === "function" ? win.Capacitor.getPlatform() : null;
+	} catch {
+		capacitorIsNative = false;
+		capacitorPlatform = null;
+	}
+	return {
+		hasAndroidPosBridge: Boolean(win.AndroidPosBridge && typeof win.AndroidPosBridge === "object"),
+		capacitorIsNative,
+		capacitorPlatform,
+		protocol: window.location?.protocol || "",
+		hostname: window.location?.hostname || "",
+		port: window.location?.port || "",
+		userAgent: typeof navigator !== "undefined" ? navigator.userAgent || "" : "",
+		isStandaloneDisplayMode,
+		navigatorStandalone: typeof navigator !== "undefined" && navigator.standalone === true
+	};
+}
+/**
+* Multi-signal runtime platform detector (Web vs PWA Standalone vs Native Android APK).
+* Relies primarily on native JS bridges, Capacitor container hooks, and origin protocol
+* rather than User-Agent alone.
+*/
+function detectAppPlatform(overrideEnv) {
+	const snap = overrideEnv !== void 0 ? overrideEnv : readBrowserPlatformSnapshot();
+	if (!snap) return {
+		platform: "web",
+		isAndroidApk: false,
+		isWebOrPwa: true,
+		isPwaStandalone: false,
+		signals: ["non_browser_default"]
+	};
+	const signals = [];
+	const protocol = (snap.protocol || "").toLowerCase();
+	const hostname = (snap.hostname || "").toLowerCase();
+	const port = snap.port || "";
+	const ua = (snap.userAgent || "").toLowerCase();
+	if (snap.hasAndroidPosBridge) signals.push("android_pos_bridge");
+	if (snap.capacitorIsNative || snap.capacitorPlatform === "android") signals.push("capacitor_native_android");
+	if (protocol === "capacitor:" || protocol === "file:") signals.push(`embedded_protocol:${protocol}`);
+	const isCapacitorHttpsLocalhost = protocol === "https:" && hostname === "localhost" && port === "";
+	const hasAndroidWebViewMarker = ua.includes("; wv)") || ua.includes("capacitor") || ua.includes("version/");
+	if (isCapacitorHttpsLocalhost && (hasAndroidWebViewMarker || snap.hasAndroidPosBridge || snap.capacitorIsNative)) signals.push("capacitor_https_localhost");
+	if (signals.length > 0) return {
+		platform: "android_apk",
+		isAndroidApk: true,
+		isWebOrPwa: false,
+		isPwaStandalone: false,
+		signals
+	};
+	const isPwaStandalone = Boolean(snap.isStandaloneDisplayMode || snap.navigatorStandalone);
+	if (isPwaStandalone) signals.push("standalone_display_mode");
+	else signals.push("browser_web");
+	return {
+		platform: isPwaStandalone ? "pwa_standalone" : "web",
+		isAndroidApk: false,
+		isWebOrPwa: true,
+		isPwaStandalone,
+		signals
+	};
+}
 // src/utils/changelogManager.ts
 var CHANGELOG_CACHE_KEY = "esmartpos_changelog_history_v1";
 var CHANGELOG_META_KEY = "esmartpos_changelog_meta_v1";
@@ -14958,7 +15045,7 @@ function mergeChangelogEntries(params) {
 		const norm = normalizeEntry(item);
 		if (!norm) continue;
 		const existing = byBuild.get(norm.buildNumber);
-		if (!existing || norm.buildNumber >= 31) byBuild.set(norm.buildNumber, norm);
+		if (!existing || norm.buildNumber >= 32) byBuild.set(norm.buildNumber, norm);
 		else if (norm.highlights.length >= existing.highlights.length) byBuild.set(norm.buildNumber, norm);
 	}
 	return Array.from(byBuild.values()).sort((a, b) => {
@@ -14969,7 +15056,7 @@ function mergeChangelogEntries(params) {
 function buildChangelogEntryFromRelease(release) {
 	const vn = (release.versionName || "").trim();
 	if (!vn) return null;
-	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 32;
+	const fallbackBuild = release.versionCode && release.versionCode > 0 ? release.versionCode : 33;
 	const noteLines = (release.releaseNotes || "").split(/\r?\n/).map((line) => line.replace(/^[-*#>\s]+/, "").trim()).filter((line) => line.length >= 6 && !/^https?:\/\//i.test(line)).slice(0, 6);
 	return {
 		versionName: vn,
@@ -14996,7 +15083,7 @@ function readCachedMeta() {
 		const raw = localStorage.getItem(CHANGELOG_META_KEY);
 		if (!raw) return {
 			lastSyncedAt: null,
-			lastBundleBuild: 31
+			lastBundleBuild: 32
 		};
 		const parsed = JSON.parse(raw);
 		return {
@@ -15015,7 +15102,7 @@ function persistChangelogState(entries, lastSyncedAt) {
 		localStorage.setItem(CHANGELOG_CACHE_KEY, JSON.stringify(entries));
 		const meta = {
 			lastSyncedAt,
-			lastBundleBuild: 31
+			lastBundleBuild: 32
 		};
 		localStorage.setItem(CHANGELOG_META_KEY, JSON.stringify(meta));
 	} catch {}
@@ -15027,7 +15114,7 @@ function getImmediateChangelogSnapshot() {
 		cached,
 		bundled: BUNDLED_CHANGELOG
 	});
-	if (meta.lastBundleBuild < 31 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
+	if (meta.lastBundleBuild < 32 || cached.length === 0) persistChangelogState(merged, meta.lastSyncedAt);
 	return {
 		entries: merged,
 		source: "cache",
@@ -18143,18 +18230,18 @@ function resolveConfiguredGithubRepo() {
 	}
 	if ({
 		"appName": "E-SMART POS",
-		"versionName": "2.5.20",
-		"buildNumber": 31,
-		"buildId": "v2.5.20-b31-20261225192822",
-		"builtAt": "2026-12-25T19:28:22.641Z",
+		"versionName": "2.5.21",
+		"buildNumber": 32,
+		"buildId": "v2.5.21-b32-20261225194407",
+		"builtAt": "2026-12-25T19:44:07.506Z",
 		"githubRepo": "itmyduc/E-SMART-POS"
 	}.githubRepo) {
 		const bundledSlug = normalizeRepoSlug({
 			"appName": "E-SMART POS",
-			"versionName": "2.5.20",
-			"buildNumber": 31,
-			"buildId": "v2.5.20-b31-20261225192822",
-			"builtAt": "2026-12-25T19:28:22.641Z",
+			"versionName": "2.5.21",
+			"buildNumber": 32,
+			"buildId": "v2.5.21-b32-20261225194407",
+			"builtAt": "2026-12-25T19:44:07.506Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.githubRepo);
 		if (bundledSlug) return bundledSlug;
@@ -18240,7 +18327,7 @@ function getInstalledAppVersion() {
 			if (raw) {
 				const parsed = JSON.parse(raw);
 				const vn = typeof parsed.versionName === "string" && parsed.versionName.trim() ? parsed.versionName.trim() : CURRENT_APP_VERSION_NAME;
-				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 31;
+				const vc = typeof parsed.versionCode === "number" && Number.isFinite(parsed.versionCode) ? Math.trunc(parsed.versionCode) : 32;
 				if (vc > 0) return {
 					versionName: vn,
 					versionCode: vc
@@ -18250,7 +18337,7 @@ function getInstalledAppVersion() {
 	} catch {}
 	return {
 		versionName: CURRENT_APP_VERSION_NAME,
-		versionCode: 31
+		versionCode: 32
 	};
 }
 function compareSemver(a, b) {
@@ -19935,7 +20022,7 @@ function resolveWebUpdateEndpoint(channel, customApiBaseUrl) {
 		return clean ? `${clean}${path}` : path;
 	}
 	if (typeof window === "undefined") return path;
-	if (!Boolean(getAndroidBridge()) && window.location.protocol.startsWith("http")) return path;
+	if (!detectAppPlatform().isAndroidApk && window.location.protocol.startsWith("http")) return path;
 	const base = getApiBaseUrl().replace(/\/+$/, "");
 	return base ? `${base}${path}` : path;
 }
@@ -20003,36 +20090,35 @@ function compareChannelVersions(remote, local) {
 }
 function getDefaultLocalChannelVersions() {
 	let versionName = CURRENT_APP_VERSION_NAME;
-	let buildNumber = 31;
+	let buildNumber = 32;
 	let buildId = `v${versionName}-b${buildNumber}`;
 	try {
 		versionName = {
 			"appName": "E-SMART POS",
-			"versionName": "2.5.20",
-			"buildNumber": 31,
-			"buildId": "v2.5.20-b31-20261225192822",
-			"builtAt": "2026-12-25T19:28:22.641Z",
+			"versionName": "2.5.21",
+			"buildNumber": 32,
+			"buildId": "v2.5.21-b32-20261225194407",
+			"builtAt": "2026-12-25T19:44:07.506Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.versionName || versionName;
 		buildNumber = Number({
 			"appName": "E-SMART POS",
-			"versionName": "2.5.20",
-			"buildNumber": 31,
-			"buildId": "v2.5.20-b31-20261225192822",
-			"builtAt": "2026-12-25T19:28:22.641Z",
+			"versionName": "2.5.21",
+			"buildNumber": 32,
+			"buildId": "v2.5.21-b32-20261225194407",
+			"builtAt": "2026-12-25T19:44:07.506Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.buildNumber) || buildNumber;
 		buildId = {
 			"appName": "E-SMART POS",
-			"versionName": "2.5.20",
-			"buildNumber": 31,
-			"buildId": "v2.5.20-b31-20261225192822",
-			"builtAt": "2026-12-25T19:28:22.641Z",
+			"versionName": "2.5.21",
+			"buildNumber": 32,
+			"buildId": "v2.5.21-b32-20261225194407",
+			"builtAt": "2026-12-25T19:44:07.506Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.buildId || buildId;
 	} catch {}
-	const isNativeApk = typeof window !== "undefined" && Boolean(getAndroidBridge());
-	const isStandaloneWebApk = typeof window !== "undefined" && !isNativeApk && (window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true);
+	const isStandaloneWebApk = detectAppPlatform().isPwaStandalone;
 	return {
 		webapk: {
 			versionName,
@@ -20424,28 +20510,25 @@ function getLocalBuildVersion() {
 	try {
 		return {
 			"appName": "E-SMART POS",
-			"versionName": "2.5.20",
-			"buildNumber": 31,
-			"buildId": "v2.5.20-b31-20261225192822",
-			"builtAt": "2026-12-25T19:28:22.641Z",
+			"versionName": "2.5.21",
+			"buildNumber": 32,
+			"buildId": "v2.5.21-b32-20261225194407",
+			"builtAt": "2026-12-25T19:44:07.506Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		};
 	} catch {}
 	return {
 		appName: "E-SMART POS",
 		versionName: CURRENT_APP_VERSION_NAME,
-		buildNumber: 31,
-		buildId: `v${CURRENT_APP_VERSION_NAME}-b31`,
+		buildNumber: 32,
+		buildId: `v${CURRENT_APP_VERSION_NAME}-b32`,
 		builtAt: "",
 		githubRepo: null
 	};
 }
-function detectStandaloneWebApk(isNativeApk) {
-	if (typeof window === "undefined" || isNativeApk) return false;
-	return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-}
+var initialPlatform = detectAppPlatform();
 var initialLocalVersion = getLocalBuildVersion();
-var initialNativeApk = typeof window !== "undefined" && Boolean(getAndroidBridge());
+var initialNativeApk = initialPlatform.isAndroidApk;
 var swRegistrationRef = null;
 var updateSWFn = null;
 var initStarted = false;
@@ -20456,7 +20539,7 @@ var dualController = createWebUpdateController({
 	getOnlineStatus: () => typeof navigator !== "undefined" ? navigator.onLine !== false : true,
 	getLocalVersions: () => {
 		const base = getDefaultLocalChannelVersions();
-		const isStandalone = state ? state.isStandaloneWebApk : detectStandaloneWebApk(initialNativeApk);
+		const isStandalone = state ? state.isStandaloneWebApk : initialPlatform.isPwaStandalone;
 		const swReg = state ? state.swRegistered : false;
 		return {
 			webapk: {
@@ -20483,7 +20566,7 @@ var dualController = createWebUpdateController({
 state = {
 	initialized: false,
 	isNativeApk: initialNativeApk,
-	isStandaloneWebApk: detectStandaloneWebApk(initialNativeApk),
+	isStandaloneWebApk: initialPlatform.isPwaStandalone,
 	isOffline: typeof navigator !== "undefined" ? !navigator.onLine : false,
 	swRegistered: false,
 	needRefresh: false,
@@ -20509,8 +20592,13 @@ function setState(patch) {
 		...patch,
 		webUpdate: latestDual
 	};
-	state.serverHasNewerVersion = latestDual.webapk.hasUpdate || latestDual.pwa.hasUpdate;
-	state.updateAvailable = state.needRefresh || state.serverHasNewerVersion;
+	if (state.isNativeApk) {
+		state.serverHasNewerVersion = false;
+		state.updateAvailable = false;
+	} else {
+		state.serverHasNewerVersion = latestDual.webapk.hasUpdate || latestDual.pwa.hasUpdate;
+		state.updateAvailable = state.needRefresh || state.serverHasNewerVersion;
+	}
 	for (const listener of listeners) listener(state);
 }
 dualController.subscribe((nextDual) => {
@@ -20547,6 +20635,7 @@ async function clearStaticAssetCachesPreservingData() {
 	return keys.length;
 }
 async function checkForWebApkUpdate(options) {
+	if (state.isNativeApk) return state;
 	const { includeGithub = false, userInitiated = false } = options || {};
 	if (typeof navigator !== "undefined" && navigator.onLine === false) {
 		dualController.setOffline(true);
@@ -20629,8 +20718,9 @@ function setWebUpdateAutoCheckOnOpen(enabled) {
 function initWebApkUpdater() {
 	if (typeof window === "undefined" || initStarted) return;
 	initStarted = true;
-	const isNativeApk = Boolean(getAndroidBridge());
-	const isStandaloneWebApk = detectStandaloneWebApk(isNativeApk);
+	const platform = detectAppPlatform();
+	const isNativeApk = platform.isAndroidApk;
+	const isStandaloneWebApk = platform.isPwaStandalone;
 	const autoCheck = dualController.getSnapshot().autoCheckOnOpen;
 	setState({
 		initialized: true,
@@ -20639,7 +20729,6 @@ function initWebApkUpdater() {
 	});
 	if (isNativeApk) {
 		if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then((regs) => Promise.all(regs.map((r) => r.unregister()))).catch(() => void 0);
-		if (autoCheck) checkForWebApkUpdate({ includeGithub: false });
 		return;
 	}
 	if ("serviceWorker" in navigator) {
@@ -20819,6 +20908,7 @@ var WebAppUpdateCard = () => {
 	const updater = useWebApkUpdater();
 	const { webUpdate } = updater;
 	const [showNotes, setShowNotes] = (0, import_react.useState)(false);
+	if ((0, import_react.useMemo)(() => detectAppPlatform(), []).isAndroidApk || updater.isNativeApk) return null;
 	const isChecking = updater.isChecking || webUpdate.isChecking;
 	const hasAnyUpdate = updater.updateAvailable || webUpdate.hasAnyUpdate;
 	const hasError = !hasAnyUpdate && (webUpdate.webapk.status === "error" || webUpdate.pwa.status === "error");
@@ -20849,7 +20939,7 @@ var WebAppUpdateCard = () => {
 		webUpdate
 	]);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-		"aria-label": "Cập nhật ứng dụng Web",
+		"aria-label": "Cập nhật ứng dụng WebAPK và PWA",
 		"data-web-update-card": "true",
 		"data-web-overall-status": webUpdate.overallStatus,
 		className: "rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#1C1C1E] shadow-sm overflow-hidden max-w-full",
@@ -20864,8 +20954,8 @@ var WebAppUpdateCard = () => {
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "min-w-0 flex-1",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-							className: "text-[12px] font-bold tracking-wider uppercase text-slate-900 dark:text-white truncate",
-							children: "CẬP NHẬT ỨNG DỤNG WEB"
+							className: "text-[12.5px] sm:text-[13px] font-bold tracking-tight text-slate-900 dark:text-white leading-snug",
+							children: "Cập nhật ứng dụng WebAPK và PWA"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 							className: `text-[11px] truncate mt-0.5 ${hasAnyUpdate ? "text-orange-600 dark:text-orange-400 font-semibold" : hasError ? "text-red-600 dark:text-red-400 font-medium" : isOffline ? "text-slate-500 dark:text-slate-400" : webUpdate.webapk.status === "up_to_date" && webUpdate.pwa.status === "up_to_date" ? "text-emerald-700 dark:text-emerald-400 font-medium" : "text-slate-500 dark:text-slate-400"}`,
 							children: summaryStatusText
@@ -21114,7 +21204,7 @@ var APK_META = {
 	fileName: "e-smart-pos-release.apk",
 	targetPackageId: "com.esmartpos.app",
 	targetAppName: "E-SMART POS",
-	version: `${CURRENT_APP_VERSION_NAME} (build 31)`,
+	version: `${CURRENT_APP_VERSION_NAME} (build 32)`,
 	signerDn: "CN=E-SMART POS, OU=Release, O=E-SMART POS, L=My Duc, ST=Ha Noi, C=VN"
 };
 var STATUS_TONE_CLASSES = {
@@ -21188,6 +21278,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 	const [copiedLink, setCopiedLink] = (0, import_react.useState)(false);
 	const [showReleaseNotes, setShowReleaseNotes] = (0, import_react.useState)(false);
 	const bridge = getAndroidBridge();
+	const isAndroidApk = (0, import_react.useMemo)(() => detectAppPlatform().isAndroidApk, []);
 	const [installedVersion] = (0, import_react.useState)(() => getInstalledAppVersion());
 	const [storageGranted, setStorageGranted] = (0, import_react.useState)(() => bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null);
 	const [canInstallPackages, setCanInstallPackages] = (0, import_react.useState)(() => bridge?.canRequestPackageInstalls ? bridge.canRequestPackageInstalls() : null);
@@ -21491,7 +21582,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 							children: "Cài đặt"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 							className: "text-xs text-slate-500 truncate",
-							children: "Cập nhật ứng dụng Web (WebAPK/PWA), APK & GitHub Releases"
+							children: isAndroidApk ? "Quản lý phiên bản APK & đồng bộ GitHub Releases" : "Cập nhật ứng dụng WebAPK và PWA, APK & GitHub Releases"
 						})]
 					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -21517,7 +21608,7 @@ var ApkSetupPanel = ({ profile, onUpdateProfile }) => {
 					})]
 				})]
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(WebAppUpdateCard, {}),
+			!isAndroidApk && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(WebAppUpdateCard, {}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-4",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -26832,8 +26923,8 @@ var USER_GUIDE_STEPS = [
 	{
 		step: "05",
 		title: "Sao lưu & Cài đặt cập nhật",
-		summary: "Bảo toàn dữ liệu hóa đơn trên thiết bị và cập nhật bản mới từ máy chủ & GitHub Releases.",
-		details: "Vào mục \"Sao lưu\" để xuất tệp JSON hoặc tải lại dữ liệu khi đổi máy mới. Vào \"Cài đặt\" để kiểm tra cập nhật ứng dụng Web (WebAPK/PWA) và cập nhật APK mới nhất an toàn."
+		summary: "Bảo toàn dữ liệu hóa đơn trên thiết bị và cập nhật phiên bản mới nhất.",
+		details: "Vào mục \"Sao lưu\" để xuất tệp JSON hoặc tải lại dữ liệu khi đổi máy mới. Vào \"Cài đặt\" để kiểm tra và cập nhật phiên bản mới nhất an toàn."
 	}
 ];
 var FAQ_ITEMS = [
@@ -26944,8 +27035,8 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 	const { versionName, buildNumber } = (0, import_react.useMemo)(() => {
 		const installed = getInstalledAppVersion();
 		return {
-			versionName: installed.versionName || "2.5.20",
-			buildNumber: String(installed.versionCode || 31)
+			versionName: installed.versionName || "2.5.21",
+			buildNumber: String(installed.versionCode || 32)
 		};
 	}, []);
 	const officialWebsite = (0, import_react.useMemo)(() => getConfiguredWebsite(), []);
@@ -26957,7 +27048,7 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 			return officialWebsite;
 		}
 	}, [officialWebsite]);
-	const installedBuildNum = Number.parseInt(buildNumber, 10) || 31;
+	const installedBuildNum = Number.parseInt(buildNumber, 10) || 32;
 	const hasNewGithubUpdate = Boolean(latestGithubRelease && compareWithInstalledVersion(latestGithubRelease, {
 		versionName,
 		versionCode: installedBuildNum
@@ -28286,7 +28377,9 @@ var DeveloperAboutPanel = ({ activeSection, onChangeSection, profile, paymentPro
 										versionName,
 										" (Build ",
 										buildNumber,
-										") · Web & APK"
+										") ·",
+										" ",
+										detectAppPlatform().isAndroidApk ? "GitHub Releases APK" : "WebAPK, PWA & APK"
 									]
 								})]
 							})]

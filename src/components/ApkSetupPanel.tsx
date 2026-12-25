@@ -67,6 +67,7 @@ import {
   getShareableApkDownloadUrl,
 } from '../utils/githubReleases';
 import { getAndroidBridge } from '../utils/thermalPrinter';
+import { detectAppPlatform } from '../utils/platformDetection';
 import { BrandMark } from './BrandLogo';
 import { ApkModalMode, ApkUpdateFlowModal } from './ApkUpdateModals';
 import { ReleaseLatestBadge, ReleaseStatusIcon } from './ReleaseStatusIcon';
@@ -215,6 +216,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   const [showReleaseNotes, setShowReleaseNotes] = useState(false);
 
   const bridge = getAndroidBridge();
+  const isAndroidApk = useMemo(() => detectAppPlatform().isAndroidApk, []);
   const [installedVersion] = useState(() => getInstalledAppVersion());
   const [storageGranted, setStorageGranted] = useState<boolean | null>(() =>
     bridge?.hasStoragePermission ? bridge.hasStoragePermission() : null
@@ -701,7 +703,9 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
               Cài đặt
             </h1>
             <p className="text-xs text-slate-500 truncate">
-              Cập nhật ứng dụng Web (WebAPK/PWA), APK &amp; GitHub Releases
+              {isAndroidApk
+                ? 'Quản lý phiên bản APK & đồng bộ GitHub Releases'
+                : 'Cập nhật ứng dụng WebAPK và PWA, APK & GitHub Releases'}
             </p>
           </div>
         </div>
@@ -735,8 +739,8 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
         </div>
       </div>
 
-      {/* A2. Thẻ CẬP NHẬT ỨNG DỤNG WEB (WebAPK & PWA độc lập từ máy chủ) */}
-      <WebAppUpdateCard />
+      {/* A2. Thẻ Cập nhật ứng dụng WebAPK và PWA (chỉ hiển thị trên Web / PWA, ẩn hoàn toàn trên Android APK) */}
+      {!isAndroidApk && <WebAppUpdateCard />}
 
       {/* B. Thẻ phiên bản hiện tại (Current Version Card) */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-4">

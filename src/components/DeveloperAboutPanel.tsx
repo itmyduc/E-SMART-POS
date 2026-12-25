@@ -70,6 +70,7 @@ import {
   CURRENT_APP_BUILD_NUMBER,
   CURRENT_APP_VERSION_NAME,
 } from '../data/changelog';
+import { detectAppPlatform } from '../utils/platformDetection';
 import {
   ChangelogLoadResult,
   buildChangelogEntryFromRelease,
@@ -209,8 +210,8 @@ const USER_GUIDE_STEPS = [
   {
     step: '05',
     title: 'Sao lưu & Cài đặt cập nhật',
-    summary: 'Bảo toàn dữ liệu hóa đơn trên thiết bị và cập nhật bản mới từ máy chủ & GitHub Releases.',
-    details: 'Vào mục "Sao lưu" để xuất tệp JSON hoặc tải lại dữ liệu khi đổi máy mới. Vào "Cài đặt" để kiểm tra cập nhật ứng dụng Web (WebAPK/PWA) và cập nhật APK mới nhất an toàn.',
+    summary: 'Bảo toàn dữ liệu hóa đơn trên thiết bị và cập nhật phiên bản mới nhất.',
+    details: 'Vào mục "Sao lưu" để xuất tệp JSON hoặc tải lại dữ liệu khi đổi máy mới. Vào "Cài đặt" để kiểm tra và cập nhật phiên bản mới nhất an toàn.',
   },
 ];
 
@@ -1790,7 +1791,10 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                     Cài đặt &amp; Cập nhật
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums mt-0.5">
-                    v{versionName} (Build {buildNumber}) · Web &amp; APK
+                    v{versionName} (Build {buildNumber}) ·{' '}
+                    {detectAppPlatform().isAndroidApk
+                      ? 'GitHub Releases APK'
+                      : 'WebAPK, PWA & APK'}
                   </div>
                 </div>
               </div>

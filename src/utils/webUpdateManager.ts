@@ -3,7 +3,7 @@ import {
   CURRENT_APP_VERSION_NAME,
 } from '../data/changelog';
 import { compareSemver, getApiBaseUrl } from './githubReleases';
-import { getAndroidBridge } from './thermalPrinter';
+import { detectAppPlatform } from './platformDetection';
 
 export type WebAppChannel = 'webapk' | 'pwa';
 
@@ -106,8 +106,8 @@ export function resolveWebUpdateEndpoint(
     return path;
   }
 
-  const isNativeApk = Boolean(getAndroidBridge());
-  if (!isNativeApk && window.location.protocol.startsWith('http')) {
+  const platform = detectAppPlatform();
+  if (!platform.isAndroidApk && window.location.protocol.startsWith('http')) {
     return path;
   }
 
@@ -271,13 +271,8 @@ export function getDefaultLocalChannelVersions(): {
     // Fallback to changelog constants in Node test runtime
   }
 
-  const isNativeApk =
-    typeof window !== 'undefined' && Boolean(getAndroidBridge());
-  const isStandaloneWebApk =
-    typeof window !== 'undefined' &&
-    !isNativeApk &&
-    (window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+  const platform = detectAppPlatform();
+  const isStandaloneWebApk = platform.isPwaStandalone;
 
   return {
     webapk: {

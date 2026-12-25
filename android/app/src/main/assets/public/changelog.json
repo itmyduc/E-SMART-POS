@@ -1,10 +1,23 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "latestVersion": "2.5.20",
-  "latestBuildNumber": 31,
-  "updatedAt": "2026-12-25T19:28:00.000Z",
+  "latestVersion": "2.5.21",
+  "latestBuildNumber": 32,
+  "updatedAt": "2026-12-25T19:44:00.000Z",
   "entries": [
+    {
+      "versionName": "2.5.21",
+      "buildNumber": 32,
+      "releaseDate": "2026-12-25",
+      "title": "Điều chỉnh hiển thị Cập nhật ứng dụng WebAPK và PWA theo đúng nền tảng Web / Android APK (v2.5.21)",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Trên Web và PWA (WebAPK): hiển thị đầy đủ mục \"Cập nhật ứng dụng WebAPK và PWA\" trong Tab Cài đặt với trạng thái phiên bản hiện tại, phiên bản mới từ máy chủ và nút kiểm tra/cập nhật.",
+        "Trên Android APK: tự động nhận diện môi trường ứng dụng bằng cầu nối gốc AndroidPosBridge, Capacitor native runtime và giao thức nhúng (không chỉ dựa vào User-Agent), ẩn hoàn toàn giao diện và thông báo cập nhật WebAPK/PWA.",
+        "Giữ nguyên và đảm bảo hoạt động ổn định cho toàn bộ quy trình kiểm tra, tải về và cài đặt cập nhật Android APK qua GitHub Releases cùng lịch sử phiên bản và dữ liệu người dùng.",
+        "Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên và cấu hình dự án Android lên v2.5.21 (Build 32), giữ cố định com.esmartpos.app."
+      ]
+    },
     {
       "versionName": "2.5.20",
       "buildNumber": 31,

@@ -9,7 +9,7 @@ import {
   compareSemver,
   fetchLatestGithubRelease,
 } from './githubReleases';
-import { getAndroidBridge } from './thermalPrinter';
+import { detectAppPlatform } from './platformDetection';
 import {
   DualWebUpdateSnapshot,
   createWebUpdateController,
@@ -65,16 +65,9 @@ function getLocalBuildVersion(): WebApkBuildVersion {
   };
 }
 
-function detectStandaloneWebApk(isNativeApk: boolean): boolean {
-  if (typeof window === 'undefined' || isNativeApk) return false;
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
-
+const initialPlatform = detectAppPlatform();
 const initialLocalVersion = getLocalBuildVersion();
-const initialNativeApk = typeof window !== 'undefined' && Boolean(getAndroidBridge());
+const initialNativeApk = initialPlatform.isAndroidApk;
 
 let swRegistrationRef: ServiceWorkerRegistration | null = null;
 let updateSWFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
@@ -89,7 +82,7 @@ const dualController = createWebUpdateController({
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   getLocalVersions: () => {
     const base = getDefaultLocalChannelVersions();
-    const isStandalone = state ? state.isStandaloneWebApk : detectStandaloneWebApk(initialNativeApk);
+    const isStandalone = state ? state.isStandaloneWebApk : initialPlatform.isPwaStandalone;
     const swReg = state ? state.swRegistered : false;
     return {
       webapk: {
@@ -119,7 +112,7 @@ const dualController = createWebUpdateController({
 state = {
   initialized: false,
   isNativeApk: initialNativeApk,
-  isStandaloneWebApk: detectStandaloneWebApk(initialNativeApk),
+  isStandaloneWebApk: initialPlatform.isPwaStandalone,
   isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
   swRegistered: false,
   needRefresh: false,
@@ -143,9 +136,14 @@ const listeners = new Set<(next: WebApkUpdaterState) => void>();
 function setState(patch: Partial<WebApkUpdaterState>) {
   const latestDual = patch.webUpdate ?? dualController.getSnapshot();
   state = { ...state, ...patch, webUpdate: latestDual };
-  state.serverHasNewerVersion =
-    latestDual.webapk.hasUpdate || latestDual.pwa.hasUpdate;
-  state.updateAvailable = state.needRefresh || state.serverHasNewerVersion;
+  if (state.isNativeApk) {
+    state.serverHasNewerVersion = false;
+    state.updateAvailable = false;
+  } else {
+    state.serverHasNewerVersion =
+      latestDual.webapk.hasUpdate || latestDual.pwa.hasUpdate;
+    state.updateAvailable = state.needRefresh || state.serverHasNewerVersion;
+  }
   for (const listener of listeners) {
     listener(state);
   }
@@ -207,6 +205,10 @@ export async function checkForWebApkUpdate(options?: {
   includeGithub?: boolean;
   userInitiated?: boolean;
 }): Promise<WebApkUpdaterState> {
+  if (state.isNativeApk) {
+    return state;
+  }
+
   const { includeGithub = false, userInitiated = false } = options || {};
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -353,8 +355,9 @@ export function initWebApkUpdater(): void {
   if (typeof window === 'undefined' || initStarted) return;
   initStarted = true;
 
-  const isNativeApk = Boolean(getAndroidBridge());
-  const isStandaloneWebApk = detectStandaloneWebApk(isNativeApk);
+  const platform = detectAppPlatform();
+  const isNativeApk = platform.isAndroidApk;
+  const isStandaloneWebApk = platform.isPwaStandalone;
   const autoCheck = dualController.getSnapshot().autoCheckOnOpen;
 
   setState({
@@ -363,17 +366,14 @@ export function initWebApkUpdater(): void {
     isStandaloneWebApk,
   });
 
-  // Inside native Android Capacitor APK: never keep a Web Service Worker around,
-  // so APK updates always serve fresh bundled assets/public/ immediately.
+  // Inside native Android APK: never keep a Web Service Worker around and never
+  // execute WebAPK/PWA update checks or display WebAPK/PWA banners.
   if (isNativeApk) {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistrations()
         .then((regs) => Promise.all(regs.map((r) => r.unregister())))
         .catch(() => undefined);
-    }
-    if (autoCheck) {
-      void checkForWebApkUpdate({ includeGithub: false });
     }
     return;
   }

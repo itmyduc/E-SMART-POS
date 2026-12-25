@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useWebApkUpdater } from '../utils/webApkUpdater';
 import { ChannelCheckResult } from '../utils/webUpdateManager';
+import { detectAppPlatform } from '../utils/platformDetection';
 
 function formatCompactDate(raw: string | null): string {
   if (!raw) return '';
@@ -129,6 +130,11 @@ export const WebAppUpdateCard: React.FC = () => {
   const { webUpdate } = updater;
   const [showNotes, setShowNotes] = useState(false);
 
+  const platform = useMemo(() => detectAppPlatform(), []);
+  if (platform.isAndroidApk || updater.isNativeApk) {
+    return null;
+  }
+
   const isChecking = updater.isChecking || webUpdate.isChecking;
   const hasAnyUpdate = updater.updateAvailable || webUpdate.hasAnyUpdate;
   const hasError =
@@ -176,7 +182,7 @@ export const WebAppUpdateCard: React.FC = () => {
 
   return (
     <section
-      aria-label="Cập nhật ứng dụng Web"
+      aria-label="Cập nhật ứng dụng WebAPK và PWA"
       data-web-update-card="true"
       data-web-overall-status={webUpdate.overallStatus}
       className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#1C1C1E] shadow-sm overflow-hidden max-w-full"
@@ -188,8 +194,8 @@ export const WebAppUpdateCard: React.FC = () => {
             <Globe className="w-4 h-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-[12px] font-bold tracking-wider uppercase text-slate-900 dark:text-white truncate">
-              CẬP NHẬT ỨNG DỤNG WEB
+            <h2 className="text-[12.5px] sm:text-[13px] font-bold tracking-tight text-slate-900 dark:text-white leading-snug">
+              Cập nhật ứng dụng WebAPK và PWA
             </h2>
             <p
               className={`text-[11px] truncate mt-0.5 ${
