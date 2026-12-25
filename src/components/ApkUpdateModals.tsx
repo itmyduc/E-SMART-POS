@@ -7,7 +7,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
-  FileCheck2,
+  FileBox,
   Github,
   HardDriveDownload,
   Loader2,
@@ -613,30 +613,35 @@ export const ApkUpdateFlowModal: React.FC<ApkUpdateFlowModalProps> = ({
 
             <div className="h-px bg-slate-200/70 dark:bg-white/[0.07]" />
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-2 text-[11.5px] sm:text-[12px]">
               <span
-                role="img"
-                aria-label="Kiểm tra tập tin"
                 title="Kiểm tra tập tin"
-                className="w-8 h-8 rounded-xl bg-[#008080]/10 dark:bg-[#008080]/20 border border-[#008080]/20 text-[#008080] dark:text-[#5EEAD4] inline-flex items-center justify-center shrink-0"
+                className="inline-flex items-center gap-1.5 min-w-0 text-slate-600 dark:text-slate-300 font-medium leading-none"
               >
-                <FileCheck2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <FileBox
+                  className="w-3.5 h-3.5 text-[#008080] dark:text-[#5EEAD4] shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate">Kiểm tra tập tin</span>
               </span>
-              {isNativeAndroidInstaller ? (
-                <span
-                  role="img"
-                  aria-label="Hợp lệ (định dạng APK)"
-                  title="Hợp lệ (định dạng APK)"
-                  className="w-8 h-8 rounded-xl bg-emerald-500/12 dark:bg-emerald-500/20 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0"
-                >
-                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span
+                title={
+                  isNativeAndroidInstaller
+                    ? 'Hợp lệ (định dạng APK)'
+                    : 'Đã chuyển tải xuống'
+                }
+                className="inline-flex items-center gap-1.5 min-w-0 font-semibold text-emerald-700 dark:text-emerald-400 leading-none shrink-0"
+              >
+                <CheckCircle2
+                  className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="whitespace-nowrap">
+                  {isNativeAndroidInstaller
+                    ? 'Hợp lệ (định dạng APK)'
+                    : 'Đã chuyển tải xuống'}
                 </span>
-              ) : (
-                <span className="font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Đã chuyển tải xuống</span>
-                </span>
-              )}
+              </span>
             </div>
 
             {sha256Hash && (

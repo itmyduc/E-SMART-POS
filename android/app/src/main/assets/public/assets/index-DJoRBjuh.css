@@ -1995,16 +1995,6 @@
     }
   }
 
-  .border-emerald-500\/25 {
-    border-color: #00bb7f40;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .border-emerald-500\/25 {
-      border-color: color-mix(in oklab, var(--color-emerald-500) 25%, transparent);
-    }
-  }
-
   .border-emerald-500\/30 {
     border-color: #00bb7f4d;
   }
@@ -5276,6 +5266,10 @@
       font-size: 11px;
     }
 
+    .sm\:text-\[12px\] {
+      font-size: 12px;
+    }
+
     .sm\:text-\[13px\] {
       font-size: 13px;
     }
@@ -5682,10 +5676,6 @@
     background-color: oklab(81.662% -.0796938 -.0877292 / .18);
   }
 
-  .dark\:bg-\[\#008080\]\/20:where(.dark, .dark *) {
-    background-color: oklab(54.3123% -.0896471 -.0236339 / .2);
-  }
-
   .dark\:bg-\[\#121214\]:where(.dark, .dark *) {
     background-color: #121214;
   }
@@ -5785,16 +5775,6 @@
   @supports (color: color-mix(in lab, red, red)) {
     .dark\:bg-emerald-400\/15:where(.dark, .dark *) {
       background-color: color-mix(in oklab, var(--color-emerald-400) 15%, transparent);
-    }
-  }
-
-  .dark\:bg-emerald-500\/20:where(.dark, .dark *) {
-    background-color: #00bb7f33;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .dark\:bg-emerald-500\/20:where(.dark, .dark *) {
-      background-color: color-mix(in oklab, var(--color-emerald-500) 20%, transparent);
     }
   }
 

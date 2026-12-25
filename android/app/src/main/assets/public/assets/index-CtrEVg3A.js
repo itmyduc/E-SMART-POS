@@ -12096,18 +12096,26 @@ var Eye = createLucideIcon("eye", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
-var FileCheck2 = createLucideIcon("file-check-2", [
+var FileBox = createLucideIcon("file-box", [
 	["path", {
-		d: "M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4",
-		key: "1pf5j1"
+		d: "M14.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4",
+		key: "16lz6z"
 	}],
 	["path", {
 		d: "M14 2v4a2 2 0 0 0 2 2h4",
 		key: "tnqrlb"
 	}],
 	["path", {
-		d: "m3 15 2 2 4-4",
-		key: "1lhrkk"
+		d: "M3 13.1a2 2 0 0 0-1 1.76v3.24a2 2 0 0 0 .97 1.78L6 21.7a2 2 0 0 0 2.03.01L11 19.9a2 2 0 0 0 1-1.76V14.9a2 2 0 0 0-.97-1.78L8 11.3a2 2 0 0 0-2.03-.01Z",
+		key: "99pj1s"
+	}],
+	["path", {
+		d: "M7 17v5",
+		key: "1yj1jh"
+	}],
+	["path", {
+		d: "M11.7 14.2 7 17l-4.7-2.8",
+		key: "1yk8tc"
 	}]
 ]);
 /**
@@ -18059,16 +18067,16 @@ function resolveConfiguredGithubRepo() {
 		"appName": "E-SMART POS",
 		"versionName": "2.5.19",
 		"buildNumber": 30,
-		"buildId": "v2.5.19-b30-20261225181934",
-		"builtAt": "2026-12-25T18:19:34.445Z",
+		"buildId": "v2.5.19-b30-20261225184348",
+		"builtAt": "2026-12-25T18:43:48.873Z",
 		"githubRepo": "itmyduc/E-SMART-POS"
 	}.githubRepo) {
 		const bundledSlug = normalizeRepoSlug({
 			"appName": "E-SMART POS",
 			"versionName": "2.5.19",
 			"buildNumber": 30,
-			"buildId": "v2.5.19-b30-20261225181934",
-			"builtAt": "2026-12-25T18:19:34.445Z",
+			"buildId": "v2.5.19-b30-20261225184348",
+			"builtAt": "2026-12-25T18:43:48.873Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		}.githubRepo);
 		if (bundledSlug) return bundledSlug;
@@ -19455,28 +19463,27 @@ var ApkUpdateFlowModal = ({ mode, releaseInfo, installedVersion, downloadProgres
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "h-px bg-slate-200/70 dark:bg-white/[0.07]" }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between gap-3",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								role: "img",
-								"aria-label": "Kiểm tra tập tin",
+							className: "flex items-center justify-between gap-2 text-[11.5px] sm:text-[12px]",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 								title: "Kiểm tra tập tin",
-								className: "w-8 h-8 rounded-xl bg-[#008080]/10 dark:bg-[#008080]/20 border border-[#008080]/20 text-[#008080] dark:text-[#5EEAD4] inline-flex items-center justify-center shrink-0",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileCheck2, {
-									className: "w-4 h-4 shrink-0",
+								className: "inline-flex items-center gap-1.5 min-w-0 text-slate-600 dark:text-slate-300 font-medium leading-none",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileBox, {
+									className: "w-3.5 h-3.5 text-[#008080] dark:text-[#5EEAD4] shrink-0",
 									"aria-hidden": "true"
-								})
-							}), isNativeAndroidInstaller ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								role: "img",
-								"aria-label": "Hợp lệ (định dạng APK)",
-								title: "Hợp lệ (định dạng APK)",
-								className: "w-8 h-8 rounded-xl bg-emerald-500/12 dark:bg-emerald-500/20 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, {
-									className: "w-4 h-4 shrink-0",
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "truncate",
+									children: "Kiểm tra tập tin"
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								title: isNativeAndroidInstaller ? "Hợp lệ (định dạng APK)" : "Đã chuyển tải xuống",
+								className: "inline-flex items-center gap-1.5 min-w-0 font-semibold text-emerald-700 dark:text-emerald-400 leading-none shrink-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, {
+									className: "w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0",
 									"aria-hidden": "true"
-								})
-							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "font-semibold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Đã chuyển tải xuống" })]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "whitespace-nowrap",
+									children: isNativeAndroidInstaller ? "Hợp lệ (định dạng APK)" : "Đã chuyển tải xuống"
+								})]
 							})]
 						}),
 						sha256Hash && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: "h-px bg-slate-200/70 dark:bg-white/[0.07]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -59521,8 +59528,8 @@ function getLocalBuildVersion() {
 			"appName": "E-SMART POS",
 			"versionName": "2.5.19",
 			"buildNumber": 30,
-			"buildId": "v2.5.19-b30-20261225181934",
-			"builtAt": "2026-12-25T18:19:34.445Z",
+			"buildId": "v2.5.19-b30-20261225184348",
+			"builtAt": "2026-12-25T18:43:48.873Z",
 			"githubRepo": "itmyduc/E-SMART-POS"
 		};
 	} catch {}
