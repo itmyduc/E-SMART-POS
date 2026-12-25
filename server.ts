@@ -350,7 +350,12 @@ export function resolveConfiguredGithubRepo(
 }
 
 function getServerGithubToken(envOverride: NodeJS.ProcessEnv = process.env): string {
-  return (envOverride.GITHUB_TOKEN || '').trim();
+  return (
+    envOverride.GH_RELEASE_TOKEN ||
+    envOverride.GITHUB_TOKEN ||
+    envOverride.GITHUB_PAT ||
+    ''
+  ).trim();
 }
 
 export interface GithubEnvVariablesStatus {

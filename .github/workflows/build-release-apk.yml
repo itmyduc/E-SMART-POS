@@ -110,7 +110,7 @@ jobs:
           INPUT_ENABLE_V3: ${{ github.event.inputs.enable_v3 || 'true' }}
           GITHUB_EVENT_NAME_VAL: ${{ github.event_name }}
           GITHUB_REF_VAL: ${{ github.ref }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -815,7 +815,7 @@ jobs:
       - name: 9. Tạo GitHub Release và đính kèm APK
         uses: softprops/action-gh-release@v2
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}
           target_commitish: ${{ github.sha }}
@@ -834,7 +834,7 @@ jobs:
 
       - name: 10. Xác minh GitHub Release & Asset APK sau xuất bản
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           APK_NAME: ${{ steps.meta.outputs.apk_name }}
