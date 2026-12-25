@@ -1737,29 +1737,70 @@ app.get('/release-info.json', (_req, res, next) => {
   return res.sendFile(filePath);
 });
 
-app.get('/version.json', (_req, res) => {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+export type ServerWebUpdateChannel = 'webapk' | 'pwa';
+
+export interface ServerWebChannelVersionPayload {
+  ok: true;
+  channel: ServerWebUpdateChannel;
+  appName: string;
+  packageId: string;
+  versionName: string;
+  buildNumber: number;
+  buildId: string;
+  releaseDate: string;
+  releaseTitle: string;
+  releaseNotes: string[];
+  swVersion: string | null;
+  manifestUrl: string;
+  checkedAt: string;
+  source: 'server';
+}
+
+const VALID_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+function readBaseBuildMetadata(env: NodeJS.ProcessEnv = process.env) {
+  let versionName = '2.5.20';
+  let buildNumber = 31;
+  let builtAt = '';
+  let buildId = '';
 
   const distVersionFile = path.resolve(__dirname, 'dist/version.json');
   if (fs.existsSync(distVersionFile)) {
-    return res.sendFile(distVersionFile);
+    try {
+      const distMeta = JSON.parse(fs.readFileSync(distVersionFile, 'utf-8')) as {
+        versionName?: unknown;
+        buildNumber?: unknown;
+        buildId?: unknown;
+        builtAt?: unknown;
+      };
+      if (typeof distMeta.versionName === 'string' && distMeta.versionName.trim()) {
+        versionName = distMeta.versionName.trim();
+      }
+      if (Number.isFinite(Number(distMeta.buildNumber)) && Number(distMeta.buildNumber) > 0) {
+        buildNumber = Math.trunc(Number(distMeta.buildNumber));
+      }
+      if (typeof distMeta.buildId === 'string' && distMeta.buildId.trim()) {
+        buildId = distMeta.buildId.trim();
+      }
+      if (typeof distMeta.builtAt === 'string' && distMeta.builtAt.trim()) {
+        builtAt = distMeta.builtAt.trim();
+      }
+    } catch {
+      // Fallback to source files
+    }
   }
 
-  let versionName = '2.5.13';
-  let buildNumber = 24;
   try {
     const pkg = JSON.parse(
       fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
     ) as { version?: string };
-    if (typeof pkg.version === 'string' && pkg.version.trim()) {
+    if (!buildId && typeof pkg.version === 'string' && pkg.version.trim()) {
       versionName = pkg.version.trim();
     }
   } catch {
     // Ignore package.json read failure
   }
+
   try {
     const changelogTs = fs.readFileSync(
       path.resolve(__dirname, 'src/data/changelog.ts'),
@@ -1767,21 +1808,243 @@ app.get('/version.json', (_req, res) => {
     );
     const vnMatch = changelogTs.match(/CURRENT_APP_VERSION_NAME\s*=\s*['"]([^'"]+)['"]/);
     const vcMatch = changelogTs.match(/CURRENT_APP_BUILD_NUMBER\s*=\s*(\d+)/);
-    if (vnMatch?.[1]) versionName = vnMatch[1].trim();
-    if (vcMatch?.[1]) buildNumber = Number.parseInt(vcMatch[1], 10) || buildNumber;
+    if (!buildId && vnMatch?.[1]) versionName = vnMatch[1].trim();
+    if (!buildId && vcMatch?.[1]) buildNumber = Number.parseInt(vcMatch[1], 10) || buildNumber;
   } catch {
-    // Ignore changelog read failure
+    // Ignore changelog.ts read failure
   }
 
-  const { repo } = resolveConfiguredGithubRepo();
-  return res.json({
+  const { repo } = resolveConfiguredGithubRepo(env);
+  const resolvedBuiltAt = builtAt || new Date().toISOString();
+  const resolvedBuildId = buildId || `v${versionName}-b${buildNumber}-dev`;
+
+  return {
     appName: 'E-SMART POS',
+    packageId: 'com.esmartpos.app',
     versionName,
     buildNumber,
-    buildId: `v${versionName}-b${buildNumber}-dev`,
-    builtAt: new Date().toISOString(),
+    buildId: resolvedBuildId,
+    builtAt: resolvedBuiltAt,
     githubRepo: repo,
-  });
+  };
+}
+
+interface RawChangelogEntry {
+  versionName?: unknown;
+  buildNumber?: unknown;
+  releaseDate?: unknown;
+  title?: unknown;
+  highlights?: unknown;
+}
+
+function readServerChangelogEntries(): RawChangelogEntry[] {
+  const candidates = [
+    path.resolve(__dirname, 'public/changelog.json'),
+    path.resolve(__dirname, 'dist/changelog.json'),
+  ];
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf-8')) as {
+        entries?: unknown;
+      };
+      if (Array.isArray(parsed.entries)) {
+        return parsed.entries as RawChangelogEntry[];
+      }
+    } catch {
+      // Try next file
+    }
+  }
+  return [];
+}
+
+function computeFileFingerprintShort(filePath: string): string | null {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath);
+    return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 8);
+  } catch {
+    return null;
+  }
+}
+
+function parseNotesOverride(raw: unknown): string[] | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed
+          .map((item) => (typeof item === 'string' ? item.trim() : ''))
+          .filter(Boolean);
+        return cleaned.length > 0 ? cleaned : null;
+      }
+    } catch {
+      // Fall back to newline splitting
+    }
+  }
+  const lines = trimmed
+    .split(/\r?\n|\s*\|\s*/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.length > 0 ? lines : null;
+}
+
+export function resolveServerWebChannelVersion(
+  channel: ServerWebUpdateChannel,
+  options?: {
+    env?: NodeJS.ProcessEnv;
+    now?: Date;
+  }
+): ServerWebChannelVersionPayload {
+  const env = options?.env || process.env;
+  const now = options?.now || new Date();
+  const base = readBaseBuildMetadata(env);
+  const entries = readServerChangelogEntries();
+
+  const prefix = channel === 'webapk' ? 'ESMART_WEBAPK' : 'ESMART_PWA';
+  const envVersion = env[`${prefix}_VERSION`]?.trim();
+  const envBuild = env[`${prefix}_BUILD`]?.trim();
+  const envBuildId = env[`${prefix}_BUILD_ID`]?.trim();
+  const envDate = env[`${prefix}_RELEASE_DATE`]?.trim();
+  const envTitle = env[`${prefix}_RELEASE_TITLE`]?.trim();
+  const envNotes = parseNotesOverride(env[`${prefix}_NOTES`]);
+  const envSwVersion = env[`${prefix}_SW_VERSION`]?.trim();
+
+  const versionName = envVersion || base.versionName;
+  if (!VALID_SEMVER_RE.test(versionName)) {
+    throw new Error(`Invalid server ${channel} versionName`);
+  }
+
+  const buildNumber = envBuild ? Number.parseInt(envBuild, 10) : base.buildNumber;
+  if (!Number.isFinite(buildNumber) || buildNumber <= 0) {
+    throw new Error(`Invalid server ${channel} buildNumber`);
+  }
+
+  const matchedEntry =
+    entries.find(
+      (item) =>
+        typeof item.versionName === 'string' &&
+        item.versionName.trim() === versionName &&
+        (!envBuild || Number(item.buildNumber) === buildNumber)
+    ) || entries[0];
+
+  const releaseDate =
+    envDate ||
+    (typeof matchedEntry?.releaseDate === 'string' && matchedEntry.releaseDate.trim()
+      ? matchedEntry.releaseDate.trim()
+      : base.builtAt.slice(0, 10));
+
+  const releaseTitle =
+    envTitle ||
+    (typeof matchedEntry?.title === 'string' && matchedEntry.title.trim()
+      ? matchedEntry.title.trim()
+      : `${base.appName} ${channel === 'webapk' ? 'WebAPK' : 'PWA'} v${versionName}`);
+
+  const releaseNotes =
+    envNotes ||
+    (Array.isArray(matchedEntry?.highlights)
+      ? matchedEntry.highlights
+          .map((item) => (typeof item === 'string' ? item.trim() : ''))
+          .filter(Boolean)
+      : []);
+
+  const buildId =
+    envBuildId ||
+    (envVersion || envBuild ? `v${versionName}-b${buildNumber}` : base.buildId);
+
+  let swVersion: string | null = null;
+  if (channel === 'pwa') {
+    if (envSwVersion) {
+      swVersion = envSwVersion;
+    } else {
+      const swHash = computeFileFingerprintShort(path.resolve(__dirname, 'dist/sw.js'));
+      swVersion = swHash
+        ? `sw-${versionName}-b${buildNumber}-${swHash}`
+        : `sw-${versionName}-b${buildNumber}`;
+    }
+  }
+
+  return {
+    ok: true,
+    channel,
+    appName: base.appName,
+    packageId: base.packageId,
+    versionName,
+    buildNumber,
+    buildId,
+    releaseDate,
+    releaseTitle,
+    releaseNotes,
+    swVersion,
+    manifestUrl: '/manifest.webmanifest',
+    checkedAt: now.toISOString(),
+    source: 'server',
+  };
+}
+
+function sendNoCacheJsonHeaders(res: express.Response) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+}
+
+app.get('/version.json', (_req, res) => {
+  sendNoCacheJsonHeaders(res);
+
+  const distVersionFile = path.resolve(__dirname, 'dist/version.json');
+  if (fs.existsSync(distVersionFile)) {
+    return res.sendFile(distVersionFile);
+  }
+
+  return res.json(readBaseBuildMetadata());
+});
+
+app.get('/api/web-update/webapk', (_req, res) => {
+  sendNoCacheJsonHeaders(res);
+  try {
+    return res.json(resolveServerWebChannelVersion('webapk'));
+  } catch {
+    return res.status(500).json({
+      ok: false,
+      channel: 'webapk',
+      error: 'Không thể đọc thông tin phiên bản WebAPK trên máy chủ.',
+    });
+  }
+});
+
+app.get('/api/web-update/pwa', (_req, res) => {
+  sendNoCacheJsonHeaders(res);
+  try {
+    return res.json(resolveServerWebChannelVersion('pwa'));
+  } catch {
+    return res.status(500).json({
+      ok: false,
+      channel: 'pwa',
+      error: 'Không thể đọc thông tin phiên bản PWA trên máy chủ.',
+    });
+  }
+});
+
+app.get('/api/web-update/status', (_req, res) => {
+  sendNoCacheJsonHeaders(res);
+  try {
+    const webapk = resolveServerWebChannelVersion('webapk');
+    const pwa = resolveServerWebChannelVersion('pwa');
+    return res.json({
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      webapk,
+      pwa,
+    });
+  } catch {
+    return res.status(500).json({
+      ok: false,
+      error: 'Không thể đọc thông tin phiên bản ứng dụng Web trên máy chủ.',
+    });
+  }
 });
 
 app.get('/api/health', (_req, res) => {
@@ -1981,6 +2244,12 @@ async function startServer() {
   listen();
 }
 
-if (process.env.ESMART_SKIP_SERVER_LISTEN !== '1') {
+export { app };
+
+const isDirectServerEntry =
+  typeof process.argv[1] === 'string' &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (process.env.ESMART_SKIP_SERVER_LISTEN !== '1' && isDirectServerEntry) {
   startServer();
 }

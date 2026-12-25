@@ -10,6 +10,11 @@ import {
   fetchLatestGithubRelease,
 } from './githubReleases';
 import { getAndroidBridge } from './thermalPrinter';
+import {
+  DualWebUpdateSnapshot,
+  createWebUpdateController,
+  getDefaultLocalChannelVersions,
+} from './webUpdateManager';
 
 export interface WebApkBuildVersion {
   appName: string;
@@ -39,6 +44,7 @@ export interface WebApkUpdaterState {
   lastCheckedAt: string | null;
   statusMessage: string | null;
   errorMessage: string | null;
+  webUpdate: DualWebUpdateSnapshot;
 }
 
 function getLocalBuildVersion(): WebApkBuildVersion {
@@ -70,7 +76,47 @@ function detectStandaloneWebApk(isNativeApk: boolean): boolean {
 const initialLocalVersion = getLocalBuildVersion();
 const initialNativeApk = typeof window !== 'undefined' && Boolean(getAndroidBridge());
 
-let state: WebApkUpdaterState = {
+let swRegistrationRef: ServiceWorkerRegistration | null = null;
+let updateSWFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
+let initStarted = false;
+let isReloadingForUpdate = false;
+let lastGithubCheckMs = 0;
+
+let state: WebApkUpdaterState;
+
+const dualController = createWebUpdateController({
+  getOnlineStatus: () =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+  getLocalVersions: () => {
+    const base = getDefaultLocalChannelVersions();
+    const isStandalone = state ? state.isStandaloneWebApk : detectStandaloneWebApk(initialNativeApk);
+    const swReg = state ? state.swRegistered : false;
+    return {
+      webapk: {
+        ...base.webapk,
+        versionName: initialLocalVersion.versionName,
+        buildNumber: initialLocalVersion.buildNumber,
+        buildId: initialLocalVersion.buildId,
+        isStandaloneWebApk: isStandalone,
+      },
+      pwa: {
+        ...base.pwa,
+        versionName: initialLocalVersion.versionName,
+        buildNumber: initialLocalVersion.buildNumber,
+        buildId: initialLocalVersion.buildId,
+        swRegistered: swReg,
+      },
+    };
+  },
+  getSwWaitingState: () => (state ? state.needRefresh : false),
+  onSwCheck: async () => {
+    if (!state?.isNativeApk && swRegistrationRef) {
+      await swRegistrationRef.update().catch(() => undefined);
+    }
+  },
+});
+
+state = {
   initialized: false,
   isNativeApk: initialNativeApk,
   isStandaloneWebApk: detectStandaloneWebApk(initialNativeApk),
@@ -89,56 +135,45 @@ let state: WebApkUpdaterState = {
   lastCheckedAt: null,
   statusMessage: null,
   errorMessage: null,
+  webUpdate: dualController.getSnapshot(),
 };
 
 const listeners = new Set<(next: WebApkUpdaterState) => void>();
 
 function setState(patch: Partial<WebApkUpdaterState>) {
-  state = { ...state, ...patch };
+  const latestDual = patch.webUpdate ?? dualController.getSnapshot();
+  state = { ...state, ...patch, webUpdate: latestDual };
+  state.serverHasNewerVersion =
+    latestDual.webapk.hasUpdate || latestDual.pwa.hasUpdate;
   state.updateAvailable = state.needRefresh || state.serverHasNewerVersion;
   for (const listener of listeners) {
     listener(state);
   }
 }
 
-let swRegistrationRef: ServiceWorkerRegistration | null = null;
-let updateSWFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
-let initStarted = false;
-let isReloadingForUpdate = false;
-let lastGithubCheckMs = 0;
+dualController.subscribe((nextDual) => {
+  const primaryServer =
+    nextDual.webapk.server || nextDual.pwa.server || null;
+  const serverVersion: WebApkBuildVersion | null = primaryServer
+    ? {
+        appName: primaryServer.appName,
+        versionName: primaryServer.versionName,
+        buildNumber: primaryServer.buildNumber,
+        buildId: primaryServer.buildId,
+        builtAt: primaryServer.releaseDate || '',
+        githubRepo: state.currentVersion.githubRepo,
+      }
+    : state.serverVersion;
 
-function isServerBuildNewer(
-  remote: WebApkBuildVersion,
-  local: WebApkBuildVersion
-): boolean {
-  if (
-    Number.isFinite(remote.buildNumber) &&
-    Number.isFinite(local.buildNumber) &&
-    remote.buildNumber > 0 &&
-    local.buildNumber > 0 &&
-    remote.buildNumber !== local.buildNumber
-  ) {
-    return remote.buildNumber > local.buildNumber;
-  }
-
-  const semverCmp = compareSemver(remote.versionName, local.versionName);
-  if (semverCmp !== 0) {
-    return semverCmp > 0;
-  }
-
-  // Same versionName & buildNumber: compare production buildId timestamps (ignore -dev suffix)
-  if (
-    remote.buildId &&
-    local.buildId &&
-    !remote.buildId.endsWith('-dev') &&
-    !local.buildId.endsWith('-dev') &&
-    remote.buildId !== local.buildId
-  ) {
-    return true;
-  }
-
-  return false;
-}
+  setState({
+    isChecking: nextDual.isChecking,
+    isUpdating: nextDual.isUpdating,
+    isOffline: nextDual.isOffline,
+    lastCheckedAt: nextDual.lastCheckedAt || state.lastCheckedAt,
+    serverVersion,
+    webUpdate: nextDual,
+  });
+});
 
 function isGithubReleaseAheadOfLocal(
   release: GithubLatestReleaseInfo | null,
@@ -176,9 +211,12 @@ export async function checkForWebApkUpdate(options?: {
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
   if (isOffline) {
+    dualController.setOffline(true);
+    const offlineSnap = await dualController.checkUpdates();
     setState({
       isOffline: true,
       isChecking: false,
+      webUpdate: offlineSnap,
       statusMessage: userInitiated
         ? 'Đang ngoại tuyến — ứng dụng đang dùng bản lưu cục bộ ổn định.'
         : state.statusMessage,
@@ -194,46 +232,7 @@ export async function checkForWebApkUpdate(options?: {
   });
 
   try {
-    if (!state.isNativeApk && swRegistrationRef) {
-      await swRegistrationRef.update().catch(() => undefined);
-    }
-
-    let serverVersion = state.serverVersion;
-    let serverHasNewerVersion = state.serverHasNewerVersion;
-
-    if (!state.isNativeApk) {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 7000);
-      try {
-        const resp = await fetch(`/version.json?t=${Date.now()}`, {
-          cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' },
-          signal: controller.signal,
-        });
-        if (resp.ok) {
-          const parsed = (await resp.json()) as Partial<WebApkBuildVersion>;
-          if (parsed && typeof parsed.versionName === 'string') {
-            serverVersion = {
-              appName: parsed.appName || 'E-SMART POS',
-              versionName: parsed.versionName,
-              buildNumber: Number(parsed.buildNumber) || state.currentVersion.buildNumber,
-              buildId: parsed.buildId || '',
-              builtAt: parsed.builtAt || '',
-              githubRepo:
-                typeof parsed.githubRepo === 'string' ? parsed.githubRepo : null,
-            };
-            serverHasNewerVersion = isServerBuildNewer(
-              serverVersion,
-              state.currentVersion
-            );
-          }
-        }
-      } catch {
-        // Offline or transient network error; preserve existing state
-      } finally {
-        window.clearTimeout(timer);
-      }
-    }
+    const dualSnapshot = await dualController.checkUpdates();
 
     let githubRelease = state.githubRelease;
     const now = Date.now();
@@ -251,24 +250,40 @@ export async function checkForWebApkUpdate(options?: {
       githubRelease,
       state.currentVersion
     );
-    const hasUpdate = state.needRefresh || serverHasNewerVersion;
+
+    const anyError =
+      dualSnapshot.webapk.status === 'error'
+        ? dualSnapshot.webapk.errorMessage
+        : dualSnapshot.pwa.status === 'error'
+          ? dualSnapshot.pwa.errorMessage
+          : null;
+
+    const latestServerInfo =
+      dualSnapshot.webapk.hasUpdate && dualSnapshot.webapk.server
+        ? dualSnapshot.webapk.server
+        : dualSnapshot.pwa.hasUpdate && dualSnapshot.pwa.server
+          ? dualSnapshot.pwa.server
+          : dualSnapshot.webapk.server || dualSnapshot.pwa.server;
+
+    const hasUpdate = state.needRefresh || dualSnapshot.hasAnyUpdate;
 
     setState({
       isChecking: false,
-      serverVersion,
-      serverHasNewerVersion,
       githubRelease,
       githubAheadOfWeb,
-      lastCheckedAt: new Date().toISOString(),
+      lastCheckedAt: dualSnapshot.lastCheckedAt || new Date().toISOString(),
+      errorMessage: !hasUpdate ? anyError : null,
       statusMessage: hasUpdate
-        ? `Đã phát hiện phiên bản WebAPK mới (${
-            serverVersion?.versionName || state.currentVersion.versionName
+        ? `Đã phát hiện phiên bản mới (${
+            latestServerInfo?.versionName || state.currentVersion.versionName
           } · Build ${
-            serverVersion?.buildNumber || state.currentVersion.buildNumber
+            latestServerInfo?.buildNumber || state.currentVersion.buildNumber
           }).`
-        : userInitiated
-          ? `WebAPK đang ở phiên bản mới nhất (${state.currentVersion.versionName} · Build ${state.currentVersion.buildNumber}).`
-          : null,
+        : anyError
+          ? anyError
+          : userInitiated
+            ? `WebAPK & PWA đang ở phiên bản mới nhất (${state.currentVersion.versionName} · Build ${state.currentVersion.buildNumber}).`
+            : null,
     });
   } catch (err) {
     setState({
@@ -276,7 +291,7 @@ export async function checkForWebApkUpdate(options?: {
       errorMessage:
         err instanceof Error
           ? err.message
-          : 'Không thể kiểm tra phiên bản WebAPK mới.',
+          : 'Không thể kiểm tra phiên bản ứng dụng Web mới.',
     });
   }
 
@@ -289,6 +304,7 @@ export async function applyWebApkUpdate(options?: {
   if (typeof window === 'undefined' || state.isUpdating) return;
   const forceClearCache = Boolean(options?.forceClearCache);
 
+  dualController.setUpdating(true);
   setState({
     isUpdating: true,
     errorMessage: null,
@@ -329,12 +345,17 @@ export function dismissWebApkUpdateBanner(): void {
   setState({ dismissedBanner: true });
 }
 
+export function setWebUpdateAutoCheckOnOpen(enabled: boolean): void {
+  dualController.setAutoCheckOnOpen(enabled);
+}
+
 export function initWebApkUpdater(): void {
   if (typeof window === 'undefined' || initStarted) return;
   initStarted = true;
 
   const isNativeApk = Boolean(getAndroidBridge());
   const isStandaloneWebApk = detectStandaloneWebApk(isNativeApk);
+  const autoCheck = dualController.getSnapshot().autoCheckOnOpen;
 
   setState({
     initialized: true,
@@ -351,14 +372,17 @@ export function initWebApkUpdater(): void {
         .then((regs) => Promise.all(regs.map((r) => r.unregister())))
         .catch(() => undefined);
     }
+    if (autoCheck) {
+      void checkForWebApkUpdate({ includeGithub: false });
+    }
     return;
   }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (isReloadingForUpdate) return;
-      // Another tab or waiting worker activated: only reload if we detected an update
-      if (state.needRefresh || state.serverHasNewerVersion) {
+      // Only follow controllerchange reload if user triggered update
+      if (state.isUpdating) {
         isReloadingForUpdate = true;
         window.location.reload();
       }
@@ -368,14 +392,18 @@ export function initWebApkUpdater(): void {
       updateSWFn = registerSW({
         immediate: true,
         onNeedRefresh() {
+          dualController.markSwNeedRefresh(true);
           setState({
             needRefresh: true,
             dismissedBanner: false,
-            statusMessage: 'Đã có phiên bản WebAPK mới sẵn sàng cài đặt.',
+            statusMessage: 'Đã có phiên bản PWA/WebAPK mới sẵn sàng cập nhật.',
           });
-          void checkForWebApkUpdate({ includeGithub: false });
+          if (dualController.getSnapshot().autoCheckOnOpen) {
+            void checkForWebApkUpdate({ includeGithub: false });
+          }
         },
         onOfflineReady() {
+          dualController.markSwRegistered(true);
           setState({
             swRegistered: true,
             statusMessage: 'WebAPK đã sẵn sàng hoạt động ngoại tuyến.',
@@ -383,14 +411,18 @@ export function initWebApkUpdater(): void {
         },
         onRegisteredSW(_swUrl, registration) {
           swRegistrationRef = registration || null;
+          dualController.markSwRegistered(Boolean(registration));
           setState({ swRegistered: Boolean(registration) });
 
-          if (registration) {
+          if (registration && dualController.getSnapshot().autoCheckOnOpen) {
             void registration.update().catch(() => undefined);
           }
-          void checkForWebApkUpdate({ includeGithub: true });
+          if (dualController.getSnapshot().autoCheckOnOpen) {
+            void checkForWebApkUpdate({ includeGithub: true });
+          }
         },
         onRegisterError(err) {
+          dualController.markSwRegistered(false);
           setState({
             swRegistered: false,
             errorMessage:
@@ -401,32 +433,43 @@ export function initWebApkUpdater(): void {
         },
       });
     } catch {
-      // Fallback when SW is unavailable in restricted browser context
-      void checkForWebApkUpdate({ includeGithub: true });
+      if (autoCheck) {
+        void checkForWebApkUpdate({ includeGithub: true });
+      }
     }
-  } else {
+  } else if (autoCheck) {
     void checkForWebApkUpdate({ includeGithub: true });
   }
 
-  // Periodic background check (every 5 minutes) + resume/reconnect checks
+  // Periodic background check (every 5 minutes) when autoCheckOnOpen is active
   window.setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (
+      document.visibilityState === 'visible' &&
+      dualController.getSnapshot().autoCheckOnOpen
+    ) {
       void checkForWebApkUpdate({ includeGithub: false });
     }
   }, 5 * 60 * 1000);
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+    if (
+      document.visibilityState === 'visible' &&
+      dualController.getSnapshot().autoCheckOnOpen
+    ) {
       void checkForWebApkUpdate({ includeGithub: false });
     }
   });
 
   window.addEventListener('online', () => {
+    dualController.setOffline(false);
     setState({ isOffline: false });
-    void checkForWebApkUpdate({ includeGithub: true });
+    if (dualController.getSnapshot().autoCheckOnOpen) {
+      void checkForWebApkUpdate({ includeGithub: true });
+    }
   });
 
   window.addEventListener('offline', () => {
+    dualController.setOffline(true);
     setState({ isOffline: true });
   });
 }
@@ -447,5 +490,6 @@ export function useWebApkUpdater() {
     checkForUpdate: checkForWebApkUpdate,
     applyUpdate: applyWebApkUpdate,
     dismissBanner: dismissWebApkUpdateBanner,
+    setAutoCheckOnOpen: setWebUpdateAutoCheckOnOpen,
   };
 }

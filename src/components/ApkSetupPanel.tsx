@@ -18,6 +18,7 @@ import {
   PlusCircle,
   RefreshCw,
   RotateCcw,
+  Settings,
   Shield,
   ShieldCheck,
   Smartphone,
@@ -69,6 +70,7 @@ import { getAndroidBridge } from '../utils/thermalPrinter';
 import { BrandMark } from './BrandLogo';
 import { ApkModalMode, ApkUpdateFlowModal } from './ApkUpdateModals';
 import { ReleaseLatestBadge, ReleaseStatusIcon } from './ReleaseStatusIcon';
+import { WebAppUpdateCard } from './WebAppUpdateCard';
 import {
   buildReleaseEntriesFromLatest,
   findNewestEligibleReleaseId,
@@ -688,23 +690,23 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
 
   return (
     <div className="space-y-5 pb-10">
-      {/* A. Header / Tiêu đề trang Cập nhật APK */}
+      {/* A. Header / Tiêu đề trang Cài đặt */}
       <div className="flex items-center justify-between gap-3 bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-[#008080]">
-            <CloudDownload className="w-5 h-5" />
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-[#008080] shrink-0">
+            <Settings className="w-5 h-5" />
           </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-              Cập nhật APK
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+              Cài đặt
             </h1>
-            <p className="text-xs text-slate-500">
-              Quản lý phiên bản &amp; đồng bộ GitHub Releases
+            <p className="text-xs text-slate-500 truncate">
+              Cập nhật ứng dụng Web (WebAPK/PWA), APK &amp; GitHub Releases
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void handleTestGithubConnection()}
@@ -732,6 +734,9 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* A2. Thẻ CẬP NHẬT ỨNG DỤNG WEB (WebAPK & PWA độc lập từ máy chủ) */}
+      <WebAppUpdateCard />
 
       {/* B. Thẻ phiên bản hiện tại (Current Version Card) */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-4">

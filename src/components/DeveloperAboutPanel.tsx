@@ -55,6 +55,7 @@ import {
   IconPrinter,
   IconQrCode,
   IconRefresh,
+  IconSettings,
   IconShield,
   IconStar,
   IconStorage,
@@ -207,9 +208,9 @@ const USER_GUIDE_STEPS = [
   },
   {
     step: '05',
-    title: 'Sao lưu & Cập nhật APK',
-    summary: 'Bảo toàn dữ liệu hóa đơn trên thiết bị và cập nhật bản mới từ GitHub Releases.',
-    details: 'Vào mục "Sao lưu" để xuất tệp JSON hoặc tải lại dữ liệu khi đổi máy mới. Vào "Cài APK" để đồng bộ và cập nhật phiên bản mới nhất an toàn.',
+    title: 'Sao lưu & Cài đặt cập nhật',
+    summary: 'Bảo toàn dữ liệu hóa đơn trên thiết bị và cập nhật bản mới từ máy chủ & GitHub Releases.',
+    details: 'Vào mục "Sao lưu" để xuất tệp JSON hoặc tải lại dữ liệu khi đổi máy mới. Vào "Cài đặt" để kiểm tra cập nhật ứng dụng Web (WebAPK/PWA) và cập nhật APK mới nhất an toàn.',
   },
 ];
 
@@ -224,7 +225,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Cập nhật phiên bản APK mới có bị mất dữ liệu hóa đơn không?',
-    a: 'Hoàn toàn KHÔNG. E-SMART POS được đóng gói và ký số bằng Keystore cố định cho gói com.esmartpos.app. Bạn có thể tải và cài đè trực tiếp phiên bản mới từ mục Cài APK mà toàn bộ lịch sử hóa đơn, danh bạ người đi và cấu hình đều được bảo toàn 100%.',
+    a: 'Hoàn toàn KHÔNG. E-SMART POS được đóng gói và ký số bằng Keystore cố định cho gói com.esmartpos.app. Bạn có thể tải và cài đè trực tiếp phiên bản mới từ mục Cài đặt mà toàn bộ lịch sử hóa đơn, danh bạ người đi và cấu hình đều được bảo toàn 100%.',
   },
   {
     q: 'Làm thế nào để chuyển toàn bộ dữ liệu sang điện thoại mới?',
@@ -1455,7 +1456,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Segmented Sub-Navigation: Tổng quan | Sao lưu | Cài APK */}
+      {/* Segmented Sub-Navigation: Tổng quan | Sao lưu | Cài đặt */}
       <div
         role="tablist"
         aria-label="Mục thông tin"
@@ -1502,8 +1503,8 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <IconDevice active={activeSection === 'apk'} className="w-4 h-4" />
-          <span className="truncate">Cài APK</span>
+          <IconSettings active={activeSection === 'apk'} className="w-4 h-4" />
+          <span className="truncate">Cài đặt</span>
         </button>
       </div>
 
@@ -1752,7 +1753,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
             </div>
           </section>
 
-          {/* Quick Shortcuts: Sao lưu & Cài APK */}
+          {/* Quick Shortcuts: Sao lưu & Cài đặt */}
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
@@ -1782,14 +1783,14 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
             >
               <div className="flex items-center gap-3 min-w-0">
                 <IconTile tone="blue" size="md" flat className="rounded-xl shrink-0">
-                  <IconDevice className="w-4 h-4" />
+                  <IconSettings className="w-4 h-4" />
                 </IconTile>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                    Cài APK &amp; Cập nhật
+                    Cài đặt &amp; Cập nhật
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums mt-0.5">
-                    v{versionName} (Build {buildNumber}) · GitHub Releases
+                    v{versionName} (Build {buildNumber}) · Web &amp; APK
                   </div>
                 </div>
               </div>

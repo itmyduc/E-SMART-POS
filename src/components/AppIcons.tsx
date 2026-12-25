@@ -49,6 +49,7 @@ import {
   Route,
   ScanText,
   Search,
+  Settings,
   Share,
   ShieldCheck,
   Smartphone,
@@ -261,6 +262,7 @@ export const IconFileCode = createAppIcon(
 );
 export const IconCode = createAppIcon(Code2, ICON_STROKE.default, 'IconCode');
 export const IconDevice = createAppIcon(Smartphone, ICON_STROKE.default, 'IconDevice');
+export const IconSettings = createAppIcon(Settings, ICON_STROKE.default, 'IconSettings');
 
 // ---------------------------------------------------------------------------
 // Connectivity & Status

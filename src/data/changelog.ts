@@ -7,10 +7,24 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.19';
-export const CURRENT_APP_BUILD_NUMBER = 30;
+export const CURRENT_APP_VERSION_NAME = '2.5.20';
+export const CURRENT_APP_BUILD_NUMBER = 31;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.20',
+    buildNumber: 31,
+    releaseDate: '2026-12-25',
+    title: 'Nâng cấp Tab Cài đặt, bổ sung kiểm tra cập nhật WebAPK & PWA từ máy chủ (v2.5.20)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Đổi tên Tab "Cài APK" thành "Cài đặt" đồng bộ trên toàn bộ thanh điều hướng, thẻ truy cập nhanh, tiêu đề trang và hướng dẫn sử dụng, giữ nguyên luồng cập nhật APK qua GitHub Releases.',
+      'Bổ sung thẻ CẬP NHẬT ỨNG DỤNG WEB trong Tab Cài đặt, kiểm tra độc lập phiên bản WebAPK và PWA trực tiếp qua API máy chủ (/api/web-update/webapk và /api/web-update/pwa) kèm ngày phát hành và ghi chú cập nhật.',
+      'Hỗ trợ nút Kiểm tra cập nhật an toàn (chống xung đột khi bấm liên tục), tùy chọn tự động kiểm tra khi mở ứng dụng và chỉ tải/áp dụng bản mới sau khi người dùng xác nhận.',
+      'Hoàn thiện bảng "Sẵn sàng cài đặt" với icon tệp APK và icon xác nhận hợp lệ thẳng hàng cùng chữ, tối ưu cho màn hình Android nhỏ.',
+      'Đóng gói đồng bộ WebAPK (PWA) cùng cấu hình và tài nguyên dự án Android lên v2.5.20 (Build 31), giữ nguyên mã gói com.esmartpos.app và bảo toàn 100% dữ liệu người dùng.',
+    ],
+  },
   {
     versionName: '2.5.19',
     buildNumber: 30,
