@@ -163,6 +163,100 @@
   }
 }
 
+@keyframes apkShimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(200%, 0, 0);
+  }
+}
+
+@keyframes apkIndeterminate {
+  0% {
+    transform: translate3d(-100%, 0, 0) scaleX(0.42);
+  }
+  50% {
+    transform: translate3d(60%, 0, 0) scaleX(0.6);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) scaleX(0.42);
+  }
+}
+
+@keyframes apkCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes apkGentlePulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.045);
+    opacity: 0.9;
+  }
+}
+
+@keyframes apkViewSwap {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.apk-shimmer {
+  animation: apkShimmer 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.apk-indeterminate {
+  animation: apkIndeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.apk-check-pop {
+  animation: apkCheckPop 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.apk-gentle-pulse {
+  animation: apkGentlePulse 2s ease-in-out infinite;
+}
+
+.apk-view-swap {
+  animation: apkViewSwap 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes apkNewBadgePulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.78;
+  }
+}
+
+.apk-new-pulse {
+  animation: apkNewBadgePulse 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-chart-reveal,
   .ios-backdrop-in,
@@ -170,8 +264,15 @@
   .ios-popup-center-in,
   .ios-popup-center-out,
   .ios-popup-sheet-in,
-  .ios-popup-sheet-out {
+  .ios-popup-sheet-out,
+  .apk-shimmer,
+  .apk-indeterminate,
+  .apk-check-pop,
+  .apk-gentle-pulse,
+  .apk-view-swap,
+  .apk-new-pulse {
     animation: none !important;
+    will-change: auto;
   }
 }
 

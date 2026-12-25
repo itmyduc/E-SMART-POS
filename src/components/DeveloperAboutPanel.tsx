@@ -84,6 +84,10 @@ import {
   getInstalledAppVersion,
 } from '../utils/githubReleases';
 import {
+  getCanonicalReleaseId,
+  releaseBadgeStore,
+} from '../utils/releaseBadgeStore';
+import {
   DriverProfile,
   PaperWidth,
   PassengerEntry,
@@ -815,6 +819,14 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      const relId = getCanonicalReleaseId({
+                        repository: latestGithubRelease.repository,
+                        id: latestGithubRelease.recentReleases?.[0]?.id ?? null,
+                        tagName: latestGithubRelease.tagName,
+                        versionName: latestGithubRelease.versionName,
+                        versionCode: latestGithubRelease.versionCode,
+                      });
+                      releaseBadgeStore.markViewed(relId);
                       setActiveSheet(null);
                       onChangeSection('apk');
                     }}

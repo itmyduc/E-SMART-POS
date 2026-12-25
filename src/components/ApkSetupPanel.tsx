@@ -6,15 +6,19 @@ import {
   CheckCircle2,
   Clock,
   CloudDownload,
+  Download,
   ExternalLink,
   Github,
   HardDriveDownload,
   Loader2,
   Package,
+  PackageCheck,
+  RefreshCw,
+  RotateCcw,
   Shield,
   ShieldCheck,
   Smartphone,
-  XCircle,
+  Tag,
 } from 'lucide-react';
 import {
   IconCheck,
@@ -56,6 +60,14 @@ import {
 } from '../utils/githubReleases';
 import { getAndroidBridge } from '../utils/thermalPrinter';
 import { BrandMark } from './BrandLogo';
+import { ApkModalMode, ApkUpdateFlowModal } from './ApkUpdateModals';
+import { ReleaseStatusIcon } from './ReleaseStatusIcon';
+import {
+  buildReleaseEntriesFromLatest,
+  findNewestEligibleReleaseId,
+  getCanonicalReleaseId,
+  releaseBadgeStore,
+} from '../utils/releaseBadgeStore';
 
 interface ApkSetupPanelProps {
   profile: DriverProfile;
@@ -222,7 +234,27 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   });
   const [downloadedApkFile, setDownloadedApkFile] = useState<string | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
+  const [installNoticeTone, setInstallNoticeTone] = useState<
+    'info' | 'warning' | 'error'
+  >('info');
+  const [activeApkModal, setActiveApkModal] = useState<ApkModalMode>('none');
+  const [expandedReleaseId, setExpandedReleaseId] = useState<string | null>(null);
+  const [badgeTick, setBadgeTick] = useState(0);
   const downloadAbortRef = useRef<AbortController | null>(null);
+  const autoSwitchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return releaseBadgeStore.subscribe(() => {
+      setBadgeTick((tick) => tick + 1);
+    });
+  }, []);
+
+  const clearAutoSwitchTimer = useCallback(() => {
+    if (autoSwitchTimerRef.current !== null) {
+      window.clearTimeout(autoSwitchTimerRef.current);
+      autoSwitchTimerRef.current = null;
+    }
+  }, []);
 
   const checkLatestRelease = useCallback(async (force = false) => {
     setIsCheckingRelease(true);
@@ -239,6 +271,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       setSyncTokenConfigured(
         typeof data.tokenConfigured === 'boolean' ? data.tokenConfigured : null
       );
+      releaseBadgeStore.setNetworkState(false, null);
     } catch (err) {
       const cached =
         (err instanceof GithubReleaseSyncError ? err.cachedFallback : null) ||
@@ -250,6 +283,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
         }
         return preserved;
       });
+      releaseBadgeStore.setNetworkState(
+        true,
+        err instanceof Error ? err.message : 'Không thể kết nối GitHub.'
+      );
       if (err instanceof GithubReleaseSyncError) {
         setSyncError(err.message);
         setSyncErrorCode(err.code || 'SYNC_ERROR');
@@ -287,9 +324,10 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   useEffect(() => {
     void checkLatestRelease(false);
     return () => {
+      clearAutoSwitchTimer();
       downloadAbortRef.current?.abort();
     };
-  }, [checkLatestRelease]);
+  }, [checkLatestRelease, clearAutoSwitchTimer]);
 
   // Refresh Android permissions when returning from system settings
   useEffect(() => {
@@ -353,13 +391,68 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     await handleCopyApkLink();
   };
 
+  const releaseEntries = buildReleaseEntriesFromLatest(releaseInfo);
+  const newestEligibleReleaseId = findNewestEligibleReleaseId(
+    releaseEntries,
+    installedVersion
+  );
+  const latestEntryRef =
+    releaseEntries.find((entry) => entry.isLatestAsset) ||
+    releaseEntries[0] ||
+    null;
+  const activeReleaseId = latestEntryRef
+    ? getCanonicalReleaseId(latestEntryRef)
+    : releaseInfo
+      ? getCanonicalReleaseId({
+          repository: releaseInfo.repository,
+          tagName: releaseInfo.tagName,
+          versionName: releaseInfo.versionName,
+          versionCode: releaseInfo.versionCode,
+        })
+      : null;
+
+  // Resolve latest badge reactively whenever releaseBadgeStore emits (badgeTick)
+  void badgeTick;
+  const latestBadge =
+    latestEntryRef && releaseInfo
+      ? releaseBadgeStore.resolveBadge(
+          latestEntryRef,
+          installedVersion,
+          newestEligibleReleaseId
+        )
+      : null;
+
   const handleDownloadReleaseApk = async () => {
     if (!releaseInfo?.apkAsset || downloadProgress.phase === 'downloading') {
       return;
     }
 
+    const trackingId =
+      activeReleaseId ||
+      getCanonicalReleaseId({
+        repository: releaseInfo.repository,
+        tagName: releaseInfo.tagName,
+        versionName: releaseInfo.versionName,
+        versionCode: releaseInfo.versionCode,
+      });
+
+    clearAutoSwitchTimer();
     setInstallNotice(null);
+    setInstallNoticeTone('info');
     setDownloadedApkFile(null);
+    setDownloadProgress({
+      phase: 'downloading',
+      percent: 0,
+      loadedBytes: 0,
+      totalBytes: releaseInfo.apkAsset.size || 0,
+      message: 'Đang kết nối tới GitHub Releases...',
+    });
+    releaseBadgeStore.setDownloadState(
+      trackingId,
+      'downloading',
+      'Đang kết nối tới GitHub Releases...'
+    );
+    setActiveApkModal('download');
 
     const controller = new AbortController();
     downloadAbortRef.current = controller;
@@ -367,34 +460,105 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     try {
       const result = await downloadReleaseApkWithProgress({
         release: releaseInfo,
-        onProgress: (p) => setDownloadProgress(p),
+        onProgress: (p) => {
+          setDownloadProgress(p);
+          if (p.phase === 'downloading') {
+            releaseBadgeStore.setDownloadState(
+              trackingId,
+              'downloading',
+              p.message
+            );
+          } else if (p.phase === 'completed') {
+            releaseBadgeStore.setDownloadState(
+              trackingId,
+              'success',
+              p.message
+            );
+          } else if (p.phase === 'error') {
+            releaseBadgeStore.setDownloadState(
+              trackingId,
+              'error',
+              p.message
+            );
+          } else if (p.phase === 'cancelled') {
+            // Reset runtime state without erasing unviewed NEW flag
+            releaseBadgeStore.setDownloadState(trackingId, 'idle');
+          }
+        },
         abortController: controller,
       });
 
+      const resolvedSavedName =
+        result.savedFileName || releaseInfo.apkAsset.name || APK_META.fileName;
       if (result.mode === 'android-native' && result.savedFileName) {
         setDownloadedApkFile(result.savedFileName);
         if (bridge?.canRequestPackageInstalls) {
           setCanInstallPackages(bridge.canRequestPackageInstalls());
         }
+      } else {
+        setDownloadedApkFile(resolvedSavedName);
       }
-    } catch {
-      // Progress error/cancel state already propagated via onProgress
+
+      releaseBadgeStore.setDownloadState(
+        trackingId,
+        'success',
+        'Đã tải xuống hoàn tất.'
+      );
+
+      // Gentle haptic confirmation when supported and motion is allowed
+      try {
+        const reduceMotion =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        if (!reduceMotion && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([18, 40, 24]);
+        }
+      } catch {
+        // Ignore unsupported vibration API errors
+      }
+
+      // Seamlessly transition single popup from Download Completed -> Ready to Install
+      clearAutoSwitchTimer();
+      autoSwitchTimerRef.current = window.setTimeout(() => {
+        autoSwitchTimerRef.current = null;
+        setActiveApkModal((prev) => (prev === 'download' ? 'install' : prev));
+      }, 650);
+    } catch (err) {
+      if (
+        err instanceof GithubReleaseSyncError &&
+        err.code === 'CANCELLED'
+      ) {
+        releaseBadgeStore.setDownloadState(trackingId, 'idle');
+      } else {
+        releaseBadgeStore.setDownloadState(
+          trackingId,
+          'error',
+          err instanceof Error ? err.message : 'Không thể tải APK từ GitHub.'
+        );
+      }
     } finally {
       downloadAbortRef.current = null;
     }
   };
 
   const handleCancelDownload = () => {
+    clearAutoSwitchTimer();
     downloadAbortRef.current?.abort();
     bridge?.cancelApkDownload?.();
+  };
+
+  const handleCloseApkModal = () => {
+    clearAutoSwitchTimer();
+    setActiveApkModal('none');
   };
 
   const handleConfirmInstallDownloadedApk = () => {
     if (!downloadedApkFile || !bridge?.installDownloadedApk) return;
     if (bridge.canRequestPackageInstalls && !bridge.canRequestPackageInstalls()) {
       setCanInstallPackages(false);
+      setInstallNoticeTone('warning');
       setInstallNotice(
-        'Thiết bị chưa cấp quyền "Cài đặt ứng dụng không xác định" cho E-SMART POS. Hãy bật quyền này rồi nhấn xác nhận lại.'
+        'Thiết bị chưa cấp quyền "Cài đặt ứng dụng không xác định" cho E-SMART POS. Hãy bật quyền này rồi nhấn Cài đặt ngay.'
       );
       bridge.openInstallUnknownAppsSettings?.();
       return;
@@ -402,12 +566,15 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     const res = bridge.installDownloadedApk(downloadedApkFile);
     if (res === 'NEED_PERMISSION' || res === 'INSTALL_PERMISSION_REQUIRED') {
       setCanInstallPackages(false);
+      setInstallNoticeTone('warning');
       setInstallNotice(
-        'Đang mở Cài đặt Android để cấp quyền cài đặt APK. Sau khi bật, quay lại và nhấn "Xác nhận cài đặt bản cập nhật".'
+        'Đang mở Cài đặt Android để cấp quyền cài đặt APK. Sau khi bật, quay lại và nhấn "Cài đặt ngay".'
       );
     } else if (res.startsWith('ERR:')) {
+      setInstallNoticeTone('error');
       setInstallNotice(res.slice(4) || 'Không thể mở trình cài đặt APK.');
     } else {
+      setInstallNoticeTone('info');
       setInstallNotice('Đã mở trình cài đặt gói APK của hệ thống Android.');
     }
   };
@@ -661,104 +828,38 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
           </div>
         ) : null}
 
-        {/* D. Nút cập nhật APK (APK Download Button & Progress) */}
+        {/* D. Nút cập nhật APK (Download trigger & deferred install shortcut) */}
         <div className="space-y-3 pt-2">
-          {downloadProgress.phase !== 'idle' && (
-            <div
-              className={`rounded-xl border p-3.5 text-xs space-y-2.5 ${
-                downloadProgress.phase === 'error'
-                  ? 'border-red-200 bg-red-50 text-red-900'
-                  : downloadProgress.phase === 'completed'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                    : 'border-teal-200 bg-teal-50 text-teal-950'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold">
-                  {downloadProgress.message ||
-                    (isDownloading ? 'Đang tải tệp APK từ GitHub Releases...' : 'Đã hoàn tất tải xuống')}
-                </span>
-                <div className="flex items-center gap-2 font-mono tabular-nums">
-                  <span>
-                    {formatBytesCompact(downloadProgress.loadedBytes)}
-                    {downloadProgress.totalBytes > 0
-                      ? ` / ${formatBytesCompact(downloadProgress.totalBytes)}`
-                      : ''}
-                  </span>
-                  {isDownloading && (
-                    <span className="font-bold text-[#008080]">
-                      {downloadProgress.percent}%
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {(isDownloading || downloadProgress.phase === 'completed') && (
-                <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-200 ${
-                      downloadProgress.phase === 'completed' ? 'bg-emerald-600' : 'bg-[#008080]'
-                    }`}
-                    style={{ width: `${downloadProgress.percent}%` }}
-                  />
-                </div>
-              )}
-
-              {isDownloading && (
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={handleCancelDownload}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5"
-                  >
-                    <XCircle className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Hủy tải</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Native Android Install Confirmation Prompt */}
-          {downloadedApkFile && bridge?.installDownloadedApk && (
-            <div className="rounded-xl border border-teal-200 bg-teal-50/90 p-4 space-y-3 text-xs text-teal-950">
-              <div className="flex items-start gap-2.5">
-                <IconShield className="w-4 h-4 text-[#008080] mt-0.5 shrink-0" />
-                <div>
-                  <div className="font-semibold">
-                    Đã tải thành công: {downloadedApkFile}
-                  </div>
-                  <p className="text-teal-900/85 mt-0.5">
-                    Nhấn nút bên dưới để mở trình cài đặt APK trên Android. Dữ liệu hóa đơn và cấu hình được giữ nguyên vẹn.
-                  </p>
-                </div>
-              </div>
-
-              {canInstallPackages === false && (
-                <button
-                  type="button"
-                  onClick={handleOpenInstallPermissionSettings}
-                  className="w-full min-h-[40px] rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-semibold flex items-center justify-center gap-2 px-3"
-                >
-                  <IconWarning className="w-4 h-4 text-amber-700" />
-                  <span>Cấp quyền "Cài đặt ứng dụng không xác định" trong Cài đặt</span>
-                </button>
-              )}
-
+          {/* Compact shortcut when user deferred installation via "Để sau" */}
+          {downloadedApkFile &&
+            bridge?.installDownloadedApk &&
+            activeApkModal === 'none' && (
               <button
                 type="button"
-                onClick={handleConfirmInstallDownloadedApk}
-                className="w-full min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white font-semibold flex items-center justify-center gap-2 px-4 shadow-sm"
+                onClick={() => {
+                  setInstallNotice(null);
+                  setActiveApkModal('install');
+                }}
+                className="w-full rounded-2xl border border-teal-200/90 bg-teal-50/85 hover:bg-teal-50 px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99]"
               >
-                <IconCheck className="w-4 h-4" />
-                <span>Xác nhận cài đặt bản cập nhật</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#008080] text-white flex items-center justify-center shrink-0">
+                    <PackageCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-teal-950 truncate">
+                      Sẵn sàng cài đặt · {releaseInfo?.tagName || downloadedApkFile}
+                    </div>
+                    <div className="text-[11px] text-teal-800/80 font-mono truncate">
+                      {downloadedApkFile}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-[#008080] whitespace-nowrap shrink-0">
+                  Cài đặt
+                </span>
               </button>
-
-              {installNotice && (
-                <p className="text-[11px] text-teal-900 leading-relaxed">{installNotice}</p>
-              )}
-            </div>
-          )}
+            )}
 
           {/* Main Action Pill Button */}
           <button
@@ -823,55 +924,419 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
         </div>
       </div>
 
-      {/* E. Lịch sử cập nhật (Update History Card List) */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center text-[#008080]">
-            <Package className="w-4 h-4" />
-          </div>
-          <h3 className="text-sm font-bold text-slate-900">
-            Lịch sử phiên bản &amp; Tải lại
-          </h3>
-        </div>
-
-        <div className="space-y-2.5">
-          {releaseInfo ? (
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 flex items-center justify-between gap-3 text-xs">
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-900 font-mono">
-                    {releaseInfo.tagName}
-                  </span>
-                  <StatusTooltipBadge
-                    icon={BadgeCheck}
-                    tooltip="Phiên bản mới nhất"
-                    tone="green"
-                    size={18}
-                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl"
-                  />
-                </div>
-                <div className="text-slate-500 text-[11px]">
-                  Phát hành: {formatReleaseDateVi(releaseInfo.publishedAt)} · {apkAsset ? formatBytesCompact(apkAsset.size) : ''}
-                </div>
-              </div>
-
-              {shareableApkUrl && (
-                <a
-                  href={shareableApkUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  title="Tải lại trực tiếp từ GitHub"
-                  className="w-9 h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-[#008080] shrink-0 shadow-sm"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                </a>
+      {/* E. Lịch sử phiên bản & Tải lại (Minimalist single-line iOS layout) */}
+      <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#1C1C1E] shadow-sm overflow-hidden">
+        {/* Card Header */}
+        <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.06]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/50 flex items-center justify-center text-[#008080] dark:text-[#5EEAD4] shrink-0">
+              <Package className="w-4 h-4" />
+            </div>
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                Lịch sử phiên bản &amp; Tải lại
+              </h3>
+              {releaseEntries.length > 0 && (
+                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                  · {releaseEntries.length}
+                </span>
               )}
             </div>
-          ) : (
-            <div className="text-xs text-slate-500 py-2 text-center">
-              Chưa có dữ liệu lịch sử Release. Nhấn nút làm mới ở phía trên để tải.
+          </div>
+          <button
+            type="button"
+            onClick={() => void checkLatestRelease(true)}
+            disabled={isCheckingRelease || isDownloading}
+            aria-label="Làm mới danh sách phiên bản"
+            title="Làm mới dữ liệu phiên bản"
+            className="w-9 h-9 rounded-xl bg-slate-100/90 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-600 dark:text-slate-300 inline-flex items-center justify-center shrink-0 disabled:opacity-50 active:scale-95 transition-all"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${isCheckingRelease ? 'animate-spin text-[#008080] dark:text-[#5EEAD4]' : ''}`}
+            />
+          </button>
+        </div>
+
+        {/* Khu vực 1: Lịch sử phiên bản (1 dòng ngang / phiên bản, nhấn để mở rộng) */}
+        <div className="bg-white dark:bg-[#1C1C1E]">
+          {isCheckingRelease && releaseEntries.length === 0 ? (
+            <div className="px-4 py-6 flex items-center justify-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-4 h-4 animate-spin text-[#008080] dark:text-[#5EEAD4] shrink-0" />
+              <span>Đang tải lịch sử phiên bản từ GitHub...</span>
             </div>
+          ) : syncError && releaseEntries.length === 0 ? (
+            <div className="px-4 py-4 flex items-center justify-between gap-3 text-xs bg-red-50/70 dark:bg-red-950/25">
+              <div className="flex items-start gap-2.5 min-w-0 text-red-800 dark:text-red-200">
+                <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">
+                    {getSyncErrorTitle(syncErrorCode, syncError)}
+                  </div>
+                  <p className="text-[11px] opacity-85 line-clamp-2 mt-0.5">
+                    {syncError}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void checkLatestRelease(true)}
+                className="min-h-[34px] px-3 rounded-lg bg-white dark:bg-white/[0.08] border border-red-200 dark:border-red-800/80 text-red-700 dark:text-red-200 font-semibold whitespace-nowrap shrink-0 active:scale-95 transition-all"
+              >
+                Thử lại
+              </button>
+            </div>
+          ) : releaseEntries.length === 0 ? (
+            <div className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              Chưa có dữ liệu lịch sử phiên bản.
+            </div>
+          ) : (
+            <>
+              {syncError && isUsingCachedFallback && (
+                <div className="px-4 py-2 bg-amber-50/85 dark:bg-amber-950/30 border-b border-amber-100 dark:border-amber-900/50 flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
+                  <span className="truncate flex items-center gap-1.5 min-w-0">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span className="truncate">
+                      {getSyncErrorTitle(syncErrorCode, syncError)} · Đang hiển thị bản lưu
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void checkLatestRelease(true)}
+                    disabled={isCheckingRelease}
+                    aria-label="Thử đồng bộ lại"
+                    className="font-semibold text-amber-800 dark:text-amber-200 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
+
+              <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                {releaseEntries.map((entry) => {
+                  const badge = releaseBadgeStore.resolveBadge(
+                    entry,
+                    installedVersion,
+                    newestEligibleReleaseId
+                  );
+                  const isExpanded = expandedReleaseId === badge.releaseId;
+                  const shortDate = entry.publishedAt
+                    ? (() => {
+                        const dt = new Date(entry.publishedAt);
+                        return Number.isNaN(dt.getTime())
+                          ? ''
+                          : dt.toLocaleDateString('vi-VN', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                            });
+                      })()
+                    : '';
+                  const isLatestRow = Boolean(entry.isLatestAsset);
+                  const isOlderRow = !isLatestRow && !badge.isNewerThanInstalled;
+
+                  return (
+                    <div
+                      key={badge.releaseId}
+                      data-history-release-id={badge.releaseId}
+                      data-history-state={badge.state}
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => {
+                          releaseBadgeStore.markViewed(badge.releaseId);
+                          setExpandedReleaseId((prev) =>
+                            prev === badge.releaseId ? null : badge.releaseId
+                          );
+                        }}
+                        className={`w-full min-h-[52px] px-3.5 sm:px-4 py-2.5 flex items-center gap-2.5 text-left transition-colors active:bg-slate-100/80 dark:active:bg-white/[0.06] ${
+                          isExpanded
+                            ? 'bg-slate-50/90 dark:bg-white/[0.04]'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        {/* Left: version icon */}
+                        <span
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                            isLatestRow || badge.state === 'new'
+                              ? 'bg-teal-50 dark:bg-teal-950/50 text-[#008080] dark:text-[#5EEAD4]'
+                              : 'bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
+                          <Tag className="w-3.5 h-3.5" strokeWidth={2.2} />
+                        </span>
+
+                        {/* Middle: single horizontal line (version + compact date) */}
+                        <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-hidden">
+                          <span
+                            className={`font-mono text-[13px] whitespace-nowrap shrink-0 tabular-nums ${
+                              isOlderRow
+                                ? 'font-medium text-slate-600 dark:text-slate-300'
+                                : 'font-bold text-slate-900 dark:text-white'
+                            }`}
+                          >
+                            {entry.tagName}
+                          </span>
+                          {shortDate && (
+                            <>
+                              <span
+                                aria-hidden="true"
+                                className="text-slate-300 dark:text-slate-600 shrink-0"
+                              >
+                                ·
+                              </span>
+                              <span className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                                {shortDate}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {/* Right: NEW / MỚI NHẤT / live state badge */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          {badge.state === 'new' ||
+                          badge.state === 'downloading' ||
+                          badge.state === 'success' ||
+                          badge.state === 'error' ? (
+                            <ReleaseStatusIcon
+                              state={badge.state}
+                              sizeClass={badge.state === 'new' ? 'w-8 h-7' : 'w-7 h-7'}
+                              onRetry={
+                                badge.state === 'error' && isLatestRow
+                                  ? () => void handleDownloadReleaseApk()
+                                  : undefined
+                              }
+                            />
+                          ) : isLatestRow ? (
+                            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                              Mới nhất
+                            </span>
+                          ) : badge.state === 'viewed' ? (
+                            <ReleaseStatusIcon state="viewed" sizeClass="w-6 h-6" />
+                          ) : null}
+
+                          <IconChevronDown
+                            className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-200 shrink-0 ${
+                              isExpanded ? 'rotate-180 text-[#008080] dark:text-[#5EEAD4]' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {/* Expanded Details (only visible when row is expanded) */}
+                      {isExpanded && (
+                        <div className="px-3.5 sm:px-4 pb-3.5 pt-2.5 bg-slate-50/80 dark:bg-white/[0.03] border-t border-slate-100 dark:border-white/[0.05] text-xs space-y-2.5 apk-view-swap">
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
+                            <div className="min-w-0">
+                              <span className="text-slate-400 dark:text-slate-500 block">
+                                Phát hành
+                              </span>
+                              <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                                {formatReleaseDateVi(entry.publishedAt)}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-slate-400 dark:text-slate-500 block">
+                                Dung lượng
+                              </span>
+                              <span className="font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                                {entry.apkSize ? formatBytesCompact(entry.apkSize) : '—'}
+                              </span>
+                            </div>
+                            {entry.versionCode ? (
+                              <div className="min-w-0">
+                                <span className="text-slate-400 dark:text-slate-500 block">
+                                  Build
+                                </span>
+                                <span className="font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                                  {entry.versionCode}
+                                </span>
+                              </div>
+                            ) : null}
+                            {entry.apkName ? (
+                              <div className="min-w-0">
+                                <span className="text-slate-400 dark:text-slate-500 block">
+                                  Tệp APK
+                                </span>
+                                <span className="font-mono text-slate-700 dark:text-slate-200 truncate block">
+                                  {entry.apkName}
+                                </span>
+                              </div>
+                            ) : null}
+                          </div>
+
+                          {entry.prerelease && (
+                            <div className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                              Bản thử nghiệm (Pre-release)
+                            </div>
+                          )}
+
+                          {isLatestRow && releaseInfo?.releaseNotes && (
+                            <div className="pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed max-h-32 overflow-y-auto">
+                              {releaseInfo.releaseNotes}
+                            </div>
+                          )}
+
+                          <div className="pt-1 flex items-center justify-end gap-2">
+                            {isLatestRow && apkAsset ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleDownloadReleaseApk()}
+                                disabled={isDownloading}
+                                className="min-h-[34px] px-3 rounded-lg bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors active:scale-95"
+                              >
+                                {isDownloading ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isDownloading ? 'Đang tải...' : 'Tải APK bản này'}</span>
+                              </button>
+                            ) : entry.directAssetUrl ? (
+                              <a
+                                href={entry.directAssetUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="min-h-[34px] px-3 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-white/[0.06] hover:bg-slate-100 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors active:scale-95"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 text-[#008080] dark:text-[#5EEAD4]" />
+                                <span>Tải tệp APK</span>
+                              </a>
+                            ) : null}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
+        </div>
+
+        {/* Khu vực 2: Tải lại (tách biệt rõ ràng: làm mới dữ liệu vs. tải xuống APK) */}
+        <div
+          data-redownload-release-id={latestBadge?.releaseId || 'none'}
+          data-redownload-state={latestBadge?.state || (syncError ? 'error' : isCheckingRelease ? 'downloading' : 'idle')}
+          className="px-3.5 sm:px-4 py-3 border-t border-slate-100 dark:border-white/[0.06] bg-slate-50/75 dark:bg-white/[0.03] flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0 flex-1 flex items-center gap-2.5">
+            <ReleaseStatusIcon
+              state={
+                isCheckingRelease
+                  ? 'downloading'
+                  : latestBadge?.state === 'downloading'
+                    ? 'downloading'
+                    : latestBadge?.state === 'success'
+                      ? 'success'
+                      : latestBadge?.state === 'error' || (syncError && !releaseInfo)
+                        ? 'error'
+                        : latestBadge?.state || 'idle'
+              }
+              isLatestIdle={Boolean(releaseInfo && !latestBadge?.isNewerThanInstalled)}
+              sizeClass="w-8 h-8"
+              onRetry={
+                latestBadge?.state === 'error'
+                  ? () => void handleDownloadReleaseApk()
+                  : syncError && !releaseInfo
+                    ? () => void checkLatestRelease(true)
+                    : undefined
+              }
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                {isCheckingRelease
+                  ? 'Đang kiểm tra...'
+                  : latestBadge?.state === 'downloading'
+                    ? `Đang tải (${downloadProgress.percent}%)`
+                    : latestBadge?.state === 'success'
+                      ? 'Hoàn tất tải xuống'
+                      : latestBadge?.state === 'error'
+                        ? 'Tải xuống thất bại'
+                        : syncError && !releaseInfo
+                          ? 'Kiểm tra thất bại'
+                          : releaseInfo
+                            ? `Tải lại ${releaseInfo.tagName}`
+                            : 'Tải lại APK'}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                {isCheckingRelease
+                  ? 'Đang đồng bộ từ GitHub Releases'
+                  : latestBadge?.state === 'downloading'
+                    ? `${formatBytesCompact(downloadProgress.loadedBytes)}${downloadProgress.totalBytes > 0 ? ` / ${formatBytesCompact(downloadProgress.totalBytes)}` : ''}`
+                    : latestBadge?.state === 'error'
+                      ? latestBadge.errorMessage || 'Nhấn biểu tượng thử lại'
+                      : syncError && !releaseInfo
+                        ? getSyncErrorTitle(syncErrorCode, syncError)
+                        : apkAsset
+                          ? `${formatBytesCompact(apkAsset.size)} · ${apkAsset.name}`
+                          : 'Chưa có tệp APK để tải'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {syncError && !releaseInfo ? (
+              <button
+                type="button"
+                onClick={() => void checkLatestRelease(true)}
+                disabled={isCheckingRelease}
+                aria-label="Thử kiểm tra lại phiên bản"
+                title="Thử kiểm tra lại phiên bản"
+                className="h-10 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white inline-flex items-center justify-center gap-1.5 text-xs font-semibold shadow-sm disabled:opacity-50 active:scale-95 transition-all"
+              >
+                <RotateCcw className={`w-4 h-4 ${isCheckingRelease ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Thử lại</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (latestBadge?.releaseId) {
+                    releaseBadgeStore.markViewed(latestBadge.releaseId);
+                  }
+                  void handleDownloadReleaseApk();
+                }}
+                disabled={!apkAsset || isCheckingRelease || isDownloading}
+                aria-label={
+                  latestBadge?.state === 'error'
+                    ? 'Thử tải lại APK'
+                    : 'Tải lại tệp APK'
+                }
+                title={
+                  latestBadge?.state === 'error'
+                    ? 'Thử tải lại APK'
+                    : 'Tải xuống tệp APK'
+                }
+                className={`h-10 px-3.5 rounded-xl text-white inline-flex items-center justify-center gap-1.5 text-xs font-semibold shadow-sm disabled:opacity-50 active:scale-95 transition-all ${
+                  latestBadge?.state === 'error'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : latestBadge?.state === 'success'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-[#008080] hover:bg-[#006a6a]'
+                }`}
+              >
+                {isDownloading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : latestBadge?.state === 'error' ? (
+                  <RotateCcw className="w-4 h-4" />
+                ) : latestBadge?.state === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span className="hidden sm:inline">
+                  {isDownloading
+                    ? `${downloadProgress.percent}%`
+                    : latestBadge?.state === 'error'
+                      ? 'Thử lại'
+                      : latestBadge?.state === 'success'
+                        ? 'Đã tải'
+                        : 'Tải APK'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -924,6 +1389,35 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* Unified Glassmorphism Popups: GitHub Download & APK Install Confirmation */}
+      <ApkUpdateFlowModal
+        mode={activeApkModal}
+        releaseInfo={releaseInfo}
+        installedVersion={installedVersion}
+        downloadProgress={downloadProgress}
+        downloadedApkFile={downloadedApkFile}
+        isLatestRelease={Boolean(
+          releaseInfo &&
+            (comparisonStatus === 'update-available' ||
+              comparisonStatus === 'up-to-date')
+        )}
+        isNativeAndroidInstaller={Boolean(
+          downloadedApkFile && bridge?.installDownloadedApk
+        )}
+        canInstallPackages={canInstallPackages}
+        installNotice={installNotice}
+        installNoticeTone={installNoticeTone}
+        onCancelDownload={handleCancelDownload}
+        onRetryDownload={() => void handleDownloadReleaseApk()}
+        onClose={handleCloseApkModal}
+        onConfirmInstall={handleConfirmInstallDownloadedApk}
+        onOpenPermissionSettings={handleOpenInstallPermissionSettings}
+        onSwitchToInstall={() => {
+          clearAutoSwitchTimer();
+          setActiveApkModal('install');
+        }}
+      />
     </div>
   );
 };
