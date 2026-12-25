@@ -731,7 +731,7 @@ async function fetchPublicGithubReleaseDirect(
       release.body || ''
     );
 
-    const recentReleases: GithubRecentReleaseSummary[] = publishedList.slice(0, 6).map((item, idx) => {
+    const recentReleases: GithubRecentReleaseSummary[] = publishedList.map((item, idx) => {
       const itemAssets = Array.isArray(item.assets) ? item.assets : [];
       const itemApk = pickApkAssetFromRaw(itemAssets);
       const parsed = parseVersionFromGithubPayload(

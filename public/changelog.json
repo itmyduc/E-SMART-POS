@@ -1,10 +1,25 @@
 {
   "appName": "E-SMART POS",
   "packageId": "com.esmartpos.app",
-  "latestVersion": "2.5.15",
-  "latestBuildNumber": 26,
-  "updatedAt": "2026-12-25T13:00:00.000Z",
+  "latestVersion": "2.5.16",
+  "latestBuildNumber": 27,
+  "updatedAt": "2026-12-25T16:05:00.000Z",
   "entries": [
+    {
+      "versionName": "2.5.16",
+      "buildNumber": 27,
+      "releaseDate": "2026-12-25",
+      "title": "Thiết kế lại Popup tải/cài APK, đồng bộ nhãn NEW & sắp xếp Lịch sử phiên bản (v2.5.16)",
+      "packageId": "com.esmartpos.app",
+      "highlights": [
+        "Thiết kế lại hai cửa sổ Popup tải APK từ GitHub Releases và xác nhận cài đặt theo phong cách Glassmorphism hiện đại, gom chung một khung hiển thị duy nhất để tránh chồng lấn và tự động chuyển tiếp mượt mà.",
+        "Hoàn thiện nhãn NEW hình vuông có hiệu ứng Pulse & Glow nhẹ đồng bộ hai chiều theo Release ID bền vững (mới, đã xem, đang tải, thành công, lỗi), không tái xuất hiện sau khi khởi động lại.",
+        "Thiết kế lại mục Tải lại với đủ 8 trạng thái thực tế, thanh tiến trình tải trực tiếp và các nút Kiểm tra / Tải APK / Cài đặt tối ưu cho màn hình điện thoại Android.",
+        "Di chuyển toàn bộ mục Lịch sử phiên bản xuống cuối Tab Cài đặt APK, sắp xếp mới nhất lên đầu, mặc định hiển thị tối đa 4 phiên bản kèm nút Xem tất cả / Thu gọn, hiển thị đầy đủ tiêu đề, tóm tắt, ngày phát hành, dung lượng, trạng thái và chi tiết phân nhóm mở rộng mượt mà.",
+        "Giữ toàn bộ bản phát hành đã tải về từ GitHub API (bỏ giới hạn cắt 6 bản) và khắc phục lỗi registerDevSW trong môi trường phát triển tắt HMR.",
+        "Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên dự án Android lên v2.5.16 (Build 27), giữ nguyên mã gói com.esmartpos.app và toàn bộ dữ liệu người dùng."
+      ]
+    },
     {
       "versionName": "2.5.15",
       "buildNumber": 26,

@@ -14,6 +14,8 @@ export interface ReleaseStatusIconProps {
   isLatestIdle?: boolean;
   /** Size class; default renders crisp 32x32 square icon */
   sizeClass?: string;
+  /** Slightly tighter radius and font size for compact single-line rows */
+  compact?: boolean;
   onRetry?: () => void;
   title?: string;
   className?: string;
@@ -28,6 +30,7 @@ export const ReleaseStatusIcon: React.FC<ReleaseStatusIconProps> = ({
   state,
   isLatestIdle = false,
   sizeClass = 'w-8 h-8',
+  compact = false,
   onRetry,
   title,
   className = '',
@@ -39,7 +42,9 @@ export const ReleaseStatusIcon: React.FC<ReleaseStatusIconProps> = ({
         aria-label={title || 'Phiên bản mới chưa xem'}
         title={title || 'Phiên bản mới chưa xem'}
         data-release-badge-state="new"
-        className={`${sizeClass} rounded-[9px] bg-[#008080] text-white inline-flex items-center justify-center shrink-0 font-bold text-[10px] tracking-tight leading-none select-none shadow-[0_3px_10px_rgba(0,128,128,0.28)] apk-new-pulse ${className}`}
+        className={`${sizeClass} ${
+          compact ? 'rounded-[7px] text-[8px]' : 'rounded-[9px] text-[9.5px]'
+        } aspect-square bg-[#008080] text-white inline-flex items-center justify-center shrink-0 font-extrabold tracking-tight leading-none select-none shadow-[0_2px_10px_rgba(0,128,128,0.32)] apk-new-pulse ${className}`}
       >
         NEW
       </span>

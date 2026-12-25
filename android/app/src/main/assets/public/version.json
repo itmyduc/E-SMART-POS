@@ -1,8 +1,8 @@
 {
   "appName": "E-SMART POS",
-  "versionName": "2.5.15",
-  "buildNumber": 26,
-  "buildId": "v2.5.15-b26-20261225130031",
-  "builtAt": "2026-12-25T13:00:31.560Z",
-  "githubRepo": null
+  "versionName": "2.5.16",
+  "buildNumber": 27,
+  "buildId": "v2.5.16-b27-20261225160613",
+  "builtAt": "2026-12-25T16:06:13.657Z",
+  "githubRepo": "itmyduc/E-SMART-POS"
 }

@@ -1329,7 +1329,7 @@ export async function fetchGithubReleasesPayload(options?: {
       ? `/api/github/releases/download?assetId=${encodeURIComponent(String(apkAsset.id))}&fileName=${encodeURIComponent(safeFileName)}`
       : null;
 
-    const recentReleases = releasesList.slice(0, 6).map((item) => {
+    const recentReleases = releasesList.map((item) => {
       const itemAssets = Array.isArray(item.assets) ? item.assets : [];
       const itemApk = pickPreferredApkAsset(itemAssets);
       const parsed = parseVersionFromRelease(item, null);
