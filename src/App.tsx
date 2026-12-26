@@ -39,6 +39,7 @@ import {
 import { HistoryPanel } from './components/HistoryPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { WebApkUpdatePopup } from './components/WebApkUpdatePopup';
+import { AndroidApkReleaseModal } from './components/AndroidApkReleaseModal';
 import { PaymentQrPanel } from './components/PaymentQrPanel';
 import { QrInputPanel } from './components/QrInputPanel';
 import { ReceiptPreview } from './components/ReceiptPreview';
@@ -1157,6 +1158,9 @@ export default function App() {
 
       {/* Modern Centered WebAPK / PWA Update Popup Modal */}
       <WebApkUpdatePopup />
+
+      {/* Automatic Android APK GitHub Release Update Modal */}
+      <AndroidApkReleaseModal />
 
       {/* Auto-Backup Notification Banner */}
       {backupToast && (

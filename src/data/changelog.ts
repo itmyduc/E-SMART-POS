@@ -7,21 +7,20 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.23';
-export const CURRENT_APP_BUILD_NUMBER = 34;
+export const CURRENT_APP_VERSION_NAME = '2.5.24';
+export const CURRENT_APP_BUILD_NUMBER = 35;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
   {
-    versionName: '2.5.23',
-    buildNumber: 34,
+    versionName: '2.5.24',
+    buildNumber: 35,
     releaseDate: '2026-12-25',
-    title: 'Thiết kế lại Popup thông báo cập nhật WebAPK / PWA & đồng bộ v2.5.23',
+    title: 'Nâng cấp tính năng thông báo phiên bản mới từ GitHub trên Android APK & đồng bộ v2.5.24',
     packageId: 'com.esmartpos.app',
     highlights: [
-      'Thiết kế lại hoàn toàn thông báo cập nhật WebAPK và PWA thành Popup (Modal) căn giữa màn hình theo phong cách iOS hiện đại với hiệu ứng kính mờ (Backdrop Blur), icon hoạt ảnh sinh động và thẻ so sánh trực quan giữa phiên bản hiện tại và phiên bản mới.',
-      'Đảm bảo Popup chỉ hiển thị trên nền tảng Web / PWA (WebAPK) và ẩn hoàn toàn trên Android APK để tuân thủ phân tách nền tảng.',
-      'Bảo toàn 100% cơ chế kiểm tra phiên bản máy chủ, nút Cập nhật ngay và Để sau cùng toàn bộ dữ liệu, lịch sử hóa đơn và cấu hình người dùng.',
-      'Đóng gói đồng bộ toàn dự án lên phiên bản v2.5.23 (Build 34) cho Web, PWA và cấu hình Android (com.esmartpos.app).',
+      'Tích hợp tính năng tự động kiểm tra phiên bản mới từ GitHub Releases khi khởi động ứng dụng trên Android APK, so sánh chính xác số phiên bản (versionCode) và hiển thị Popup thông báo hiện đại.',
+      'Thiết kế Popup thông báo cập nhật Android APK chuyên nghiệp với icon động, nhãn NEW, thông tin so sánh phiên bản, nội dung thay đổi và hai nút Cập nhật ngay / Để sau.',
+      'Đóng gói đồng bộ toàn bộ dự án lên phiên bản v2.5.24 (Build 35) cho Web, PWA và Android APK (com.esmartpos.app), bảo toàn 100% dữ liệu người dùng.',
     ],
   },
   {
