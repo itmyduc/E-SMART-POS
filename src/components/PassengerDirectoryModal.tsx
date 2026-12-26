@@ -39,6 +39,12 @@ interface PassengerDirectoryModalProps {
   onSelectFilterPassenger?: (entry: PassengerEntry | null) => void;
 }
 
+function extractPhoneFromNote(note?: string): string | null {
+  if (!note) return null;
+  const match = note.match(/(?:\+84|0)(?:\d[\s.-]?){9,10}/);
+  return match ? match[0].trim() : null;
+}
+
 export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = ({
   isOpen,
   onClose,
@@ -56,10 +62,9 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
   const isPickMode = Boolean(pickTargetReceipt && onPickPassenger);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [addFormOpen, setAddFormOpen] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
   const [quickName, setQuickName] = useState('');
   const [quickNote, setQuickNote] = useState('');
-  const [showNoteInput, setShowNoteInput] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
 
   const [editingEntry, setEditingEntry] = useState<PassengerEntry | null>(null);
@@ -80,22 +85,30 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
     setEditingEntry(null);
     setDeletingEntry(null);
     setSearchQuery('');
-    setAddFormOpen(passengers.length === 0);
-  }, [isOpen]);
+    setAddModalOpen(passengers.length === 0);
+  }, [isOpen, passengers.length]);
 
   useEffect(() => {
-    if (isOpen && addFormOpen) {
+    if (isOpen && addModalOpen) {
       const timer = window.setTimeout(() => {
         quickNameInputRef.current?.focus();
-      }, 60);
+      }, 70);
       return () => window.clearTimeout(timer);
     }
-  }, [isOpen, addFormOpen]);
+  }, [isOpen, addModalOpen]);
 
   const statsMap = useMemo(
     () => buildPassengerStatsMap(history, passengers),
     [history, passengers]
   );
+
+  const totalGlobalTrips = useMemo(() => {
+    let sum = 0;
+    for (const st of statsMap.values()) {
+      sum += st.receiptCount;
+    }
+    return sum;
+  }, [statsMap]);
 
   const filteredPassengers = useMemo(() => {
     const key = normalizePassengerKey(searchQuery);
@@ -109,11 +122,6 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
         (p.note ? normalizePassengerKey(p.note).includes(key) : false)
     );
   }, [passengers, searchQuery]);
-
-  const handleToggleAddForm = () => {
-    setQuickError(null);
-    setAddFormOpen((prev) => !prev);
-  };
 
   const handleQuickAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,9 +143,8 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
     const created = onAddPassenger(check.cleaned, quickNote.trim() || undefined);
     setQuickName('');
     setQuickNote('');
-    setShowNoteInput(false);
     setQuickError(null);
-    setAddFormOpen(false);
+    setAddModalOpen(false);
 
     if (isPickMode && pickTargetReceipt && onPickPassenger) {
       onPickPassenger(pickTargetReceipt.id, {
@@ -237,7 +244,7 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
   const directorySubtitle =
     isPickMode && pickTargetReceipt
       ? `Chọn cho ${pickTargetReceipt.order_id || 'hóa đơn'} · ${passengers.length} người`
-      : `${passengers.length} người đã lưu · Chạm để chọn nhanh`;
+      : `${passengers.length} người đã lưu · ${totalGlobalTrips} chuyến`;
 
   const directoryFooter =
     (isPickMode && pickTargetReceipt?.passengerName) ||
@@ -249,7 +256,7 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
             onPickPassenger(pickTargetReceipt.id, null);
             onClose();
           }}
-          className="w-full min-h-[44px] rounded-xl border border-red-200/80 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 hover:bg-red-50 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          className="w-full min-h-[46px] rounded-2xl border border-red-200/80 dark:border-red-500/30 bg-red-50/80 dark:bg-red-500/10 hover:bg-red-100 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
         >
           <IconUserRemove className="w-4 h-4" />
           <span>Bỏ chọn người đi khỏi hóa đơn này</span>
@@ -261,10 +268,10 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
             onSelectFilterPassenger(null);
             onClose();
           }}
-          className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 hover:bg-slate-100 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          className="w-full min-h-[46px] rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
         >
-          <IconClose className="w-3.5 h-3.5" />
-          <span>Bỏ lọc ({activePassengerFilterName})</span>
+          <IconClose className="w-4 h-4" />
+          <span>Bỏ bộ lọc ({activePassengerFilterName})</span>
         </button>
       ) : undefined
     ) : undefined;
@@ -275,168 +282,148 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
         isOpen={isOpen}
         onClose={onClose}
         variant="center"
-        size="md"
+        size="lg"
         zIndexClass="z-50"
-        pauseDismiss={Boolean(editingEntry || deletingEntry)}
+        pauseDismiss={Boolean(addModalOpen || editingEntry || deletingEntry)}
         scrollableBody={false}
-        containerClassName="bg-[#F5F6F8]/95 dark:bg-[#1C1C1E]/95"
+        containerClassName="bg-[#F4F6F8]/96 dark:bg-[#1C1C1E]/96"
         title="Danh bạ người đi"
         subtitle={directorySubtitle}
-        icon={<IconUsers className="w-4 h-4" />}
+        icon={<IconUsers className="w-4 h-4 text-white" />}
+        iconTone="brand"
         headerActions={
           <button
             type="button"
-            onClick={handleToggleAddForm}
-            aria-label="Thêm người đi"
-            aria-expanded={addFormOpen}
-            title="Thêm người đi mới"
-            className={`min-h-[40px] min-w-[40px] px-2.5 rounded-full flex items-center justify-center gap-1 text-xs font-semibold transition-all active:scale-[0.96] ${
-              addFormOpen
-                ? 'bg-[#008080] text-white shadow-sm'
-                : 'bg-teal-50 dark:bg-teal-500/15 text-[#007070] dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25'
-            }`}
+            onClick={() => {
+              setQuickError(null);
+              setQuickName('');
+              setQuickNote('');
+              setAddModalOpen(true);
+            }}
+            aria-label="Thêm người đi mới"
+            title="Thêm người đi"
+            className="min-h-[40px] px-3.5 rounded-full bg-[#008080] hover:bg-[#006a6a] active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 shadow-[0_4px_12px_rgba(0,128,128,0.25)] transition-all"
           >
             <IconPlus className="w-4 h-4" />
-            <span className="hidden sm:inline">Thêm</span>
+            <span>Thêm mới</span>
           </button>
         }
         footer={directoryFooter}
       >
-
-        {/* Add Form (Toggleable via + button, or auto-open when empty) + Search Input */}
-        <div className="px-4 py-3 bg-white dark:bg-[#1C1C1E] border-b border-black/[0.06] dark:border-white/[0.08] space-y-2.5 shrink-0">
-          {addFormOpen && (
-            <form
-              onSubmit={handleQuickAdd}
-              className="rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.1] p-2.5 space-y-2 animate-chart-reveal"
-            >
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <IconUserPlus className="w-4 h-4 text-[#008080] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    ref={quickNameInputRef}
-                    type="text"
-                    value={quickName}
-                    onChange={(e) => {
-                      setQuickName(e.target.value);
-                      if (quickError) setQuickError(null);
-                    }}
-                    placeholder="Nhập tên người đi mới..."
-                    aria-label="Tên người đi mới"
-                    maxLength={80}
-                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#2C2C2E] pl-9 pr-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowNoteInput((prev) => !prev)}
-                  aria-label={showNoteInput ? 'Ẩn ghi chú' : 'Thêm ghi chú'}
-                  title={showNoteInput ? 'Ẩn ghi chú' : 'Ghi chú (tuỳ chọn)'}
-                  aria-pressed={showNoteInput}
-                  className={`min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border transition-colors shrink-0 ${
-                    showNoteInput
-                      ? 'border-[#008080] bg-teal-50 text-[#007070] dark:bg-teal-500/20 dark:text-teal-300'
-                      : 'border-slate-200 dark:border-white/15 bg-white dark:bg-[#2C2C2E] text-slate-500 dark:text-slate-300 hover:bg-slate-100'
-                  }`}
-                >
-                  <IconEdit className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="submit"
-                  aria-label={isPickMode ? 'Thêm và chọn ngay' : 'Lưu người đi'}
-                  title={isPickMode ? 'Thêm & chọn cho hóa đơn' : 'Lưu vào danh bạ'}
-                  className="min-h-[42px] px-3 flex items-center justify-center gap-1 rounded-xl bg-[#008080] hover:bg-[#006a6a] active:scale-[0.97] text-white text-xs font-semibold shadow-sm transition-all shrink-0"
-                >
-                  <IconCheck className="w-4 h-4" />
-                  <span>{isPickMode ? 'Chọn' : 'Lưu'}</span>
-                </button>
+        {/* Statistics & Search Header Area */}
+        <div className="px-4 py-3.5 bg-white dark:bg-[#1C1C1E] border-b border-black/[0.06] dark:border-white/[0.08] space-y-3 shrink-0">
+          {/* Summary KPI Cards */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-2xl bg-teal-50/80 dark:bg-teal-500/10 border border-teal-100 dark:border-teal-500/20 px-3.5 py-2.5 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#008080] text-white flex items-center justify-center shadow-sm shrink-0">
+                <IconUsers className="w-4 h-4" />
               </div>
+              <div className="min-w-0">
+                <div className="text-[11px] text-teal-800 dark:text-teal-300 font-medium truncate">
+                  Tổng danh bạ
+                </div>
+                <div className="text-base font-bold text-[#007070] dark:text-teal-200 tabular-nums">
+                  {passengers.length} người
+                </div>
+              </div>
+            </div>
 
-              {showNoteInput && (
-                <input
-                  type="text"
-                  value={quickNote}
-                  onChange={(e) => setQuickNote(e.target.value)}
-                  placeholder="Ghi chú ngắn (VD: Khách quen, Công ty...)"
-                  aria-label="Ghi chú người đi"
-                  maxLength={120}
-                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#2C2C2E] px-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                />
-              )}
+            <div className="rounded-2xl bg-sky-50/80 dark:bg-sky-500/10 border border-sky-100 dark:border-sky-500/20 px-3.5 py-2.5 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#0284C7] text-white flex items-center justify-center shadow-sm shrink-0">
+                <IconFilter className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] text-sky-800 dark:text-sky-300 font-medium truncate">
+                  Đã ghi nhận
+                </div>
+                <div className="text-base font-bold text-sky-700 dark:text-sky-200 tabular-nums">
+                  {totalGlobalTrips} chuyến
+                </div>
+              </div>
+            </div>
+          </div>
 
-              {quickError && (
-                <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400 px-1">
-                  {quickError}
-                </p>
-              )}
-            </form>
-          )}
-
-          {/* Search Input by Name */}
+          {/* Search Bar with Clear Button */}
           <div className="relative">
             <IconSearch className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm theo tên người đi..."
+              placeholder="Tìm kiếm theo tên hoặc ghi chú..."
               aria-label="Tìm kiếm theo tên người đi"
-              className="w-full min-h-[42px] rounded-xl border border-slate-200/80 dark:border-white/15 bg-slate-100/80 dark:bg-white/[0.06] pl-10 pr-9 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080] focus:bg-white dark:focus:bg-[#2C2C2E] transition-colors"
+              className="w-full min-h-[44px] rounded-2xl border border-slate-200/90 dark:border-white/15 bg-slate-100/90 dark:bg-white/[0.06] pl-10 pr-9 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080] focus:bg-white dark:focus:bg-[#2C2C2E] transition-all"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Xóa tìm kiếm"
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors"
               >
-                <IconClose className="w-3.5 h-3.5" />
+                <IconClose className="w-4 h-4" />
               </button>
             )}
           </div>
         </div>
 
-        {/* Scrollable Passenger List inside Centered Popup */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-2">
+        {/* Scrollable Passenger Cards List */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-2.5">
           {filteredPassengers.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.03] py-9 px-4 text-center">
-              <IconUsers className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-              <div className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            <div className="rounded-3xl border border-dashed border-slate-300 dark:border-white/20 bg-white/90 dark:bg-white/[0.03] py-12 px-6 text-center shadow-xs">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-400 dark:text-slate-500 mb-3">
+                <IconUsers className="w-7 h-7" />
+              </div>
+              <div className="text-base font-bold text-slate-800 dark:text-white">
                 {passengers.length === 0
                   ? 'Danh bạ người đi đang trống'
                   : 'Không tìm thấy người đi phù hợp'}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs mx-auto leading-relaxed">
                 {passengers.length === 0
-                  ? 'Nhập tên ở phía trên hoặc chạm nút + để thêm người đi.'
-                  : 'Thử tên khác hoặc xóa từ khóa tìm kiếm.'}
+                  ? 'Chạm nút "Thêm mới" phía trên để lưu thông tin khách hàng và hành khách quen.'
+                  : 'Thử tìm kiếm với từ khóa khác hoặc xóa bộ lọc tìm kiếm.'}
               </p>
+              {passengers.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickError(null);
+                    setQuickName('');
+                    setQuickNote('');
+                    setAddModalOpen(true);
+                  }}
+                  className="mt-4 min-h-[44px] px-5 rounded-2xl bg-[#008080] hover:bg-[#006a6a] text-white text-xs font-semibold shadow-md transition-all active:scale-95 inline-flex items-center gap-2"
+                >
+                  <IconPlus className="w-4 h-4" />
+                  <span>Thêm người đi đầu tiên</span>
+                </button>
+              )}
             </div>
           ) : (
-            <div className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#242426] divide-y divide-slate-100 dark:divide-white/[0.06] overflow-hidden shadow-xs">
+            <div className="space-y-2.5">
               {filteredPassengers.map((entry) => {
                 const stat = statsMap.get(entry.id) || {
                   receiptCount: 0,
                   totalReceived: 0,
                 };
                 const highlighted = isEntryHighlighted(entry);
+                const phone = extractPhoneFromNote(entry.note);
 
                 return (
                   <div
                     key={entry.id}
-                    className={`px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
+                    className={`rounded-2xl border transition-all duration-200 p-3.5 flex items-center justify-between gap-3 shadow-xs ${
                       highlighted
-                        ? 'bg-teal-50/85 dark:bg-teal-500/15'
-                        : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+                        ? 'bg-teal-50/90 dark:bg-teal-500/15 border-teal-300 dark:border-teal-500/40 shadow-sm'
+                        : 'bg-white dark:bg-[#222224] border-black/[0.06] dark:border-white/[0.08] hover:border-[#008080]/30'
                     }`}
                   >
-                    {/* Quick-Select Clickable Row Body */}
+                    {/* Clickable Passenger Info Body */}
                     <button
                       type="button"
                       onClick={() => handleQuickSelectEntry(entry)}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-1 rounded-xl active:scale-[0.99] transition-transform"
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left py-0.5 rounded-xl active:scale-[0.99] transition-transform group"
                       title={
                         isPickMode
                           ? `Chọn ${entry.name} cho hóa đơn`
@@ -446,49 +433,77 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
                       }
                     >
                       <div
-                        className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                        className={`w-12 h-12 rounded-2xl flex items-center justify-center text-sm font-bold shadow-sm shrink-0 transition-transform group-hover:scale-105 ${
                           highlighted
                             ? 'bg-[#008080] text-white'
-                            : 'bg-[#008080]/10 text-[#007070] dark:bg-teal-400/15 dark:text-teal-300'
+                            : 'bg-gradient-to-br from-[#0A4D9E] to-[#008080] text-white'
                         }`}
                       >
                         {getPassengerInitials(entry.name)}
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                             {entry.name}
                           </span>
                           {highlighted && (
-                            <IconCheck className="w-3.5 h-3.5 text-[#008080] dark:text-teal-300 shrink-0" />
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#008080] text-white text-[10px] font-bold shrink-0">
+                              <IconCheck className="w-3 h-3" />
+                              <span>Đang chọn</span>
+                            </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5">
-                          <span>{stat.receiptCount} chuyến</span>
+
+                        <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 tabular-nums truncate mt-1">
+                          <span className="font-semibold text-[#007070] dark:text-teal-300">
+                            {stat.receiptCount} chuyến
+                          </span>
                           {stat.receiptCount > 0 && (
                             <>
-                              <span aria-hidden="true"> · </span>
-                              <span className="font-medium text-[#007070] dark:text-teal-300">
-                                {Math.round(stat.totalReceived).toLocaleString(
-                                  'vi-VN'
-                                )}
-                                đ
+                              <span aria-hidden="true">·</span>
+                              <span className="font-medium text-slate-700 dark:text-slate-200">
+                                {Math.round(stat.totalReceived).toLocaleString('vi-VN')}đ
                               </span>
                             </>
                           )}
                           {entry.note && (
                             <>
-                              <span aria-hidden="true"> · </span>
-                              <span>{entry.note}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate text-slate-500 dark:text-slate-400">
+                                {entry.note}
+                              </span>
                             </>
                           )}
                         </div>
                       </div>
                     </button>
 
-                    {/* Action Icons: Quick Filter / Edit / Delete */}
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    {/* Action Buttons */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {phone && (
+                        <a
+                          href={`tel:${phone}`}
+                          aria-label={`Gọi điện cho ${phone}`}
+                          title={`Gọi ${phone}`}
+                          className="min-h-[38px] min-w-[38px] rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 flex items-center justify-center transition-colors shadow-xs"
+                        >
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
+                            />
+                          </svg>
+                        </a>
+                      )}
+
                       {!isPickMode && onSelectFilterPassenger && (
                         <button
                           type="button"
@@ -499,14 +514,12 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
                               : `Lọc theo ${entry.name}`
                           }
                           title={
-                            highlighted
-                              ? 'Bỏ lọc hóa đơn'
-                              : 'Lọc hóa đơn theo người này'
+                            highlighted ? 'Bỏ lọc lịch sử' : 'Lọc lịch sử theo khách này'
                           }
-                          className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors ${
+                          className={`min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors ${
                             highlighted
                               ? 'bg-[#008080] text-white'
-                              : 'text-slate-400 hover:text-[#007070] hover:bg-teal-50 dark:hover:bg-white/10'
+                              : 'bg-slate-100 dark:bg-white/5 hover:bg-teal-50 text-slate-600 dark:text-slate-300 hover:text-[#007070]'
                           }`}
                         >
                           <IconFilter className="w-4 h-4" />
@@ -517,8 +530,8 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
                         type="button"
                         onClick={() => openEditDialog(entry)}
                         aria-label={`Chỉnh sửa ${entry.name}`}
-                        title="Đổi tên / Sửa ghi chú"
-                        className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#007070] hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                        title="Chỉnh sửa thông tin"
+                        className="min-h-[38px] min-w-[38px] rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 transition-colors"
                       >
                         <IconEdit className="w-4 h-4" />
                       </button>
@@ -528,7 +541,7 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
                         onClick={() => setDeletingEntry(entry)}
                         aria-label={`Xóa ${entry.name}`}
                         title="Xóa khỏi danh bạ"
-                        className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors"
+                        className="min-h-[38px] min-w-[38px] rounded-xl bg-red-50 dark:bg-red-500/15 hover:bg-red-100 text-red-600 dark:text-red-400 flex items-center justify-center transition-colors"
                       >
                         <IconDelete className="w-4 h-4" />
                       </button>
@@ -541,7 +554,81 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
         </div>
       </AppPopup>
 
-      {/* Nested Edit Dialog */}
+      {/* Add Passenger Popup (Unified iOS Centered Modal) */}
+      <AppPopup
+        isOpen={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
+        variant="center"
+        size="sm"
+        zIndexClass="z-[60]"
+        title="Thêm người đi mới"
+        subtitle="Lưu vào danh bạ chọn nhanh"
+        icon={<IconUserPlus className="w-4 h-4 text-white" />}
+        iconTone="brand"
+        bodyClassName="p-4 sm:p-5"
+      >
+        <form onSubmit={handleQuickAdd} className="space-y-4">
+          <div className="space-y-3">
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Tên hành khách / người đi <span className="text-red-500">*</span>
+              </span>
+              <input
+                ref={quickNameInputRef}
+                type="text"
+                value={quickName}
+                onChange={(e) => {
+                  setQuickName(e.target.value);
+                  if (quickError) setQuickError(null);
+                }}
+                placeholder="VD: Nguyễn Văn A..."
+                maxLength={80}
+                className="w-full min-h-[46px] rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Số điện thoại hoặc ghi chú (tùy chọn)
+              </span>
+              <input
+                type="text"
+                value={quickNote}
+                onChange={(e) => setQuickNote(e.target.value)}
+                placeholder="VD: 0984658462 hoặc Khách quen..."
+                maxLength={120}
+                className="w-full min-h-[46px] rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+              />
+            </label>
+
+            {quickError && (
+              <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400 px-1">
+                {quickError}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setAddModalOpen(false)}
+              className="min-h-[46px] rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-100 dark:bg-white/5 text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-colors hover:bg-slate-200 active:scale-[0.98]"
+            >
+              <IconClose className="w-4 h-4" />
+              <span>Hủy</span>
+            </button>
+            <button
+              type="submit"
+              className="min-h-[46px] rounded-2xl bg-[#008080] hover:bg-[#006a6a] text-sm font-semibold text-white flex items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(0,128,128,0.28)] transition-all active:scale-[0.98]"
+            >
+              <IconCheck className="w-4 h-4" />
+              <span>{isPickMode ? 'Thêm & chọn' : 'Lưu người đi'}</span>
+            </button>
+          </div>
+        </form>
+      </AppPopup>
+
+      {/* Edit Passenger Popup (Unified iOS Centered Modal) */}
       <AppPopup
         isOpen={Boolean(editingEntry)}
         onClose={() => setEditingEntry(null)}
@@ -550,14 +637,15 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
         zIndexClass="z-[60]"
         title="Chỉnh sửa người đi"
         subtitle={editingEntry?.name}
-        icon={<IconEdit className="w-4 h-4" />}
+        icon={<IconEdit className="w-4 h-4 text-white" />}
+        iconTone="brand"
         bodyClassName="p-4 sm:p-5"
       >
-        <form onSubmit={handleSaveEdit} className="space-y-3">
-          <div className="space-y-2.5">
+        <form onSubmit={handleSaveEdit} className="space-y-4">
+          <div className="space-y-3">
             <label className="block">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                Tên người đi
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Tên hành khách / người đi
               </span>
               <input
                 type="text"
@@ -568,32 +656,32 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
                 }}
                 autoFocus
                 maxLength={80}
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                className="w-full min-h-[46px] rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#008080]"
               />
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                Ghi chú (tùy chọn)
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Số điện thoại hoặc ghi chú (tùy chọn)
               </span>
               <input
                 type="text"
                 value={editNote}
                 onChange={(e) => setEditNote(e.target.value)}
                 maxLength={120}
-                placeholder="VD: Khách quen, đối tác..."
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                placeholder="VD: 0984658462 hoặc Khách quen..."
+                className="w-full min-h-[46px] rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#008080]"
               />
             </label>
 
             {editError && (
-              <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+              <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400 px-1">
                 {editError}
               </p>
             )}
 
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Các hóa đơn đang gắn với người này sẽ tự động cập nhật theo tên mới.
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed px-1">
+              Các hóa đơn đang gắn với người này sẽ tự động cập nhật theo thông tin mới.
             </p>
           </div>
 
@@ -601,38 +689,38 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
             <button
               type="button"
               onClick={() => setEditingEntry(null)}
-              className="min-h-[44px] rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-colors hover:bg-slate-100"
+              className="min-h-[46px] rounded-2xl border border-slate-200 dark:border-white/15 bg-slate-100 dark:bg-white/5 text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-colors hover:bg-slate-200 active:scale-[0.98]"
             >
               <IconClose className="w-4 h-4" />
               <span>Hủy</span>
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-sm font-semibold text-white flex items-center justify-center gap-1.5 shadow-[0_4px_12px_rgba(0,128,128,0.22)] transition-all active:scale-[0.98]"
+              className="min-h-[46px] rounded-2xl bg-[#008080] hover:bg-[#006a6a] text-sm font-semibold text-white flex items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(0,128,128,0.28)] transition-all active:scale-[0.98]"
             >
               <IconCheck className="w-4 h-4" />
-              <span>Lưu</span>
+              <span>Lưu thay đổi</span>
             </button>
           </div>
         </form>
       </AppPopup>
 
-      {/* Nested Delete Confirmation Dialog */}
+      {/* Delete Confirmation Dialog */}
       <AppConfirmPopup
         isOpen={Boolean(deletingEntry)}
         onCancel={() => setDeletingEntry(null)}
         onConfirm={handleConfirmDelete}
         zIndexClass="z-[65]"
         tone="danger"
-        icon={<IconDelete className="w-5 h-5" />}
+        icon={<IconDelete className="w-5 h-5 text-white" />}
         title="Xóa khỏi danh bạ?"
         description={
           <>
-            Xóa <span className="font-semibold text-slate-900 dark:text-white">{deletingEntry?.name}</span> khỏi danh bạ chọn nhanh.
+            Bạn có chắc chắn muốn xóa <span className="font-bold text-slate-900 dark:text-white">{deletingEntry?.name}</span> khỏi danh bạ chọn nhanh?
           </>
         }
-        note="Toàn bộ lịch sử hóa đơn hiện có vẫn được giữ nguyên."
-        confirmLabel="Xóa"
+        note="Toàn bộ lịch sử hóa đơn và thống kê doanh thu hiện có vẫn được giữ nguyên."
+        confirmLabel="Xóa hành khách"
         cancelLabel="Hủy"
       />
     </>

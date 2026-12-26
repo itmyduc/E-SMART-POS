@@ -7,20 +7,20 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.24';
-export const CURRENT_APP_BUILD_NUMBER = 35;
+export const CURRENT_APP_VERSION_NAME = '2.5.26';
+export const CURRENT_APP_BUILD_NUMBER = 37;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
   {
-    versionName: '2.5.24',
-    buildNumber: 35,
+    versionName: '2.5.26',
+    buildNumber: 37,
     releaseDate: '2026-12-25',
-    title: 'Nâng cấp tính năng thông báo phiên bản mới từ GitHub trên Android APK & đồng bộ v2.5.24',
+    title: 'Thiết kế lại toàn diện trang Danh bạ người đi phong cách iOS & đồng bộ v2.5.26',
     packageId: 'com.esmartpos.app',
     highlights: [
-      'Tích hợp tính năng tự động kiểm tra phiên bản mới từ GitHub Releases khi khởi động ứng dụng trên Android APK, so sánh chính xác số phiên bản (versionCode) và hiển thị Popup thông báo hiện đại.',
-      'Thiết kế Popup thông báo cập nhật Android APK chuyên nghiệp với icon động, nhãn NEW, thông tin so sánh phiên bản, nội dung thay đổi và hai nút Cập nhật ngay / Để sau.',
-      'Đóng gói đồng bộ toàn bộ dự án lên phiên bản v2.5.24 (Build 35) cho Web, PWA và Android APK (com.esmartpos.app), bảo toàn 100% dữ liệu người dùng.',
+      'Thiết kế lại toàn bộ trang Danh bạ người đi theo phong cách iOS kết hợp Material Design 3 với thẻ Card cao cấp, avatar gradient, thẻ KPI thống kê tổng quan và nút gọi điện trực tiếp.',
+      'Chuẩn hóa toàn bộ hộp thoại thêm, sửa, xóa danh bạ sang hệ thống Popup (Modal) trung tâm hiện đại, mượt mà và tương thích tuyệt đối với màn hình tai thỏ / nốt ruồi / Safe Area.',
+      'Đóng gói đồng bộ toàn bộ dự án lên phiên bản v2.5.26 (Build 37) cho Web, PWA và Android APK (com.esmartpos.app), bảo toàn 100% dữ liệu và nghiệp vụ người dùng.',
     ],
   },
   {
