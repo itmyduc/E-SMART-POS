@@ -38,6 +38,7 @@ import {
 } from './components/DeveloperAboutPanel';
 import { HistoryPanel } from './components/HistoryPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { WebApkUpdatePopup } from './components/WebApkUpdatePopup';
 import { PaymentQrPanel } from './components/PaymentQrPanel';
 import { QrInputPanel } from './components/QrInputPanel';
 import { ReceiptPreview } from './components/ReceiptPreview';
@@ -1154,47 +1155,8 @@ export default function App() {
         </div>
       )}
 
-      {/* WebAPK New Version Available Banner */}
-      {!webApkUpdater.isNativeApk &&
-        webApkUpdater.updateAvailable &&
-        !webApkUpdater.dismissedBanner && (
-          <div
-            role="status"
-            className="bg-teal-50 border-b border-teal-200 esmart-banner-safe py-2 text-xs text-teal-950 flex items-center justify-center gap-2.5 print:hidden"
-          >
-            <IconRefresh
-              className={`w-3.5 h-3.5 text-[#008080] shrink-0 ${
-                webApkUpdater.isUpdating ? 'animate-spin' : ''
-              }`}
-            />
-            <span className="truncate min-w-0 font-medium">
-              Đã có phiên bản WebAPK mới (
-              {webApkUpdater.serverVersion?.versionName ||
-                webApkUpdater.currentVersion.versionName}{' '}
-              · Build{' '}
-              {webApkUpdater.serverVersion?.buildNumber ||
-                webApkUpdater.currentVersion.buildNumber}
-              )
-            </span>
-            <button
-              type="button"
-              disabled={webApkUpdater.isUpdating}
-              onClick={() => void webApkUpdater.applyUpdate()}
-              className="min-h-[30px] px-2.5 rounded-lg bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-[11px] font-semibold shrink-0 transition-colors"
-            >
-              {webApkUpdater.isUpdating ? 'Đang cập nhật...' : 'Cập nhật ngay'}
-            </button>
-            <button
-              type="button"
-              onClick={webApkUpdater.dismissBanner}
-              title="Để sau"
-              aria-label="Đóng thông báo cập nhật WebAPK"
-              className="p-1 rounded-lg hover:bg-black/5 shrink-0"
-            >
-              <IconClose className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+      {/* Modern Centered WebAPK / PWA Update Popup Modal */}
+      <WebApkUpdatePopup />
 
       {/* Auto-Backup Notification Banner */}
       {backupToast && (
