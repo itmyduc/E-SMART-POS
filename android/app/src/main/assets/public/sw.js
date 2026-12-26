@@ -94,7 +94,7 @@ define(['./workbox-25ee6505'], (function (workbox) { 'use strict';
     "revision": "3d0a3d39b38cb0ea9a4a61b31ec69211"
   }, {
     "url": "index.html",
-    "revision": "35ca2a36df3aa73dcdc26cc01318dd49"
+    "revision": "14e9f7d31ec1484e1c9d2d4cb215c4fa"
   }, {
     "url": "icon.svg",
     "revision": "aabb6a40f7555a930748f317f91c7d0c"
@@ -111,10 +111,10 @@ define(['./workbox-25ee6505'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/index-hVDUpVAH.js",
+    "url": "assets/index-tDCZ7Q2a.js",
     "revision": null
   }, {
-    "url": "assets/index-BMPIWaI0.css",
+    "url": "assets/index-BszADNMg.css",
     "revision": null
   }, {
     "url": "assets/aistudio/Xanh_SM_logo.svg_93f10231.webp",

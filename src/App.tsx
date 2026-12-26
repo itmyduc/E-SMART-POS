@@ -1160,7 +1160,17 @@ export default function App() {
       <WebApkUpdatePopup />
 
       {/* Automatic Android APK GitHub Release Update Modal */}
-      <AndroidApkReleaseModal />
+      <AndroidApkReleaseModal
+        onNavigateToSettings={() => {
+          setAboutSection('apk');
+          navigateToTab('about');
+          if (typeof window !== 'undefined') {
+            window.requestAnimationFrame(() => {
+              window.scrollTo({ top: 0, behavior: 'auto' });
+            });
+          }
+        }}
+      />
 
       {/* Auto-Backup Notification Banner */}
       {backupToast && (
