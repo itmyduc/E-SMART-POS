@@ -7,10 +7,22 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.26';
-export const CURRENT_APP_BUILD_NUMBER = 37;
+export const CURRENT_APP_VERSION_NAME = '2.5.27';
+export const CURRENT_APP_BUILD_NUMBER = 38;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.27',
+    buildNumber: 38,
+    releaseDate: '2026-12-26',
+    title: 'Thiết kế lại thông báo cập nhật Android APK & đóng gói đồng bộ v2.5.27',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại hoàn toàn trang thông báo phiên bản mới trên Android APK theo phong cách iOS kết hợp Material Design 3, hiển thị biểu tượng E-SMART POS, huy hiệu cập nhật và so sánh phiên bản trực quan.',
+      'Tối giản nội dung thông báo, loại bỏ ghi chú thay đổi dài dòng và điều hướng nút "Cập nhật ngay" trực tiếp đến Tab Cài đặt để thực hiện tải/cài đặt APK an toàn.',
+      'Đóng gói đồng bộ Web, PWA (WebAPK) và dự án Android APK lên phiên bản v2.5.27 (Build 38), giữ nguyên mã gói com.esmartpos.app và bảo toàn 100% dữ liệu người dùng.',
+    ],
+  },
   {
     versionName: '2.5.26',
     buildNumber: 37,
