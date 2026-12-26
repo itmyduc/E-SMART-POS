@@ -30,10 +30,10 @@ export const ServiceNotificationModal: React.FC<ServiceNotificationModalProps> =
       dismissible={!isMandatory}
       enableHistoryBack={!isMandatory}
       customHeader={
-        <div className="relative px-5 sm:px-6 pt-5 pb-4 bg-gradient-to-r from-[#0A4D9E]/10 via-[#0284C7]/10 to-[#00A1A8]/10 dark:from-[#0A4D9E]/30 dark:via-[#0284C7]/20 dark:to-[#00A1A8]/20 border-b border-black/[0.06] dark:border-white/[0.08] flex items-start justify-between gap-3.5 shrink-0">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-[16px] bg-gradient-to-br from-[#0A4D9E] to-[#0284C7] flex items-center justify-center text-white shadow-[0_6px_20px_rgba(10,77,158,0.28)] shrink-0">
-              <BrandMark size={32} label="E-SMART POS" className="w-8 h-8 text-white" />
+        <div className="relative px-4 sm:px-6 pt-4 sm:pt-5 pb-3.5 sm:pb-4 bg-gradient-to-r from-[#0A4D9E]/10 via-[#0284C7]/10 to-[#00A1A8]/10 dark:from-[#0A4D9E]/30 dark:via-[#0284C7]/20 dark:to-[#00A1A8]/20 border-b border-black/[0.06] dark:border-white/[0.08] flex items-start justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-[16px] bg-gradient-to-br from-[#0A4D9E] to-[#0284C7] flex items-center justify-center text-white shadow-[0_6px_20px_rgba(10,77,158,0.28)] shrink-0">
+              <BrandMark size={30} label="E-SMART POS" className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] text-[#0A4D9E] dark:text-[#38BDF8] font-semibold tabular-nums">
@@ -43,7 +43,7 @@ export const ServiceNotificationModal: React.FC<ServiceNotificationModalProps> =
                   v{TOS_VERSION}
                 </span>
               </div>
-              <h3 className="mt-0.5 text-[16px] sm:text-[18px] font-bold text-[#1C1C1E] dark:text-white tracking-tight truncate">
+              <h3 className="mt-0.5 text-[15px] sm:text-[18px] font-bold text-[#1C1C1E] dark:text-white tracking-tight leading-snug">
                 E-SMART POS – Thông báo dịch vụ
               </h3>
             </div>

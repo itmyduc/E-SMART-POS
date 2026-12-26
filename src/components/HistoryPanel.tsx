@@ -1801,7 +1801,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       {iconTooltip && (
         <div
           role="tooltip"
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-[85] max-w-[calc(100vw-2rem)] px-3.5 py-2 rounded-full bg-slate-900/92 text-white text-xs font-medium shadow-lg backdrop-blur-md pointer-events-none truncate"
+          className="fixed bottom-[calc(4.75rem+var(--safe-bottom))] md:bottom-[max(1.5rem,var(--safe-bottom))] left-1/2 -translate-x-1/2 z-[85] max-w-[calc(100vw-max(2rem,var(--safe-left)+var(--safe-right)))] px-3.5 py-2 rounded-full bg-slate-900/92 text-white text-xs font-medium shadow-lg backdrop-blur-md pointer-events-none truncate"
         >
           {iconTooltip}
         </div>

@@ -14,6 +14,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -24,6 +25,9 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Base64;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
@@ -32,6 +36,12 @@ import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.OnApplyWindowInsetsListener;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -69,10 +79,16 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean apkDownloadInProgress = false;
     private volatile boolean safPickerOpen = false;
     private volatile boolean hasResumedOnce = false;
+    private volatile double safeTopDp = 0d;
+    private volatile double safeRightDp = 0d;
+    private volatile double safeBottomDp = 0d;
+    private volatile double safeLeftDp = 0d;
+    private volatile boolean safeImeOpen = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setupEdgeToEdgeAndSafeArea();
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
@@ -126,6 +142,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        requestRefreshSafeAreaInsets();
         if (!hasResumedOnce) {
             hasResumedOnce = true;
             return;
@@ -175,6 +192,136 @@ public class MainActivity extends BridgeActivity {
                 }
             }).start();
         }
+    }
+
+    private void setupEdgeToEdgeAndSafeArea() {
+        Window window = getWindow();
+        if (window == null) return;
+
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+
+        View decorView = window.getDecorView();
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(true);
+            controller.setAppearanceLightNavigationBars(true);
+        }
+
+        View contentView = findViewById(android.R.id.content);
+        View targetView = contentView != null ? contentView : decorView;
+        if (targetView == null) return;
+
+        ViewCompat.setOnApplyWindowInsetsListener(targetView, new OnApplyWindowInsetsListener() {
+            @NonNull
+            @Override
+            public WindowInsetsCompat onApplyWindowInsets(
+                @NonNull View view,
+                @NonNull WindowInsetsCompat windowInsets
+            ) {
+                Insets barsAndCutout = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime())
+                    || imeInsets.bottom > barsAndCutout.bottom;
+
+                // Keep keyboard resizing active when DecorFitsSystemWindows=false
+                int bottomImePad = imeVisible ? Math.max(0, imeInsets.bottom) : 0;
+                view.setPadding(0, 0, 0, bottomImePad);
+
+                float rawDensity = getResources().getDisplayMetrics().density;
+                float density = rawDensity > 0f ? rawDensity : 1f;
+
+                safeTopDp = roundSafeInsetDp(barsAndCutout.top / density);
+                safeRightDp = roundSafeInsetDp(barsAndCutout.right / density);
+                safeBottomDp = imeVisible ? 0d : roundSafeInsetDp(barsAndCutout.bottom / density);
+                safeLeftDp = roundSafeInsetDp(barsAndCutout.left / density);
+                safeImeOpen = imeVisible;
+
+                pushSafeAreaInsetsToWebView();
+                return WindowInsetsCompat.CONSUMED;
+            }
+        });
+        ViewCompat.requestApplyInsets(targetView);
+    }
+
+    private void requestRefreshSafeAreaInsets() {
+        Window window = getWindow();
+        if (window == null) return;
+        View decorView = window.getDecorView();
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(true);
+            controller.setAppearanceLightNavigationBars(true);
+        }
+        View targetView = findViewById(android.R.id.content);
+        if (targetView == null) {
+            targetView = decorView;
+        }
+        if (targetView != null) {
+            ViewCompat.requestApplyInsets(targetView);
+        }
+        pushSafeAreaInsetsToWebView();
+    }
+
+    private static double roundSafeInsetDp(double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value) || value <= 0d) {
+            return 0d;
+        }
+        return Math.round(value * 100.0d) / 100.0d;
+    }
+
+    private JSONObject buildSafeAreaJson() {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("top", safeTopDp);
+            json.put("right", safeRightDp);
+            json.put("bottom", safeBottomDp);
+            json.put("left", safeLeftDp);
+            json.put("imeOpen", safeImeOpen);
+        } catch (Exception ignored) {
+            // Ignore JSON error
+        }
+        return json;
+    }
+
+    private void pushSafeAreaInsetsToWebView() {
+        final String payloadJson = buildSafeAreaJson().toString();
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (getBridge() == null || getBridge().getWebView() == null) return;
+                String quotedPayload = JSONObject.quote(payloadJson);
+                String js =
+                    "(function(){try{var p=JSON.parse(" + quotedPayload + ");"
+                        + "var root=document.documentElement;"
+                        + "if(root&&root.style){"
+                        + "root.style.setProperty('--android-safe-top',(Number(p.top)||0)+'px');"
+                        + "root.style.setProperty('--android-safe-right',(Number(p.right)||0)+'px');"
+                        + "root.style.setProperty('--android-safe-bottom',(Number(p.bottom)||0)+'px');"
+                        + "root.style.setProperty('--android-safe-left',(Number(p.left)||0)+'px');"
+                        + "if(p.imeOpen){root.classList.add('esmart-ime-open');}else{root.classList.remove('esmart-ime-open');}"
+                        + "}"
+                        + "window.__esmartAndroidSafeArea=p;"
+                        + "window.dispatchEvent(new CustomEvent('esmart-safe-area-change',{detail:p}));"
+                        + "}catch(e){}})();";
+                getBridge().getWebView().evaluateJavascript(js, null);
+            }
+        });
     }
 
     private SharedPreferences getSafPrefs() {
@@ -1648,6 +1795,11 @@ public class MainActivity extends BridgeActivity {
                     getBridge().getWebView().evaluateJavascript(js, null);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String getSafeAreaInsets() {
+            return buildSafeAreaJson().toString();
         }
 
         @JavascriptInterface

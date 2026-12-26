@@ -275,8 +275,8 @@ export const AppPopup: React.FC<AppPopupProps> = ({
 
   const outerLayoutClass =
     variant === 'sheet'
-      ? 'items-end sm:items-center p-0 sm:p-5 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]'
-      : 'items-center p-3 sm:p-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]';
+      ? 'items-end sm:items-center p-0 pt-[max(0.75rem,var(--safe-top))] pl-[var(--safe-left)] pr-[var(--safe-right)] sm:pt-[max(1.25rem,var(--safe-top))] sm:pb-[max(1.25rem,var(--safe-bottom))] sm:pl-[max(1.25rem,var(--safe-left))] sm:pr-[max(1.25rem,var(--safe-right))]'
+      : 'items-center pt-[max(0.75rem,var(--safe-top))] pb-[max(0.75rem,var(--safe-bottom))] pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] sm:pt-[max(1.25rem,var(--safe-top))] sm:pb-[max(1.25rem,var(--safe-bottom))] sm:pl-[max(1.25rem,var(--safe-left))] sm:pr-[max(1.25rem,var(--safe-right))]';
 
   const cardAnimation =
     variant === 'sheet'
@@ -288,11 +288,14 @@ export const AppPopup: React.FC<AppPopupProps> = ({
         : 'ios-popup-center-out';
 
   const centerMaxHeightClass =
-    'max-h-[min(88dvh,calc(100dvh-max(1.5rem,env(safe-area-inset-top)+env(safe-area-inset-bottom))))]';
+    'max-h-[min(88dvh,calc(100dvh-max(1.5rem,var(--safe-top)+var(--safe-bottom))))]';
+
+  const sheetMaxHeightClass =
+    'max-h-[min(90dvh,calc(100dvh-max(0.75rem,var(--safe-top))))]';
 
   const cardVariantClass =
     variant === 'sheet'
-      ? `w-full ${SIZE_CLASSES[size]} rounded-t-[28px] sm:rounded-[28px] max-h-[90dvh] ${
+      ? `w-full ${SIZE_CLASSES[size]} rounded-t-[28px] sm:rounded-[28px] ${sheetMaxHeightClass} ${
           isFlat
             ? 'bg-white dark:bg-[#1C1C1E]'
             : 'bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl'
@@ -469,7 +472,7 @@ export const AppPopup: React.FC<AppPopupProps> = ({
                   : 'bg-white/90 dark:bg-[#1C1C1E]/90 backdrop-blur-xl border-t border-black/[0.06] dark:border-white/[0.08]'
             } ${
               variant === 'sheet'
-                ? 'pb-[max(0.875rem,env(safe-area-inset-bottom))]'
+                ? 'pb-[max(0.875rem,var(--safe-bottom))]'
                 : ''
             }`}
           >

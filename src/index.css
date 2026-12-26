@@ -4,6 +4,14 @@
 @layer base {
   :root {
     color-scheme: light only;
+    --android-safe-top: 0px;
+    --android-safe-right: 0px;
+    --android-safe-bottom: 0px;
+    --android-safe-left: 0px;
+    --safe-top: max(env(safe-area-inset-top, 0px), var(--android-safe-top, 0px));
+    --safe-right: max(env(safe-area-inset-right, 0px), var(--android-safe-right, 0px));
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px));
+    --safe-left: max(env(safe-area-inset-left, 0px), var(--android-safe-left, 0px));
   }
 
   html,
@@ -21,10 +29,52 @@
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", 'Be Vietnam Pro', system-ui, sans-serif;
     background-color: #F2F2F7;
     color: #1C1C1E;
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
     -webkit-font-smoothing: antialiased;
   }
+}
+
+.esmart-header-safe {
+  padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+.esmart-banner-safe {
+  padding-left: calc(0.75rem + var(--safe-left));
+  padding-right: calc(0.75rem + var(--safe-right));
+}
+
+.esmart-main-safe {
+  padding-left: calc(0.75rem + var(--safe-left));
+  padding-right: calc(0.75rem + var(--safe-right));
+  padding-bottom: calc(5.25rem + var(--safe-bottom));
+}
+
+@media (min-width: 640px) {
+  .esmart-main-safe {
+    padding-left: calc(1.5rem + var(--safe-left));
+    padding-right: calc(1.5rem + var(--safe-right));
+  }
+}
+
+@media (min-width: 768px) {
+  .esmart-main-safe {
+    padding-bottom: calc(2rem + var(--safe-bottom));
+  }
+}
+
+.esmart-bottom-nav-safe {
+  padding-bottom: var(--safe-bottom);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+html.esmart-ime-open .esmart-bottom-nav-safe {
+  display: none !important;
+}
+
+html.esmart-ime-open .esmart-main-safe {
+  padding-bottom: 1.25rem;
 }
 
 .ios-glass {

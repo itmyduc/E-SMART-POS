@@ -503,7 +503,7 @@ export const BackupImagePreviewModal: React.FC<BackupImagePreviewModalProps> = (
                   }
                   className={
                     zoom === 1
-                      ? 'max-w-full max-h-[calc(100dvh-13rem)] w-auto h-auto object-contain rounded-xl bg-white shadow-xl select-none cursor-zoom-in'
+                      ? 'max-w-full max-h-[calc(100dvh-max(13rem,11rem+var(--safe-top)+var(--safe-bottom)))] w-auto h-auto object-contain rounded-xl bg-white shadow-xl select-none cursor-zoom-in'
                       : 'rounded-xl bg-white shadow-xl select-none cursor-zoom-out'
                   }
                 />
