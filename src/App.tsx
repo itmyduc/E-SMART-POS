@@ -1256,6 +1256,15 @@ export default function App() {
                   setReceipt(item);
                   navigateToTab('create');
                 }}
+                onShareReceipt={(item, channel) =>
+                  shareReceiptImage(
+                    channel,
+                    item,
+                    profile,
+                    paperWidth,
+                    paymentProfile
+                  )
+                }
                 onDeleteReceipt={(id) =>
                   setHistory((prev) => prev.filter((item) => item.id !== id))
                 }
@@ -1336,6 +1345,15 @@ export default function App() {
                 setReceipt(item);
                 navigateToTab('preview');
               }}
+              onShareReceipt={(item, channel) =>
+                shareReceiptImage(
+                  channel,
+                  item,
+                  profile,
+                  paperWidth,
+                  paymentProfile
+                )
+              }
               onDeleteReceipt={(id) =>
                 setHistory((prev) => prev.filter((item) => item.id !== id))
               }

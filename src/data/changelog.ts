@@ -7,10 +7,23 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.21';
-export const CURRENT_APP_BUILD_NUMBER = 32;
+export const CURRENT_APP_VERSION_NAME = '2.5.22';
+export const CURRENT_APP_BUILD_NUMBER = 33;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.22',
+    buildNumber: 33,
+    releaseDate: '2026-12-25',
+    title: 'Thiết kế lại giao diện Lịch sử hóa đơn, Popup Chi tiết hóa đơn & đồng bộ v2.5.22',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại toàn diện thẻ hóa đơn trong trang Lịch sử hóa đơn theo phong cách Card UI hiện đại với bo góc mềm mại, nền trắng xanh nhẹ, đổ bóng tinh tế, mã hóa đơn không bị cắt và khu vực lộ trình / người đi tách bạch.',
+      'Chuyển cửa sổ Chi tiết hóa đơn sang giao diện Popup (Modal) căn giữa với hiệu ứng kính mờ đồng nhất toàn hệ thống, hỗ trợ cuộn mượt bên trong và giữ nguyên 100% trường dữ liệu, nút Chia sẻ và In hóa đơn.',
+      'Tinh chỉnh đồng bộ icon ở mục Toàn thời gian, Biểu đồ cột và chuyển nhãn Sale/Free sang dạng icon nhận diện gọn gàng tối ưu cho màn hình điện thoại nhỏ.',
+      'Đóng gói đồng bộ WebAPK (PWA) cùng tài nguyên và cấu hình dự án Android lên v2.5.22 (Build 33), giữ cố định com.esmartpos.app.',
+    ],
+  },
   {
     versionName: '2.5.21',
     buildNumber: 32,

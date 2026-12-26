@@ -1759,8 +1759,8 @@ export interface ServerWebChannelVersionPayload {
 const VALID_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 function readBaseBuildMetadata(env: NodeJS.ProcessEnv = process.env) {
-  let versionName = '2.5.21';
-  let buildNumber = 32;
+  let versionName = '2.5.22';
+  let buildNumber = 33;
   let builtAt = '';
   let buildId = '';
 

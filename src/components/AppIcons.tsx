@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  BadgePercent,
   Banknote,
   BarChart3,
   Bluetooth,
@@ -10,14 +11,17 @@ import {
   Calendar,
   Camera,
   CameraOff,
+  Car,
   Check,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Code2,
   Copy,
+  DollarSign,
   Download,
   Eye,
   EyeOff,
@@ -26,7 +30,9 @@ import {
   FileJson,
   FileText,
   Filter,
+  Flag,
   FolderOpen,
+  Gift,
   Globe,
   HardDrive,
   History,
@@ -35,6 +41,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  Map as LucideMap,
   MapPin,
   Maximize2,
   MessageCircle,
@@ -240,7 +247,14 @@ export const IconPieChart = createAppIcon(PieChart, ICON_STROKE.default, 'IconPi
 export const IconBarChart = createAppIcon(BarChart3, ICON_STROKE.default, 'IconBarChart');
 export const IconTrend = createAppIcon(TrendingUp, ICON_STROKE.default, 'IconTrend');
 export const IconCalendar = createAppIcon(Calendar, ICON_STROKE.default, 'IconCalendar');
+export const IconClock = createAppIcon(Clock, ICON_STROKE.default, 'IconClock');
 export const IconRevenue = createAppIcon(Banknote, ICON_STROKE.default, 'IconRevenue');
+export const IconDollar = createAppIcon(DollarSign, ICON_STROKE.default, 'IconDollar');
+export const IconGift = createAppIcon(Gift, ICON_STROKE.default, 'IconGift');
+export const IconSale = createAppIcon(BadgePercent, ICON_STROKE.default, 'IconSale');
+export const IconCar = createAppIcon(Car, ICON_STROKE.default, 'IconCar');
+export const IconMap = createAppIcon(LucideMap, ICON_STROKE.default, 'IconMap');
+export const IconFlag = createAppIcon(Flag, ICON_STROKE.default, 'IconFlag');
 export const IconTrips = createAppIcon(Route, ICON_STROKE.default, 'IconTrips');
 
 // ---------------------------------------------------------------------------

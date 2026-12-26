@@ -3,11 +3,14 @@ import {
   IconBarChart,
   IconCalendar,
   IconClose,
+  IconDollar,
   IconDownload,
   IconFileImage,
   IconFileText,
   IconLoading,
+  IconMap,
   IconRevenue,
+  IconSale,
   IconTile,
   IconTrend,
   IconTrips,
@@ -189,16 +192,18 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5 shadow-sm">
       {/* Header: Title + Icon-Only Export Button */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <IconTile tone="brand" size="md">
             <IconBarChart className="w-4 h-4" />
           </IconTile>
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-slate-900 truncate">
+            <h3 className="text-sm font-semibold text-slate-900 leading-tight truncate">
               Biểu đồ cột
             </h3>
-            <p className="text-xs text-slate-500 truncate">{subtitleText}</p>
+            <p className="text-[11.5px] text-slate-500 leading-tight truncate mt-0.5">
+              {subtitleText}
+            </p>
           </div>
         </div>
 
@@ -375,35 +380,35 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
           type="button"
           onClick={() => setChartMode('revenue')}
           aria-pressed={chartMode === 'revenue'}
-          className={`min-h-[36px] px-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+          className={`min-h-[36px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium transition-colors flex items-center justify-center gap-1.5 leading-none whitespace-nowrap min-w-0 ${
             chartMode === 'revenue'
               ? 'bg-white text-[#007070] shadow-sm font-semibold'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <IconRevenue active={chartMode === 'revenue'} className="w-3.5 h-3.5" />
-          <span>Doanh thu</span>
+          <IconRevenue active={chartMode === 'revenue'} className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Doanh thu</span>
         </button>
 
         <button
           type="button"
           onClick={() => setChartMode('trips')}
           aria-pressed={chartMode === 'trips'}
-          className={`min-h-[36px] px-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+          className={`min-h-[36px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium transition-colors flex items-center justify-center gap-1.5 leading-none whitespace-nowrap min-w-0 ${
             chartMode === 'trips'
               ? 'bg-white text-[#007070] shadow-sm font-semibold'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <IconTrend active={chartMode === 'trips'} className="w-3.5 h-3.5" />
-          <span>Số chuyến</span>
+          <IconTrend active={chartMode === 'trips'} className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Số chuyến</span>
         </button>
 
         <button
           type="button"
           onClick={() => setChartMode('distance')}
           aria-pressed={chartMode === 'distance'}
-          className={`min-h-[36px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium transition-colors flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap min-w-0 ${
+          className={`min-h-[36px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium transition-colors flex items-center justify-center gap-1.5 leading-none whitespace-nowrap min-w-0 ${
             chartMode === 'distance'
               ? 'bg-white text-sky-700 shadow-sm font-semibold'
               : 'text-slate-600 hover:text-slate-900'
@@ -414,16 +419,16 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
         </button>
       </div>
 
-      {/* Period & Km vận doanh Highlight Bar */}
-      <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-1.5 text-slate-600 min-w-0">
-          <IconCalendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <span className="truncate font-medium text-slate-700">{periodLabel}</span>
+      {/* Period (Toàn thời gian) & Km vận doanh Highlight Bar */}
+      <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <div className="inline-flex items-center gap-1.5 text-slate-700 min-w-0 leading-none">
+          <IconCalendar className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+          <span className="truncate font-semibold leading-tight">{periodLabel}</span>
         </div>
 
-        <div className="flex items-center gap-1.5 tabular-nums shrink-0">
-          <IconTrips className="w-4 h-4 text-sky-600 shrink-0" />
-          <span className="text-slate-500">Km vận doanh:</span>
+        <div className="inline-flex items-center gap-1.5 tabular-nums shrink-0 leading-none">
+          <IconMap className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+          <span className="text-slate-500 hidden sm:inline">Km vận doanh:</span>
           <span
             data-testid="bar-report-total-km"
             className="font-bold text-sky-700"
@@ -447,9 +452,9 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
         <>
           {/* Active Selection Tooltip Banner */}
           {activeGroup && (
-            <div className="rounded-xl bg-teal-50/80 border border-teal-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <IconCalendar className="w-4 h-4 text-[#007070] shrink-0" />
+            <div className="rounded-xl bg-teal-50/80 border border-teal-200/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <IconCalendar className="w-3.5 h-3.5 text-[#007070] shrink-0" />
                 <span className="font-semibold text-slate-900 truncate">
                   {activeGroup.dayTitle}
                 </span>
@@ -458,15 +463,21 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
                   {activeGroup.totalDistanceKm.toFixed(1)} km)
                 </span>
               </div>
-              <div className="flex items-center gap-3 tabular-nums">
-                <span className="font-bold text-[#007070]">
-                  Thực nhận:{' '}
-                  {Math.round(activeGroup.totalReceived).toLocaleString('vi-VN')}đ
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#007070] leading-none">
+                  <IconDollar className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Thực nhận:{' '}
+                    {Math.round(activeGroup.totalReceived).toLocaleString('vi-VN')}đ
+                  </span>
                 </span>
                 {activeGroup.totalDiscount > 0 && (
-                  <span className="text-amber-700 font-medium">
-                    KM: -
-                    {Math.round(activeGroup.totalDiscount).toLocaleString('vi-VN')}đ
+                  <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium leading-none">
+                    <IconSale className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Giảm giá: -
+                      {Math.round(activeGroup.totalDiscount).toLocaleString('vi-VN')}đ
+                    </span>
                   </span>
                 )}
               </div>
@@ -634,34 +645,34 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
             </svg>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-3 min-w-0">
               {chartMode === 'revenue' && (
                 <>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#008080]" />
-                    Thực nhận
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap leading-none">
+                    <IconDollar className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+                    <span>Thực nhận</span>
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                    Khuyến mại
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap leading-none">
+                    <IconSale className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>Giảm giá</span>
                   </span>
                 </>
               )}
               {chartMode === 'trips' && (
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#008080]" />
-                  Số chuyến
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap leading-none">
+                  <IconTrend className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+                  <span>Số chuyến</span>
                 </span>
               )}
               {chartMode === 'distance' && (
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
-                  Km vận doanh (km)
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap leading-none">
+                  <IconMap className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                  <span>Km vận doanh (km)</span>
                 </span>
               )}
             </div>
-            <span className="truncate">Chạm cột để lọc</span>
+            <span className="truncate text-slate-400">Chạm cột để lọc</span>
           </div>
         </>
       )}

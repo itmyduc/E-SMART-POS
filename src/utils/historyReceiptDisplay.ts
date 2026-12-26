@@ -1,0 +1,190 @@
+import { ReceiptData } from '../types/receipt';
+import { parseVndAmount } from './vietqr';
+
+export type ReceiptPromoKind = 'free' | 'sale' | 'none';
+
+export interface ReceiptPromotionClassification {
+  kind: ReceiptPromoKind;
+  label: 'Free' | 'Sale' | null;
+  discountAmount: number;
+  totalPayAmount: number;
+  grossAmount: number;
+}
+
+const FREE_PROMO_KEYWORD_REGEX =
+  /(?:^|\b)(free|miễn\s*phí|mien\s*phi|ưu\s*đãi\s*0\s*đ|uu\s*dai\s*0\s*d|0đ\s*promo)(?:\b|$)/i;
+
+/**
+ * Classifies promotion status for receipt history display ONLY.
+ * Never mutates original receipt values or discount amounts.
+ *
+ * Rules:
+ * - Free: total pay is 0đ AND there is a discount / positive gross fare / explicit free keyword.
+ * - Sale: discount amount > 0 while remaining total pay > 0.
+ * - None: no applicable promotion (neither Free nor Sale is displayed).
+ */
+export function classifyReceiptPromotion(
+  item: Pick<
+    ReceiptData,
+    | 'total_pay_display'
+    | 'discount_display'
+    | 'base_fee_display'
+    | 'addons_fee_display'
+    | 'surcharge_fee_display'
+  >
+): ReceiptPromotionClassification {
+  const totalPayAmount = parseVndAmount(item.total_pay_display);
+  const discountAmount = parseVndAmount(item.discount_display);
+  const baseFee = parseVndAmount(item.base_fee_display);
+  const addons = parseVndAmount(item.addons_fee_display);
+  const surcharge = parseVndAmount(item.surcharge_fee_display);
+  const grossAmount = Math.max(
+    baseFee + addons + surcharge,
+    totalPayAmount + discountAmount
+  );
+
+  const combinedText = (item.discount_display || '').trim();
+  const hasExplicitFreeKeyword = FREE_PROMO_KEYWORD_REGEX.test(combinedText);
+
+  if (
+    totalPayAmount === 0 &&
+    (discountAmount > 0 || grossAmount > 0 || hasExplicitFreeKeyword)
+  ) {
+    return {
+      kind: 'free',
+      label: 'Free',
+      discountAmount,
+      totalPayAmount,
+      grossAmount,
+    };
+  }
+
+  if (discountAmount > 0 && totalPayAmount > 0) {
+    return {
+      kind: 'sale',
+      label: 'Sale',
+      discountAmount,
+      totalPayAmount,
+      grossAmount,
+    };
+  }
+
+  return {
+    kind: 'none',
+    label: null,
+    discountAmount,
+    totalPayAmount,
+    grossAmount,
+  };
+}
+
+/**
+ * Classifies aggregated discount promotion for a summary or day group.
+ */
+export function classifySummaryPromotion(
+  totalReceived: number,
+  totalDiscount: number
+): 'free' | 'sale' | 'none' {
+  if (totalDiscount <= 0) return 'none';
+  if (totalReceived === 0) return 'free';
+  return 'sale';
+}
+
+export interface ReceiptDateTimeParts {
+  dateLabel: string;
+  timeLabel: string;
+  rawDisplay: string;
+}
+
+/**
+ * Extracts clean date and time labels from `printed_at` or `created_at_iso`
+ * without altering the stored receipt record.
+ */
+export function splitReceiptDateTime(
+  item: Pick<ReceiptData, 'printed_at' | 'created_at_iso'>
+): ReceiptDateTimeParts {
+  const printed = (item.printed_at || '').trim();
+  if (printed) {
+    // Format: DD/MM/YYYY HH:mm or YYYY-MM-DD HH:mm
+    const match = printed.match(
+      /^(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{1,2}-\d{1,2})(?:[\sT]+(\d{1,2}:\d{2}(?::\d{2})?))?/
+    );
+    if (match) {
+      let datePart = match[1];
+      if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(datePart)) {
+        const [y, m, d] = datePart.split('-');
+        datePart = `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
+      }
+      const timePart = match[2] ? match[2].slice(0, 5) : '--:--';
+      return {
+        dateLabel: datePart,
+        timeLabel: timePart,
+        rawDisplay: printed,
+      };
+    }
+
+    // Time-only fallback like "14:25"
+    const timeOnly = printed.match(/(\d{1,2}:\d{2})/);
+    if (timeOnly) {
+      return {
+        dateLabel: '--/--',
+        timeLabel: timeOnly[1],
+        rawDisplay: printed,
+      };
+    }
+  }
+
+  if (item.created_at_iso) {
+    const parsed = new Date(item.created_at_iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      const dd = String(parsed.getDate()).padStart(2, '0');
+      const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+      const yyyy = parsed.getFullYear();
+      const hh = String(parsed.getHours()).padStart(2, '0');
+      const min = String(parsed.getMinutes()).padStart(2, '0');
+      return {
+        dateLabel: `${dd}/${mm}/${yyyy}`,
+        timeLabel: `${hh}:${min}`,
+        rawDisplay: `${dd}/${mm}/${yyyy} ${hh}:${min}`,
+      };
+    }
+  }
+
+  return {
+    dateLabel: '--/--',
+    timeLabel: '--:--',
+    rawDisplay: 'Chưa rõ thời gian',
+  };
+}
+
+export type ReceiptValidityStatus = 'success' | 'warning';
+
+/**
+ * Determines whether a stored receipt has complete key display fields
+ * (`success` / Thành công) or missing critical fields (`warning` / Thất bại).
+ */
+export function getReceiptValidityStatus(
+  item: Pick<
+    ReceiptData,
+    'total_pay_display' | 'order_id' | 'pickup' | 'dropoff' | 'printed_at' | 'created_at_iso'
+  >
+): ReceiptValidityStatus {
+  const hasAmount = Boolean((item.total_pay_display || '').trim());
+  const hasIdentityOrRoute = Boolean(
+    (item.order_id || '').trim() ||
+      (item.pickup || '').trim() ||
+      (item.dropoff || '').trim()
+  );
+  const hasTime = Boolean(
+    (item.printed_at || '').trim() || (item.created_at_iso || '').trim()
+  );
+
+  if (hasAmount && hasIdentityOrRoute && hasTime) {
+    return 'success';
+  }
+  return 'warning';
+}
+
+export function formatVndCompact(amount: number): string {
+  return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
+}
