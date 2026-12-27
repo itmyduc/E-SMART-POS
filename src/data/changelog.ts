@@ -7,10 +7,22 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.31';
-export const CURRENT_APP_BUILD_NUMBER = 42;
+export const CURRENT_APP_VERSION_NAME = '2.5.32';
+export const CURRENT_APP_BUILD_NUMBER = 43;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.32',
+    buildNumber: 43,
+    releaseDate: '2026-12-27',
+    title: 'Bổ sung nút thêm nhanh người đi vào hóa đơn & đóng gói đồng bộ (v2.5.32)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Bổ sung nút icon thêm nhanh người đi ngay cạnh khu vực thao tác trên từng hóa đơn trong trang Lịch sử hóa đơn, giữ nguyên toàn bộ bố cục và các nút hiện tại.',
+      'Khi chạm icon, mở Popup iOS căn giữa màn hình cho phép chọn trực tiếp người đi từ Danh bạ hoặc nhập nhanh tên kèm số điện thoại/ghi chú người đi mới để liên kết ngay vào đúng hóa đơn mà không tạo trùng lặp.',
+      'Đóng gói cập nhật đồng bộ Web, PWA (WebAPK) và dự án Android APK lên phiên bản v2.5.32 (Build 43), giữ nguyên mã gói com.esmartpos.app.',
+    ],
+  },
   {
     versionName: '2.5.31',
     buildNumber: 42,

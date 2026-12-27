@@ -357,6 +357,12 @@ test('HistoryPanel & RevenueChart enforce icon+text for Toàn thời gian / Bi�
       source.includes('{hasPassenger && ('),
     'HistoryPanel must render compact icon toggle only when hasPassenger is true and expand smoothly via apk-accordion'
   );
+  assert.ok(
+    source.includes('openQuickAssignPassenger') &&
+      source.includes('<IconUserPlus') &&
+      source.includes('<AssignPassengerModal'),
+    'HistoryPanel must render compact IconUserPlus quick-add button wired to AssignPassengerModal'
+  );
 });
 
 test('resolveReceiptPassengerDisplay handles empty, name-only, and linked phone+note passengers safely', () => {

@@ -28,6 +28,7 @@ import {
   IconSuccess,
   IconUser,
   IconUserCheck,
+  IconUserPlus,
   IconUsers,
   IconWarning,
 } from './AppIcons';
@@ -54,6 +55,7 @@ import {
   splitReceiptDateTime,
 } from '../utils/historyReceiptDisplay';
 import type { ShareTargetChannel } from '../utils/thermalPrinter';
+import { AssignPassengerModal } from './AssignPassengerModal';
 import { PassengerDirectoryModal } from './PassengerDirectoryModal';
 import { DaySummary, RevenueChart } from './RevenueChart';
 import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
@@ -260,6 +262,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   const [directoryPickReceiptId, setDirectoryPickReceiptId] = useState<
     string | null
   >(null);
+  const [quickAssignReceiptId, setQuickAssignReceiptId] = useState<
+    string | null
+  >(null);
 
   const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
   const [expandedPassengerIds, setExpandedPassengerIds] = useState<Set<string>>(
@@ -347,6 +352,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     [directoryPickReceiptId, history]
   );
 
+  const quickAssignTarget = useMemo(
+    () =>
+      quickAssignReceiptId
+        ? history.find((item) => item.id === quickAssignReceiptId) || null
+        : null,
+    [quickAssignReceiptId, history]
+  );
+
   const openDirectoryForFilter = () => {
     setDirectoryPickReceiptId(null);
     setDirectoryOpen(true);
@@ -357,6 +370,12 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     setPassengerError(null);
     setDirectoryPickReceiptId(receiptId);
     setDirectoryOpen(true);
+  };
+
+  const openQuickAssignPassenger = (receiptId: string) => {
+    setEditingReceiptId(null);
+    setPassengerError(null);
+    setQuickAssignReceiptId(receiptId);
   };
 
   const startInlinePassengerEdit = (item: ReceiptData) => {
@@ -1213,34 +1232,59 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                               </button>
                             </div>
 
-                            {hasPassenger && (
+                            <div className="flex items-center gap-2 shrink-0">
+                              {hasPassenger && (
+                                <button
+                                  type="button"
+                                  onClick={() => togglePassengerExpanded(item.id)}
+                                  aria-expanded={isPassengerExpanded}
+                                  aria-label={
+                                    isPassengerExpanded
+                                      ? 'Thu gọn thông tin người đi'
+                                      : 'Xem thông tin người đi'
+                                  }
+                                  title={
+                                    isPassengerExpanded
+                                      ? 'Thu gọn thông tin người đi'
+                                      : 'Thông tin người đi'
+                                  }
+                                  className={`relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 active:scale-90 before:content-[''] before:absolute before:-inset-1.5 ${
+                                    isPassengerExpanded
+                                      ? 'bg-[#008080] text-white shadow-[0_2px_8px_rgba(0,128,128,0.28)]'
+                                      : 'bg-teal-50/95 text-[#007070] hover:bg-teal-100/90'
+                                  }`}
+                                >
+                                  {isPassengerExpanded ? (
+                                    <IconUserCheck className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <IconUser className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
+
                               <button
                                 type="button"
-                                onClick={() => togglePassengerExpanded(item.id)}
-                                aria-expanded={isPassengerExpanded}
+                                onClick={() => openQuickAssignPassenger(item.id)}
                                 aria-label={
-                                  isPassengerExpanded
-                                    ? 'Thu gọn thông tin người đi'
-                                    : 'Xem thông tin người đi'
+                                  hasPassenger
+                                    ? `Đổi hoặc thêm nhanh người đi cho hóa đơn ${item.order_id || ''}`
+                                    : `Thêm nhanh người đi vào hóa đơn ${item.order_id || ''}`
                                 }
                                 title={
-                                  isPassengerExpanded
-                                    ? 'Thu gọn thông tin người đi'
-                                    : 'Thông tin người đi'
+                                  hasPassenger
+                                    ? 'Đổi / thêm nhanh người đi'
+                                    : 'Thêm nhanh người đi'
                                 }
-                                className={`relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 active:scale-90 before:content-[''] before:absolute before:-inset-2 ${
-                                  isPassengerExpanded
-                                    ? 'bg-[#008080] text-white shadow-[0_2px_8px_rgba(0,128,128,0.28)]'
-                                    : 'bg-teal-50/95 text-[#007070] hover:bg-teal-100/90'
+                                data-quick-assign-passenger={item.id}
+                                className={`relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 active:scale-90 before:content-[''] before:absolute before:-inset-1.5 border ${
+                                  hasPassenger
+                                    ? 'bg-slate-100/90 border-slate-200/70 text-slate-600 hover:bg-teal-50 hover:text-[#007070] hover:border-teal-200/70'
+                                    : 'bg-teal-50/95 border-teal-200/70 text-[#007070] hover:bg-teal-100/90'
                                 }`}
                               >
-                                {isPassengerExpanded ? (
-                                  <IconUserCheck className="w-3.5 h-3.5" />
-                                ) : (
-                                  <IconUser className="w-3.5 h-3.5" />
-                                )}
+                                <IconUserPlus className="w-3.5 h-3.5" />
                               </button>
-                            )}
+                            </div>
                           </div>
 
                           {/* Smooth Expandable Passenger Details Drawer (0px height & margin when collapsed) */}
@@ -1560,6 +1604,30 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             entry ? { id: entry.id, name: entry.name } : null
           )
         }
+      />
+
+      {/* Quick Assign / Add Passenger Popup */}
+      <AssignPassengerModal
+        receipt={quickAssignTarget}
+        passengers={passengers}
+        onClose={() => setQuickAssignReceiptId(null)}
+        onAddPassenger={onAddPassenger}
+        onAssign={(receiptId, passenger) => {
+          onAssignReceiptPassenger(receiptId, passenger);
+          showToast(
+            'success',
+            passenger?.name
+              ? `Đã gắn "${passenger.name}" vào hóa đơn.`
+              : 'Đã gỡ người đi khỏi hóa đơn.'
+          );
+        }}
+        onOpenDirectory={() => {
+          if (quickAssignTarget) {
+            openDirectoryForReceipt(quickAssignTarget.id);
+          } else {
+            openDirectoryForFilter();
+          }
+        }}
       />
 
       {/* Receipt Detail Popup (Centered Modal matching system-wide AppPopup style; Read-Only) */}

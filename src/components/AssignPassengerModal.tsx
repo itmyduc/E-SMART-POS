@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   IconCheck,
   IconClose,
+  IconPhone,
   IconSearch,
   IconUser,
   IconUserPlus,
@@ -37,14 +38,26 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
   onOpenDirectory,
 }) => {
   const [nameInput, setNameInput] = useState('');
+  const [noteInput, setNoteInput] = useState('');
   const [saveToDirectory, setSaveToDirectory] = useState(true);
   const [inputError, setInputError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!receipt) return;
     setNameInput(receipt.passengerName || '');
+    setNoteInput('');
     setInputError(null);
+    submittingRef.current = false;
   }, [receipt]);
+
+  const exactExistingPassenger = useMemo(() => {
+    const key = normalizePassengerKey(nameInput);
+    if (!key) return null;
+    return (
+      passengers.find((p) => normalizePassengerKey(p.name) === key) || null
+    );
+  }, [passengers, nameInput]);
 
   const filteredPassengers = useMemo(() => {
     const key = normalizePassengerKey(nameInput);
@@ -61,13 +74,14 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
 
   const handleManualAssign = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!receipt) return;
+    if (!receipt || submittingRef.current) return;
     const check = validatePassengerName(nameInput);
     if (!check.ok) {
       setInputError(check.error);
       return;
     }
 
+    submittingRef.current = true;
     const existing = passengers.find(
       (p) => normalizePassengerKey(p.name) === normalizePassengerKey(check.cleaned)
     );
@@ -79,7 +93,10 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
     }
 
     if (saveToDirectory) {
-      const created = onAddPassenger(check.cleaned);
+      const created = onAddPassenger(
+        check.cleaned,
+        noteInput.trim() || undefined
+      );
       onAssign(receipt.id, { id: created.id, name: created.name });
     } else {
       onAssign(receipt.id, { name: check.cleaned });
@@ -88,13 +105,15 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
   };
 
   const handlePickExisting = (entry: PassengerEntry) => {
-    if (!receipt) return;
+    if (!receipt || submittingRef.current) return;
+    submittingRef.current = true;
     onAssign(receipt.id, { id: entry.id, name: entry.name });
     onClose();
   };
 
   const handleClearAssignment = () => {
-    if (!receipt) return;
+    if (!receipt || submittingRef.current) return;
+    submittingRef.current = true;
     onAssign(receipt.id, null);
     onClose();
   };
@@ -195,6 +214,21 @@ export const AssignPassengerModal: React.FC<AssignPassengerModalProps> = ({
             />
             <span>Tự động lưu tên mới vào Danh bạ để chọn nhanh lần sau</span>
           </label>
+
+          {saveToDirectory && nameInput.trim().length > 0 && !exactExistingPassenger && (
+            <div className="relative">
+              <IconPhone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+                placeholder="Số điện thoại hoặc ghi chú (tùy chọn)..."
+                aria-label="Số điện thoại hoặc ghi chú người đi"
+                maxLength={120}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50/80 dark:bg-white/5 pl-9 pr-3 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080] focus:bg-white"
+              />
+            </div>
+          )}
 
           {inputError && (
             <p role="alert" className="text-xs font-medium text-red-600 px-0.5">
