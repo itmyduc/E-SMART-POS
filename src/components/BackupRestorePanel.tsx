@@ -2,6 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackupImagePreviewModal } from './BackupImagePreviewModal';
 import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
 import {
+  type AppIconComponent,
+  IconArchive,
+  IconCalendar,
+  IconCalendarClock,
+  IconCalendarRange,
+  IconCalendarWeek,
   IconCheck,
   IconCheckSquare,
   IconChevronDown,
@@ -15,6 +21,7 @@ import {
   IconFileImage,
   IconFileJson,
   IconFolder,
+  IconHistory,
   IconInfo,
   IconLoading,
   IconLock,
@@ -26,6 +33,7 @@ import {
   IconSquare,
   IconStorage,
   IconSuccess,
+  IconSun,
   IconTile,
   IconUpload,
   IconWarning,
@@ -1580,46 +1588,121 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         {/* Chu kỳ & Số bản lưu giữ */}
         <div className="px-4 py-3.5 sm:px-5 space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-[#6E6E73] whitespace-nowrap shrink-0">
-              Chu kỳ
+            <span
+              role="img"
+              aria-label="Chu kỳ sao lưu"
+              title="Chu kỳ sao lưu"
+              className="inline-flex shrink-0"
+            >
+              <IconTile tone="brand" size="md" flat className="rounded-[11px]">
+                <IconCalendarClock className="w-[17px] h-[17px]" />
+              </IconTile>
             </span>
-            <div className="grid grid-cols-4 gap-1 p-1 rounded-[12px] bg-[#F2F2F7] w-full max-w-[270px]">
-              {([1, 3, 7, 30] as BackupIntervalDays[]).map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  onClick={() => handleSelectInterval(days)}
-                  className={`min-h-[34px] rounded-[9px] text-[11.5px] font-semibold transition-all duration-150 whitespace-nowrap tabular-nums active:scale-[0.96] ${
-                    backupSettings.intervalDays === days
-                      ? 'bg-white text-[#007070] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                      : 'text-[#6E6E73] hover:text-[#1C1C1E]'
-                  }`}
-                >
-                  {days}n
-                </button>
-              ))}
+            <div
+              role="group"
+              aria-label="Chu kỳ sao lưu tự động"
+              className="grid grid-cols-4 gap-1.5 p-1 rounded-[14px] bg-[#F2F2F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.08] flex-1 max-w-[292px]"
+            >
+              {(
+                [
+                  { days: 1, label: '1 ngày', Icon: IconSun },
+                  { days: 3, label: '3 ngày', Icon: IconCalendarRange },
+                  { days: 7, label: '7 ngày', Icon: IconCalendarWeek },
+                  { days: 30, label: '30 ngày', Icon: IconCalendar },
+                ] as {
+                  days: BackupIntervalDays;
+                  label: string;
+                  Icon: AppIconComponent;
+                }[]
+              ).map(({ days, label, Icon }) => {
+                const isSelected = backupSettings.intervalDays === days;
+                return (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => handleSelectInterval(days)}
+                    aria-label={`Chu kỳ ${label}`}
+                    aria-pressed={isSelected}
+                    title={label}
+                    data-backup-interval={days}
+                    className={`relative min-h-[46px] rounded-[11px] px-1 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all duration-200 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]/50 ${
+                      isSelected
+                        ? 'bg-teal-50 dark:bg-teal-500/20 text-[#007070] dark:text-teal-300 border border-[#008080]/30 dark:border-teal-400/40 shadow-[0_1px_4px_rgba(0,128,128,0.14)]'
+                        : 'bg-white/75 dark:bg-white/[0.04] text-[#6E6E73] dark:text-slate-400 border border-transparent hover:bg-white dark:hover:bg-white/[0.09] hover:text-[#1C1C1E] dark:hover:text-white'
+                    }`}
+                  >
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#008080] dark:bg-teal-300"
+                      />
+                    )}
+                    <Icon
+                      active={isSelected}
+                      className={`w-[15px] h-[15px] transition-transform duration-200 ${
+                        isSelected ? 'scale-105' : ''
+                      }`}
+                    />
+                    <span className="text-[11px] font-bold leading-none tabular-nums">
+                      {days}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-[#6E6E73] whitespace-nowrap shrink-0">
-              Lưu giữ
+            <span
+              role="img"
+              aria-label="Số lượng bản sao lưu lưu giữ"
+              title="Số lượng bản sao lưu lưu giữ"
+              className="inline-flex shrink-0"
+            >
+              <IconTile tone="sky" size="md" flat className="rounded-[11px]">
+                <IconHistory className="w-[17px] h-[17px]" />
+              </IconTile>
             </span>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-[12px] bg-[#F2F2F7] w-full max-w-[270px]">
-              {([7, 15, 30] as BackupRetentionCount[]).map((cnt) => (
-                <button
-                  key={cnt}
-                  type="button"
-                  onClick={() => handleSelectRetention(cnt)}
-                  className={`min-h-[34px] rounded-[9px] text-[11.5px] font-semibold transition-all duration-150 whitespace-nowrap tabular-nums active:scale-[0.96] ${
-                    backupSettings.retentionCount === cnt
-                      ? 'bg-white text-[#007070] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                      : 'text-[#6E6E73] hover:text-[#1C1C1E]'
-                  }`}
-                >
-                  {cnt} bản
-                </button>
-              ))}
+            <div
+              role="group"
+              aria-label="Số lượng bản sao lưu lưu giữ"
+              className="grid grid-cols-3 gap-1.5 p-1 rounded-[14px] bg-[#F2F2F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.08] flex-1 max-w-[292px]"
+            >
+              {([7, 15, 30] as BackupRetentionCount[]).map((cnt) => {
+                const isSelected = backupSettings.retentionCount === cnt;
+                return (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => handleSelectRetention(cnt)}
+                    aria-label={`Lưu giữ ${cnt} bản sao lưu`}
+                    aria-pressed={isSelected}
+                    title={`${cnt} bản sao lưu`}
+                    data-backup-retention={cnt}
+                    className={`relative min-h-[46px] rounded-[11px] px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all duration-200 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]/50 ${
+                      isSelected
+                        ? 'bg-teal-50 dark:bg-teal-500/20 text-[#007070] dark:text-teal-300 border border-[#008080]/30 dark:border-teal-400/40 shadow-[0_1px_4px_rgba(0,128,128,0.14)]'
+                        : 'bg-white/75 dark:bg-white/[0.04] text-[#6E6E73] dark:text-slate-400 border border-transparent hover:bg-white dark:hover:bg-white/[0.09] hover:text-[#1C1C1E] dark:hover:text-white'
+                    }`}
+                  >
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#008080] dark:bg-teal-300"
+                      />
+                    )}
+                    <IconArchive
+                      active={isSelected}
+                      className={`w-[15px] h-[15px] transition-transform duration-200 ${
+                        isSelected ? 'scale-105' : ''
+                      }`}
+                    />
+                    <span className="text-[11px] font-bold leading-none tabular-nums">
+                      {cnt}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

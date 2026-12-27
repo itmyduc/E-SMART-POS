@@ -3,8 +3,14 @@ import { BRAND_COLORS, BRAND_NAME, drawBrandEmblemOnCanvas } from './brandLogo';
 import { getAndroidBridge } from './thermalPrinter';
 import { parseVndAmount } from './vietqr';
 
+import {
+  buildBarChartPassengerCsv,
+  PassengerReportSortBy,
+  PassengerReportSummary,
+} from './passengerReport';
+
 export type AnalyticsPeriod = 'day' | 'week' | 'month' | 'year' | 'all' | 'custom';
-export type BarChartPeriod = 'day' | 'week' | 'month' | 'year' | 'all';
+export type BarChartPeriod = AnalyticsPeriod;
 export type BarChartMode = 'revenue' | 'trips' | 'distance';
 export type AnalyticsDimension =
   | 'revenue_structure'
@@ -26,7 +32,7 @@ export interface BarChartDayItem {
 }
 
 export interface BarChartExportParams {
-  format: 'png' | 'pdf';
+  format: 'png' | 'pdf' | 'csv';
   chartMode: BarChartMode;
   periodLabel: string;
   dayItems: BarChartDayItem[];
@@ -37,6 +43,9 @@ export interface BarChartExportParams {
     tripCount: number;
     totalDistanceKm: number;
   };
+  passengerReport?: PassengerReportSummary;
+  sortBy?: PassengerReportSortBy;
+  activePassengerFilterName?: string | null;
 }
 
 export interface AnalyticsGroupItem {
@@ -357,9 +366,11 @@ function filterByWindow(
 
 export function filterByBarChartPeriod(
   items: ReceiptData[],
-  period: BarChartPeriod
+  period: BarChartPeriod,
+  customStart = '',
+  customEnd = ''
 ): { filtered: ReceiptData[]; periodLabel: string } {
-  const win = resolvePeriodWindows(period, '', '');
+  const win = resolvePeriodWindows(period, customStart, customEnd);
   const filtered = filterByWindow(items, win.currentStart, win.currentEnd);
   return {
     filtered,
@@ -986,30 +997,24 @@ function triggerDownloadBlob(blob: Blob, fileName: string) {
 }
 
 /**
- * Builds a minimal, standards-compliant single-page A4 PDF (v1.4)
- * embedding a high-DPI JPEG image XObject via /DCTDecode.
- * Works 100% offline with zero external libraries.
+ * Builds a standards-compliant multi-page A4 PDF (v1.4) embedding one high-DPI
+ * JPEG image XObject per page via /DCTDecode. Works 100% offline.
  */
-function buildPdfFromJpegBytes(
-  jpegBytes: Uint8Array,
-  imgWidth: number,
-  imgHeight: number
+function buildMultiPagePdfFromJpegPages(
+  pages: Array<{
+    jpegBytes: Uint8Array;
+    imgWidth: number;
+    imgHeight: number;
+  }>
 ): Blob {
-  // A4 portrait dimensions in points (72 dpi): 595.28 x 841.89
+  const safePages = pages.length > 0 ? pages : [];
   const pageW = 595;
   const pageH = 842;
-  const margin = 24;
+  const margin = 22;
   const availW = pageW - margin * 2;
   const availH = pageH - margin * 2;
-  const scale = Math.min(availW / imgWidth, availH / imgHeight);
-  const drawW = (imgWidth * scale).toFixed(2);
-  const drawH = (imgHeight * scale).toFixed(2);
-  const drawX = ((pageW - Number(drawW)) / 2).toFixed(2);
-  const drawY = ((pageH - Number(drawH)) / 2).toFixed(2);
 
   const enc = new TextEncoder();
-  const contentStr = `q\n${drawW} 0 0 ${drawH} ${drawX} ${drawY} cm\n/Im0 Do\nQ\n`;
-
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [0];
   let byteLen = 0;
@@ -1029,25 +1034,41 @@ function buildPdfFromJpegBytes(
   offsets.push(byteLen);
   pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
 
-  offsets.push(byteLen);
-  pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
-
+  const kidRefs = safePages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
   offsets.push(byteLen);
   pushStr(
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+    `2 0 obj\n<< /Type /Pages /Kids [${kidRefs}] /Count ${safePages.length} >>\nendobj\n`
   );
 
-  offsets.push(byteLen);
-  pushStr(
-    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgWidth} /Height ${imgHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
-  );
-  pushBytes(jpegBytes);
-  pushStr('\nendstream\nendobj\n');
+  safePages.forEach((p, idx) => {
+    const pageObjId = 3 + idx * 3;
+    const imgObjId = 4 + idx * 3;
+    const contentObjId = 5 + idx * 3;
 
-  offsets.push(byteLen);
-  pushStr(
-    `5 0 obj\n<< /Length ${contentStr.length} >>\nstream\n${contentStr}endstream\nendobj\n`
-  );
+    const scale = Math.min(availW / p.imgWidth, availH / p.imgHeight);
+    const drawW = (p.imgWidth * scale).toFixed(2);
+    const drawH = (p.imgHeight * scale).toFixed(2);
+    const drawX = ((pageW - Number(drawW)) / 2).toFixed(2);
+    const drawY = ((pageH - Number(drawH)) / 2).toFixed(2);
+    const contentStr = `q\n${drawW} 0 0 ${drawH} ${drawX} ${drawY} cm\n/Im0 Do\nQ\n`;
+
+    offsets.push(byteLen);
+    pushStr(
+      `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 ${imgObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+    );
+
+    offsets.push(byteLen);
+    pushStr(
+      `${imgObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.imgWidth} /Height ${p.imgHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpegBytes.length} >>\nstream\n`
+    );
+    pushBytes(p.jpegBytes);
+    pushStr('\nendstream\nendobj\n');
+
+    offsets.push(byteLen);
+    pushStr(
+      `${contentObjId} 0 obj\n<< /Length ${contentStr.length} >>\nstream\n${contentStr}endstream\nendobj\n`
+    );
+  });
 
   const xrefOffset = byteLen;
   pushStr(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
@@ -1059,6 +1080,14 @@ function buildPdfFromJpegBytes(
   );
 
   return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
+}
+
+function buildPdfFromJpegBytes(
+  jpegBytes: Uint8Array,
+  imgWidth: number,
+  imgHeight: number
+): Blob {
+  return buildMultiPagePdfFromJpegPages([{ jpegBytes, imgWidth, imgHeight }]);
 }
 
 export async function exportAnalyticsReport(params: {
@@ -1231,16 +1260,86 @@ function formatKmAxis(km: number): string {
   return `${km.toFixed(1)} km`;
 }
 
-function renderBarChartReportCanvas(
+function wrapCanvasTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines = 2
+): string[] {
+  const cleaned = (text || '---').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return ['---'];
+  const words = cleaned.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) {
+        lines.push(current);
+        current = word;
+      } else {
+        // Long unbroken token
+        let clipped = word;
+        while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+          clipped = clipped.slice(0, -1);
+        }
+        lines.push(`${clipped}…`);
+        current = '';
+      }
+      if (lines.length >= maxLines) {
+        if (current) {
+          let last = lines[maxLines - 1];
+          while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+            last = last.slice(0, -1);
+          }
+          lines[maxLines - 1] = last.endsWith('…') ? last : `${last}…`;
+        }
+        return lines;
+      }
+    }
+  }
+
+  if (current) {
+    lines.push(current);
+  }
+  return lines.slice(0, maxLines);
+}
+
+function fitCanvasSingleLine(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  const str = (text || '').trim();
+  if (!str) return '';
+  if (ctx.measureText(str).width <= maxWidth) return str;
+  let clipped = str;
+  while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+    clipped = clipped.slice(0, -1);
+  }
+  return `${clipped}…`;
+}
+
+function renderBarChartReportPages(
   params: BarChartExportParams
-): HTMLCanvasElement {
-  const { chartMode, periodLabel, dayItems, summary } = params;
+): HTMLCanvasElement[] {
+  const {
+    chartMode,
+    periodLabel,
+    dayItems,
+    summary,
+    passengerReport,
+    sortBy = 'trips',
+    activePassengerFilterName,
+  } = params;
+
   const width = 1240;
-  const height = 1754;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const pageHeight = 1754;
+  const contentBottom = pageHeight - 92;
 
   const bg = '#FFFFFF';
   const surface = '#F8FAFC';
@@ -1252,62 +1351,132 @@ function renderBarChartReportCanvas(
   const distanceAccent = '#0284C7';
   const amber = '#F59E0B';
 
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
-
-  // Top accent strip
-  ctx.fillStyle = BRAND_COLORS.primaryStart;
-  ctx.fillRect(0, 0, width, 10);
-
-  // Header
-  drawBrandEmblemOnCanvas(ctx, 64, 42, 40, { withTile: true });
-
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = accentDark;
-  ctx.font = 'bold 22px sans-serif';
-  ctx.fillText(`${BRAND_NAME} · BÁO CÁO VẬN HÀNH`, 118, 48);
-
-  ctx.fillStyle = textMain;
-  ctx.font = 'bold 40px sans-serif';
-  ctx.fillText('Báo cáo biểu đồ hình cột', 64, 96);
-
-  ctx.fillStyle = textMuted;
-  ctx.font = '21px sans-serif';
   const nowStr = new Date().toLocaleString('vi-VN');
-  ctx.fillText(
-    `Thời gian: ${periodLabel}   ·   Biểu đồ: ${BAR_MODE_TITLES[chartMode]}   ·   Xuất: ${nowStr}`,
+  const pages: HTMLCanvasElement[] = [];
+  let canvas: HTMLCanvasElement;
+  let ctx: CanvasRenderingContext2D;
+  let cursorY = 0;
+
+  const openPage = (isFirstPage: boolean) => {
+    canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = pageHeight;
+    ctx = canvas.getContext('2d')!;
+    pages.push(canvas);
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, pageHeight);
+
+    ctx.fillStyle = BRAND_COLORS.primaryStart;
+    ctx.fillRect(0, 0, width, 10);
+
+    if (!isFirstPage) {
+      drawBrandEmblemOnCanvas(ctx, 64, 30, 28, { withTile: true });
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = accentDark;
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText(
+        `${BRAND_NAME} · BÁO CÁO BIỂU ĐỒ & CHI TIẾT NGƯỜI ĐI`,
+        104,
+        35
+      );
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = textMuted;
+      ctx.font = '17px sans-serif';
+      ctx.fillText(
+        fitCanvasSingleLine(ctx, `Kỳ: ${periodLabel}`, 440),
+        width - 64,
+        36
+      );
+
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(64, 72);
+      ctx.lineTo(width - 64, 72);
+      ctx.stroke();
+
+      cursorY = 90;
+    } else {
+      cursorY = 42;
+    }
+  };
+
+  const ensureSpace = (needed: number, onNewPage?: () => void) => {
+    if (cursorY + needed > contentBottom) {
+      openPage(false);
+      onNewPage?.();
+    }
+  };
+
+  // --- PAGE 1 HEADER & CHART OVERVIEW ---
+  openPage(true);
+
+  drawBrandEmblemOnCanvas(ctx!, 64, 42, 40, { withTile: true });
+
+  ctx!.textBaseline = 'top';
+  ctx!.textAlign = 'left';
+  ctx!.fillStyle = accentDark;
+  ctx!.font = 'bold 22px sans-serif';
+  ctx!.fillText(`${BRAND_NAME} · BÁO CÁO VẬN HÀNH & NGƯỜI ĐI`, 118, 48);
+
+  ctx!.fillStyle = textMain;
+  ctx!.font = 'bold 38px sans-serif';
+  ctx!.fillText('Báo cáo biểu đồ hình cột', 64, 94);
+
+  ctx!.fillStyle = textMuted;
+  ctx!.font = '20px sans-serif';
+  const sortLabel = sortBy === 'revenue' ? 'Tổng doanh thu' : 'Số chuyến';
+  const metaParts = [
+    `Kỳ: ${periodLabel}`,
+    `Biểu đồ: ${BAR_MODE_TITLES[chartMode]}`,
+    `Sắp xếp người đi: ${sortLabel}`,
+    `Xuất: ${nowStr}`,
+  ];
+  if (activePassengerFilterName) {
+    metaParts.push(`Lọc: ${activePassengerFilterName}`);
+  }
+  ctx!.fillText(
+    fitCanvasSingleLine(ctx!, metaParts.join('   ·   '), width - 128),
     64,
-    152
+    146
   );
 
   // 4 KPI Summary Cards
   const sortedChrono = [...dayItems].sort((a, b) =>
     a.dayKey.localeCompare(b.dayKey)
   );
+  const identifiedCount = passengerReport?.identifiedPassengerCount ?? 0;
+  const assignedTripsCount = passengerReport?.assignedTrips ?? 0;
+
   const kpis = [
     {
       title: 'Tổng thực nhận',
       val: formatVnd(summary.totalReceived),
-      sub: `Trước KM: ${formatVnd(summary.totalBeforeDiscount)}`,
+      sub: `Doanh thu gốc: ${formatVnd(summary.totalBeforeDiscount)}`,
       color: accentDark,
     },
     {
-      title: 'Khuyến mại',
+      title: 'Tổng giảm giá',
       val: summary.totalDiscount > 0 ? `-${formatVnd(summary.totalDiscount)}` : '0đ',
-      sub: 'Tổng ưu đãi áp dụng',
+      sub: 'Ưu đãi đã áp dụng',
       color: '#B45309',
     },
     {
       title: 'Tổng số chuyến',
       val: `${summary.tripCount} chuyến`,
-      sub: `${sortedChrono.length} ngày hoạt động`,
+      sub: `${sortedChrono.length} ngày · ${summary.totalDistanceKm.toFixed(1)} km`,
       color: textMain,
     },
     {
-      title: 'Km vận doanh',
-      val: `${summary.totalDistanceKm.toFixed(1)} km`,
-      sub: 'Tổng cự ly hợp lệ',
+      title: 'Người đi phát sinh',
+      val: `${identifiedCount} người`,
+      sub:
+        identifiedCount > 0
+          ? `${assignedTripsCount}/${summary.tripCount} chuyến đã gắn`
+          : 'Chưa gắn người đi',
       color: distanceAccent,
     },
   ];
@@ -1315,88 +1484,94 @@ function renderBarChartReportCanvas(
   const cardW = (width - 128 - 48) / 4;
   kpis.forEach((k, idx) => {
     const x = 64 + idx * (cardW + 16);
-    const y = 204;
-    ctx.fillStyle = surface;
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(x, y, cardW, 134, 18);
-    ctx.fill();
-    ctx.stroke();
+    const y = 192;
+    ctx!.fillStyle = surface;
+    ctx!.strokeStyle = border;
+    ctx!.lineWidth = 2;
+    ctx!.beginPath();
+    ctx!.roundRect(x, y, cardW, 126, 18);
+    ctx!.fill();
+    ctx!.stroke();
 
-    ctx.fillStyle = textMuted;
-    ctx.font = '20px sans-serif';
-    ctx.fillText(k.title, x + 20, y + 20);
+    ctx!.textAlign = 'left';
+    ctx!.fillStyle = textMuted;
+    ctx!.font = '19px sans-serif';
+    ctx!.fillText(k.title, x + 18, y + 18);
 
-    ctx.fillStyle = k.color;
-    ctx.font = 'bold 28px sans-serif';
-    ctx.fillText(k.val, x + 20, y + 56);
+    ctx!.fillStyle = k.color;
+    ctx!.font = 'bold 26px sans-serif';
+    ctx!.fillText(fitCanvasSingleLine(ctx!, k.val, cardW - 36), x + 18, y + 52);
 
-    ctx.fillStyle = textMuted;
-    ctx.font = '18px sans-serif';
-    ctx.fillText(k.sub.slice(0, 26), x + 20, y + 98);
+    ctx!.fillStyle = textMuted;
+    ctx!.font = '17px sans-serif';
+    ctx!.fillText(fitCanvasSingleLine(ctx!, k.sub, cardW - 36), x + 18, y + 92);
   });
 
   // Bar Chart Container
   const chartBoxX = 64;
-  const chartBoxY = 366;
+  const chartBoxY = 342;
   const chartBoxW = width - 128;
-  const chartBoxH = 510;
+  const chartBoxH = 470;
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(chartBoxX, chartBoxY, chartBoxW, chartBoxH, 22);
-  ctx.fill();
-  ctx.stroke();
+  ctx!.fillStyle = '#FFFFFF';
+  ctx!.strokeStyle = border;
+  ctx!.lineWidth = 2;
+  ctx!.beginPath();
+  ctx!.roundRect(chartBoxX, chartBoxY, chartBoxW, chartBoxH, 22);
+  ctx!.fill();
+  ctx!.stroke();
 
   // Chart Box Header & Legend
-  ctx.textAlign = 'left';
-  ctx.fillStyle = textMain;
-  ctx.font = 'bold 26px sans-serif';
-  ctx.fillText(BAR_MODE_TITLES[chartMode], chartBoxX + 32, chartBoxY + 28);
+  ctx!.textAlign = 'left';
+  ctx!.fillStyle = textMain;
+  ctx!.font = 'bold 24px sans-serif';
+  ctx!.fillText(BAR_MODE_TITLES[chartMode], chartBoxX + 32, chartBoxY + 24);
 
-  ctx.font = '20px sans-serif';
-  ctx.textAlign = 'right';
+  ctx!.font = '19px sans-serif';
+  ctx!.textAlign = 'right';
   if (chartMode === 'revenue') {
-    // Legend items from right to left
-    ctx.fillStyle = textMuted;
-    ctx.fillText('Khuyến mại', chartBoxX + chartBoxW - 32, chartBoxY + 32);
-    ctx.fillStyle = amber;
-    ctx.beginPath();
-    ctx.arc(chartBoxX + chartBoxW - 152, chartBoxY + 42, 7, 0, Math.PI * 2);
-    ctx.fill();
+    ctx!.fillStyle = textMuted;
+    ctx!.fillText('Khuyến mại', chartBoxX + chartBoxW - 32, chartBoxY + 28);
+    ctx!.fillStyle = amber;
+    ctx!.beginPath();
+    ctx!.arc(chartBoxX + chartBoxW - 148, chartBoxY + 38, 7, 0, Math.PI * 2);
+    ctx!.fill();
 
-    ctx.fillStyle = textMuted;
-    ctx.fillText('Thực nhận', chartBoxX + chartBoxW - 182, chartBoxY + 32);
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(chartBoxX + chartBoxW - 294, chartBoxY + 42, 7, 0, Math.PI * 2);
-    ctx.fill();
+    ctx!.fillStyle = textMuted;
+    ctx!.fillText('Thực nhận', chartBoxX + chartBoxW - 178, chartBoxY + 28);
+    ctx!.fillStyle = accent;
+    ctx!.beginPath();
+    ctx!.arc(chartBoxX + chartBoxW - 288, chartBoxY + 38, 7, 0, Math.PI * 2);
+    ctx!.fill();
   } else if (chartMode === 'trips') {
-    ctx.fillStyle = textMuted;
-    ctx.fillText('Số chuyến', chartBoxX + chartBoxW - 32, chartBoxY + 32);
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(chartBoxX + chartBoxW - 140, chartBoxY + 42, 7, 0, Math.PI * 2);
-    ctx.fill();
+    ctx!.fillStyle = textMuted;
+    ctx!.fillText('Số chuyến', chartBoxX + chartBoxW - 32, chartBoxY + 28);
+    ctx!.fillStyle = accent;
+    ctx!.beginPath();
+    ctx!.arc(chartBoxX + chartBoxW - 138, chartBoxY + 38, 7, 0, Math.PI * 2);
+    ctx!.fill();
   } else {
     const legendLabel = 'Km vận doanh (km)';
-    ctx.fillStyle = textMuted;
-    ctx.fillText(legendLabel, chartBoxX + chartBoxW - 32, chartBoxY + 32);
-    const labelW = ctx.measureText(legendLabel).width;
-    ctx.fillStyle = distanceAccent;
-    ctx.beginPath();
-    ctx.arc(chartBoxX + chartBoxW - 32 - labelW - 14, chartBoxY + 42, 7, 0, Math.PI * 2);
-    ctx.fill();
+    ctx!.fillStyle = textMuted;
+    ctx!.fillText(legendLabel, chartBoxX + chartBoxW - 32, chartBoxY + 28);
+    const labelW = ctx!.measureText(legendLabel).width;
+    ctx!.fillStyle = distanceAccent;
+    ctx!.beginPath();
+    ctx!.arc(
+      chartBoxX + chartBoxW - 32 - labelW - 14,
+      chartBoxY + 38,
+      7,
+      0,
+      Math.PI * 2
+    );
+    ctx!.fill();
   }
 
   // Plot area
-  const plotLeft = chartBoxX + 118;
+  const plotLeft = chartBoxX + 116;
   const plotRight = chartBoxX + chartBoxW - 36;
-  const plotTop = chartBoxY + 94;
-  const plotBottom = chartBoxY + chartBoxH - 64;
+  const plotTop = chartBoxY + 84;
+  const plotBottom = chartBoxY + chartBoxH - 58;
   const plotW = plotRight - plotLeft;
   const plotH = plotBottom - plotTop;
 
@@ -1410,34 +1585,32 @@ function renderBarChartReportCanvas(
         ? Math.max(...sortedChrono.map((d) => d.receiptCount), 5)
         : Math.max(...sortedChrono.map((d) => d.distanceKm), 10);
 
-  // Horizontal Gridlines + Y-axis labels
   [0, 0.25, 0.5, 0.75, 1.0].forEach((ratio) => {
     const y = plotBottom - plotH * ratio;
     const val = maxVal * ratio;
-    ctx.save();
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 1.5;
-    if (ratio > 0) ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(plotLeft, y);
-    ctx.lineTo(plotRight, y);
-    ctx.stroke();
-    ctx.restore();
+    ctx!.save();
+    ctx!.strokeStyle = '#E2E8F0';
+    ctx!.lineWidth = 1.5;
+    if (ratio > 0) ctx!.setLineDash([6, 6]);
+    ctx!.beginPath();
+    ctx!.moveTo(plotLeft, y);
+    ctx!.lineTo(plotRight, y);
+    ctx!.stroke();
+    ctx!.restore();
 
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '18px monospace';
+    ctx!.textAlign = 'right';
+    ctx!.textBaseline = 'middle';
+    ctx!.fillStyle = '#94A3B8';
+    ctx!.font = '18px monospace';
     const label =
       chartMode === 'revenue'
         ? formatVndCompact(val)
         : chartMode === 'trips'
           ? `${Math.round(val)}`
           : formatKmAxis(val);
-    ctx.fillText(label, plotLeft - 14, y);
+    ctx!.fillText(label, plotLeft - 14, y);
   });
 
-  // Bars
   const count = sortedChrono.length;
   if (count > 0) {
     const slotW = plotW / count;
@@ -1463,17 +1636,17 @@ function renderBarChartReportCanvas(
       const discY = barY - discH;
 
       if (discH > 0) {
-        const discGrad = ctx.createLinearGradient(0, discY, 0, barY);
+        const discGrad = ctx!.createLinearGradient(0, discY, 0, barY);
         discGrad.addColorStop(0, '#F59E0B');
         discGrad.addColorStop(1, '#FCD34D');
-        ctx.fillStyle = discGrad;
-        ctx.beginPath();
-        ctx.roundRect(barX, discY, barW, discH, [6, 6, 2, 2]);
-        ctx.fill();
+        ctx!.fillStyle = discGrad;
+        ctx!.beginPath();
+        ctx!.roundRect(barX, discY, barW, discH, [6, 6, 2, 2]);
+        ctx!.fill();
       }
 
       if (mainH > 0) {
-        const barGrad = ctx.createLinearGradient(0, barY, 0, plotBottom);
+        const barGrad = ctx!.createLinearGradient(0, barY, 0, plotBottom);
         if (chartMode === 'distance') {
           barGrad.addColorStop(0, '#0284C7');
           barGrad.addColorStop(1, '#38BDF8');
@@ -1481,202 +1654,743 @@ function renderBarChartReportCanvas(
           barGrad.addColorStop(0, '#008080');
           barGrad.addColorStop(1, '#2DD4BF');
         }
-        ctx.fillStyle = barGrad;
-        ctx.beginPath();
-        ctx.roundRect(
+        ctx!.fillStyle = barGrad;
+        ctx!.beginPath();
+        ctx!.roundRect(
           barX,
           barY,
           barW,
           mainH,
           discH > 0 ? [2, 2, 0, 0] : [8, 8, 0, 0]
         );
-        ctx.fill();
+        ctx!.fill();
       }
 
-      // Value above bar when bars are not overly dense
       if (count <= 14 && mainVal > 0) {
         const topY = Math.max(plotTop + 14, (discH > 0 ? discY : barY) - 10);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillStyle = textMain;
-        ctx.font = 'bold 16px sans-serif';
+        ctx!.textAlign = 'center';
+        ctx!.textBaseline = 'bottom';
+        ctx!.fillStyle = textMain;
+        ctx!.font = 'bold 16px sans-serif';
         const valText =
           chartMode === 'revenue'
             ? formatVndCompact(day.totalReceived)
             : chartMode === 'trips'
               ? `${day.receiptCount}`
               : `${day.distanceKm.toFixed(1)}`;
-        ctx.fillText(valText, centerX, topY);
+        ctx!.fillText(valText, centerX, topY);
       }
 
-      // X-axis date label
       if (idx % xLabelStep === 0 || idx === count - 1) {
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = textMuted;
-        ctx.font = '18px sans-serif';
-        ctx.fillText(day.dateDisplay.slice(0, 5), centerX, plotBottom + 14);
+        ctx!.textAlign = 'center';
+        ctx!.textBaseline = 'top';
+        ctx!.fillStyle = textMuted;
+        ctx!.font = '18px sans-serif';
+        ctx!.fillText(day.dateDisplay.slice(0, 5), centerX, plotBottom + 14);
       }
     });
   }
 
-  // Detailed Daily Breakdown Table
-  const tableTop = 906;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = textMain;
-  ctx.font = 'bold 28px sans-serif';
-  ctx.fillText('Số liệu chi tiết theo ngày', 64, tableTop);
+  cursorY = chartBoxY + chartBoxH + 28;
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = textMuted;
-  ctx.font = '20px sans-serif';
-  ctx.fillText(
-    `${dayItems.length} ngày · Tổng kết cuối bảng`,
-    width - 64,
-    tableTop + 6
-  );
+  // --- SECTION 1B: DAILY BREAKDOWN TABLE (NO TRUNCATION) ---
+  const drawDailyTableHeader = () => {
+    ctx!.fillStyle = surface;
+    ctx!.strokeStyle = border;
+    ctx!.lineWidth = 2;
+    ctx!.beginPath();
+    ctx!.roundRect(64, cursorY, width - 128, 50, 12);
+    ctx!.fill();
+    ctx!.stroke();
 
-  const headerY = tableTop + 48;
-  ctx.fillStyle = surface;
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(64, headerY, width - 128, 56, 14);
-  ctx.fill();
-  ctx.stroke();
+    ctx!.textBaseline = 'top';
+    ctx!.fillStyle = textMuted;
+    ctx!.font = 'bold 18px sans-serif';
+    ctx!.textAlign = 'left';
+    ctx!.fillText('Ngày', 88, cursorY + 15);
+    ctx!.textAlign = 'right';
+    ctx!.fillText('Chuyến', 530, cursorY + 15);
+    ctx!.fillText('Km', 685, cursorY + 15);
+    ctx!.fillText('Tổng doanh thu', 875, cursorY + 15);
+    ctx!.fillText('Giảm giá', 1020, cursorY + 15);
+    ctx!.fillText('Thực nhận', width - 88, cursorY + 15);
 
-  const colDay = 92;
-  const colTrips = 550;
-  const colKm = 735;
-  const colDiscount = 935;
-  const colNet = width - 92;
+    cursorY += 58;
+  };
 
-  ctx.fillStyle = textMuted;
-  ctx.font = 'bold 19px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('Ngày', colDay, headerY + 18);
-  ctx.textAlign = 'right';
-  ctx.fillText('Số chuyến', colTrips, headerY + 18);
-  ctx.fillText('Cự ly (km)', colKm, headerY + 18);
-  ctx.fillText('Khuyến mại', colDiscount, headerY + 18);
-  ctx.fillText('Thực nhận', colNet, headerY + 18);
+  ensureSpace(140);
+  ctx!.textBaseline = 'top';
+  ctx!.textAlign = 'left';
+  ctx!.fillStyle = textMain;
+  ctx!.font = 'bold 26px sans-serif';
+  ctx!.fillText('Phần 1 · Số liệu chi tiết theo ngày', 64, cursorY);
+
+  ctx!.textAlign = 'right';
+  ctx!.fillStyle = textMuted;
+  ctx!.font = '19px sans-serif';
+  ctx!.fillText(`${dayItems.length} ngày phát sinh`, width - 64, cursorY + 4);
+  cursorY += 42;
+
+  drawDailyTableHeader();
 
   const sortedDesc = [...dayItems].sort((a, b) =>
     b.dayKey.localeCompare(a.dayKey)
   );
-  const maxRows = 10;
-  const visibleRows = sortedDesc.slice(0, maxRows);
-  let rowY = headerY + 66;
+  sortedDesc.forEach((row) => {
+    ensureSpace(52, drawDailyTableHeader);
 
-  visibleRows.forEach((row) => {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = textMain;
-    ctx.font = 'bold 21px sans-serif';
-    ctx.fillText(row.dayTitle.slice(0, 32), colDay, rowY + 10);
+    ctx!.textBaseline = 'top';
+    ctx!.textAlign = 'left';
+    ctx!.fillStyle = textMain;
+    ctx!.font = 'bold 20px sans-serif';
+    ctx!.fillText(fitCanvasSingleLine(ctx!, row.dayTitle, 380), 88, cursorY + 10);
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = textMuted;
-    ctx.font = '21px sans-serif';
-    ctx.fillText(`${row.receiptCount}`, colTrips, rowY + 10);
+    ctx!.textAlign = 'right';
+    ctx!.fillStyle = textMuted;
+    ctx!.font = '20px sans-serif';
+    ctx!.fillText(`${row.receiptCount}`, 530, cursorY + 10);
 
-    ctx.fillStyle = distanceAccent;
-    ctx.font = 'bold 21px sans-serif';
-    ctx.fillText(`${row.distanceKm.toFixed(1)} km`, colKm, rowY + 10);
+    ctx!.fillStyle = distanceAccent;
+    ctx!.font = 'bold 20px sans-serif';
+    ctx!.fillText(`${row.distanceKm.toFixed(1)}`, 685, cursorY + 10);
 
-    ctx.fillStyle = row.totalDiscount > 0 ? '#B45309' : textMuted;
-    ctx.font = '21px sans-serif';
-    ctx.fillText(
+    ctx!.fillStyle = textMain;
+    ctx!.font = '20px sans-serif';
+    ctx!.fillText(formatVnd(row.totalBeforeDiscount), 875, cursorY + 10);
+
+    ctx!.fillStyle = row.totalDiscount > 0 ? '#B45309' : textMuted;
+    ctx!.font = '20px sans-serif';
+    ctx!.fillText(
       row.totalDiscount > 0 ? `-${formatVnd(row.totalDiscount)}` : '0đ',
-      colDiscount,
-      rowY + 10
+      1020,
+      cursorY + 10
     );
 
-    ctx.fillStyle = accentDark;
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText(formatVnd(row.totalReceived), colNet, rowY + 10);
+    ctx!.fillStyle = accentDark;
+    ctx!.font = 'bold 21px sans-serif';
+    ctx!.fillText(formatVnd(row.totalReceived), width - 88, cursorY + 9);
 
-    ctx.strokeStyle = '#F1F5F9';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(64, rowY + 48);
-    ctx.lineTo(width - 64, rowY + 48);
-    ctx.stroke();
+    ctx!.strokeStyle = '#F1F5F9';
+    ctx!.lineWidth = 1.5;
+    ctx!.beginPath();
+    ctx!.moveTo(64, cursorY + 46);
+    ctx!.lineTo(width - 64, cursorY + 46);
+    ctx!.stroke();
 
-    rowY += 54;
+    cursorY += 50;
   });
 
-  if (sortedDesc.length > maxRows) {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = textMuted;
-    ctx.font = 'italic 19px sans-serif';
-    ctx.fillText(
-      `+ ${sortedDesc.length - maxRows} ngày khác (đã được cộng đầy đủ trong tổng kết bên dưới)`,
-      colDay,
-      rowY + 8
+  // Daily Summary Row
+  ensureSpace(76);
+  cursorY += 6;
+  ctx!.fillStyle = '#F0FDFA';
+  ctx!.strokeStyle = '#99F6E4';
+  ctx!.lineWidth = 2;
+  ctx!.beginPath();
+  ctx!.roundRect(64, cursorY, width - 128, 60, 14);
+  ctx!.fill();
+  ctx!.stroke();
+
+  ctx!.textBaseline = 'top';
+  ctx!.textAlign = 'left';
+  ctx!.fillStyle = accentDark;
+  ctx!.font = 'bold 20px sans-serif';
+  ctx!.fillText(
+    fitCanvasSingleLine(ctx!, `TỔNG KẾT (${periodLabel})`, 390),
+    88,
+    cursorY + 19
+  );
+
+  ctx!.textAlign = 'right';
+  ctx!.fillStyle = textMain;
+  ctx!.font = 'bold 20px sans-serif';
+  ctx!.fillText(`${summary.tripCount}`, 530, cursorY + 19);
+
+  ctx!.fillStyle = distanceAccent;
+  ctx!.fillText(`${summary.totalDistanceKm.toFixed(1)}`, 685, cursorY + 19);
+
+  ctx!.fillStyle = textMain;
+  ctx!.fillText(formatVnd(summary.totalBeforeDiscount), 875, cursorY + 19);
+
+  ctx!.fillStyle = summary.totalDiscount > 0 ? '#B45309' : textMuted;
+  ctx!.fillText(
+    summary.totalDiscount > 0 ? `-${formatVnd(summary.totalDiscount)}` : '0đ',
+    1020,
+    cursorY + 19
+  );
+
+  ctx!.fillStyle = accentDark;
+  ctx!.font = 'bold 22px sans-serif';
+  ctx!.fillText(formatVnd(summary.totalReceived), width - 88, cursorY + 18);
+
+  cursorY += 86;
+
+  // --- SECTION 2 & 3: PASSENGER STATISTICS & TRIP DETAILS ---
+  if (passengerReport) {
+    // Section 2 Header
+    ensureSpace(190);
+    ctx!.fillStyle = '#F0FDFA';
+    ctx!.strokeStyle = '#99F6E4';
+    ctx!.lineWidth = 2;
+    ctx!.beginPath();
+    ctx!.roundRect(64, cursorY, width - 128, 68, 16);
+    ctx!.fill();
+    ctx!.stroke();
+
+    ctx!.textBaseline = 'top';
+    ctx!.textAlign = 'left';
+    ctx!.fillStyle = accentDark;
+    ctx!.font = 'bold 24px sans-serif';
+    ctx!.fillText(
+      'Phần 2 · Thống kê tổng hợp & đối chiếu người đi',
+      88,
+      cursorY + 12
     );
-    rowY += 42;
+    ctx!.fillStyle = textMuted;
+    ctx!.font = '17px sans-serif';
+    ctx!.fillText(
+      `Sắp xếp: ${
+        passengerReport.sortBy === 'revenue'
+          ? 'Theo tổng doanh thu giảm dần'
+          : 'Theo số chuyến giảm dần'
+      } · Nguồn: Danh bạ & Lịch sử hóa đơn`,
+      88,
+      cursorY + 41
+    );
+
+    ctx!.textAlign = 'right';
+    ctx!.fillStyle = accentDark;
+    ctx!.font = 'bold 20px sans-serif';
+    ctx!.fillText(
+      `${passengerReport.identifiedPassengerCount} người đi · ${passengerReport.totalTrips} chuyến`,
+      width - 88,
+      cursorY + 23
+    );
+    cursorY += 84;
+
+    if (
+      passengerReport.passengers.length === 0 &&
+      !passengerReport.unassignedGroup
+    ) {
+      ctx!.fillStyle = surface;
+      ctx!.strokeStyle = border;
+      ctx!.lineWidth = 1.5;
+      ctx!.beginPath();
+      ctx!.roundRect(64, cursorY, width - 128, 64, 14);
+      ctx!.fill();
+      ctx!.stroke();
+      ctx!.textAlign = 'center';
+      ctx!.fillStyle = textMuted;
+      ctx!.font = '20px sans-serif';
+      ctx!.fillText(
+        'Không có thông tin người đi nào trong khoảng thời gian này.',
+        width / 2,
+        cursorY + 21
+      );
+      cursorY += 88;
+    } else {
+      const drawPassengerSummaryHeader = () => {
+        ctx!.fillStyle = surface;
+        ctx!.strokeStyle = border;
+        ctx!.lineWidth = 2;
+        ctx!.beginPath();
+        ctx!.roundRect(64, cursorY, width - 128, 50, 12);
+        ctx!.fill();
+        ctx!.stroke();
+
+        ctx!.textBaseline = 'top';
+        ctx!.fillStyle = textMuted;
+        ctx!.font = 'bold 18px sans-serif';
+        ctx!.textAlign = 'left';
+        ctx!.fillText('Người đi & Số điện thoại', 88, cursorY + 15);
+        ctx!.textAlign = 'right';
+        ctx!.fillText('Chuyến (%)', 565, cursorY + 15);
+        ctx!.fillText('Km', 685, cursorY + 15);
+        ctx!.fillText('Tổng doanh thu', 875, cursorY + 15);
+        ctx!.fillText('Giảm giá', 1020, cursorY + 15);
+        ctx!.fillText('Thực nhận', width - 88, cursorY + 15);
+        cursorY += 58;
+      };
+
+      drawPassengerSummaryHeader();
+
+      const summaryRows = passengerReport.unassignedGroup
+        ? [...passengerReport.passengers, passengerReport.unassignedGroup]
+        : passengerReport.passengers;
+
+      summaryRows.forEach((p, idx) => {
+        ensureSpace(74, drawPassengerSummaryHeader);
+
+        const rowTop = cursorY;
+        const isUnassigned = p.isUnassigned;
+
+        if (isUnassigned) {
+          ctx!.fillStyle = '#F8FAFC';
+          ctx!.fillRect(64, rowTop, width - 128, 68);
+        }
+
+        ctx!.textBaseline = 'top';
+        ctx!.textAlign = 'left';
+
+        const prefix = isUnassigned ? '—' : `#${idx + 1}`;
+        ctx!.fillStyle = isUnassigned ? textMuted : accentDark;
+        ctx!.font = 'bold 19px sans-serif';
+        ctx!.fillText(prefix, 88, rowTop + 11);
+
+        ctx!.fillStyle = isUnassigned ? textMuted : textMain;
+        ctx!.font = 'bold 20px sans-serif';
+        const titleText = p.isSavedInDirectory || isUnassigned
+          ? p.name
+          : `${p.name} (Từ hóa đơn)`;
+        ctx!.fillText(
+          fitCanvasSingleLine(ctx!, titleText, 330),
+          132,
+          rowTop + 10
+        );
+
+        ctx!.fillStyle = textMuted;
+        ctx!.font = '17px sans-serif';
+        const subContact = isUnassigned
+          ? 'Hóa đơn chưa gắn thông tin người đi'
+          : p.phone
+            ? `SĐT: ${p.phone}${p.note ? ` · ${p.note}` : ''}`
+            : p.note
+              ? `Ghi chú: ${p.note}`
+              : 'Chưa có SĐT';
+        ctx!.fillText(
+          fitCanvasSingleLine(ctx!, subContact, 330),
+          132,
+          rowTop + 38
+        );
+
+        ctx!.textAlign = 'right';
+        ctx!.fillStyle = textMain;
+        ctx!.font = 'bold 19px sans-serif';
+        ctx!.fillText(
+          `${p.tripCount} (${p.tripSharePercent.toFixed(0)}%)`,
+          565,
+          rowTop + 19
+        );
+
+        ctx!.fillStyle = distanceAccent;
+        ctx!.font = 'bold 19px sans-serif';
+        ctx!.fillText(`${p.totalDistanceKm.toFixed(1)}`, 685, rowTop + 19);
+
+        ctx!.fillStyle = textMain;
+        ctx!.font = '19px sans-serif';
+        ctx!.fillText(formatVnd(p.grossRevenue), 875, rowTop + 19);
+
+        ctx!.fillStyle = p.discountAmount > 0 ? '#B45309' : textMuted;
+        ctx!.fillText(
+          p.discountAmount > 0 ? `-${formatVnd(p.discountAmount)}` : '0đ',
+          1020,
+          rowTop + 19
+        );
+
+        ctx!.fillStyle = isUnassigned ? textMain : accentDark;
+        ctx!.font = 'bold 21px sans-serif';
+        ctx!.fillText(formatVnd(p.netReceived), width - 88, rowTop + 18);
+
+        ctx!.strokeStyle = '#E2E8F0';
+        ctx!.lineWidth = 1.5;
+        ctx!.beginPath();
+        ctx!.moveTo(64, rowTop + 68);
+        ctx!.lineTo(width - 64, rowTop + 68);
+        ctx!.stroke();
+
+        cursorY += 70;
+      });
+
+      // Reconciliation Total Row
+      ensureSpace(78);
+      cursorY += 6;
+      ctx!.fillStyle = '#F0FDFA';
+      ctx!.strokeStyle = '#99F6E4';
+      ctx!.lineWidth = 2;
+      ctx!.beginPath();
+      ctx!.roundRect(64, cursorY, width - 128, 58, 14);
+      ctx!.fill();
+      ctx!.stroke();
+
+      ctx!.textBaseline = 'top';
+      ctx!.textAlign = 'left';
+      ctx!.fillStyle = accentDark;
+      ctx!.font = 'bold 20px sans-serif';
+      ctx!.fillText('TỔNG CỘNG ĐỐI CHIẾU', 88, cursorY + 18);
+
+      ctx!.textAlign = 'right';
+      ctx!.fillStyle = textMain;
+      ctx!.fillText(
+        `${passengerReport.totalTrips} (100%)`,
+        565,
+        cursorY + 18
+      );
+      ctx!.fillStyle = distanceAccent;
+      ctx!.fillText(
+        `${passengerReport.totalDistanceKm.toFixed(1)}`,
+        685,
+        cursorY + 18
+      );
+      ctx!.fillStyle = textMain;
+      ctx!.fillText(
+        formatVnd(passengerReport.totalGrossRevenue),
+        875,
+        cursorY + 18
+      );
+      ctx!.fillStyle =
+        passengerReport.totalDiscountAmount > 0 ? '#B45309' : textMuted;
+      ctx!.fillText(
+        passengerReport.totalDiscountAmount > 0
+          ? `-${formatVnd(passengerReport.totalDiscountAmount)}`
+          : '0đ',
+        1020,
+        cursorY + 18
+      );
+      ctx!.fillStyle = accentDark;
+      ctx!.font = 'bold 22px sans-serif';
+      ctx!.fillText(
+        formatVnd(passengerReport.totalNetReceived),
+        width - 88,
+        cursorY + 17
+      );
+
+      cursorY += 86;
+
+      // --- SECTION 3: DETAILED RECEIPT LIST PER PASSENGER ---
+      if (summaryRows.length > 0) {
+        ensureSpace(160);
+        ctx!.fillStyle = '#EFF6FF';
+        ctx!.strokeStyle = '#BFDBFE';
+        ctx!.lineWidth = 2;
+        ctx!.beginPath();
+        ctx!.roundRect(64, cursorY, width - 128, 64, 16);
+        ctx!.fill();
+        ctx!.stroke();
+
+        ctx!.textBaseline = 'top';
+        ctx!.textAlign = 'left';
+        ctx!.fillStyle = '#1E3A8A';
+        ctx!.font = 'bold 24px sans-serif';
+        ctx!.fillText(
+          'Phần 3 · Danh sách hóa đơn & chi tiết chuyến đi theo người đi',
+          88,
+          cursorY + 11
+        );
+        ctx!.fillStyle = '#475569';
+        ctx!.font = '17px sans-serif';
+        ctx!.fillText(
+          'Bao gồm ngày giờ từng chuyến, mã hóa đơn, lộ trình đón/trả, cự ly và chi tiết thanh toán',
+          88,
+          cursorY + 39
+        );
+        cursorY += 82;
+
+        summaryRows.forEach((p, pIdx) => {
+          const drawTripTableHeader = (contLabel?: string) => {
+            if (contLabel) {
+              ctx!.textBaseline = 'top';
+              ctx!.textAlign = 'left';
+              ctx!.fillStyle = accentDark;
+              ctx!.font = 'bold 19px sans-serif';
+              ctx!.fillText(contLabel, 64, cursorY);
+              cursorY += 30;
+            }
+
+            ctx!.fillStyle = surface;
+            ctx!.strokeStyle = border;
+            ctx!.lineWidth = 1.5;
+            ctx!.beginPath();
+            ctx!.roundRect(64, cursorY, width - 128, 42, 10);
+            ctx!.fill();
+            ctx!.stroke();
+
+            ctx!.textBaseline = 'top';
+            ctx!.fillStyle = textMuted;
+            ctx!.font = 'bold 16px sans-serif';
+            ctx!.textAlign = 'left';
+            ctx!.fillText('Ngày giờ', 82, cursorY + 12);
+            ctx!.fillText('Mã hóa đơn & Chi tiết chuyến đi', 238, cursorY + 12);
+            ctx!.textAlign = 'right';
+            ctx!.fillText('Km', 745, cursorY + 12);
+            ctx!.fillText('Doanh thu', 905, cursorY + 12);
+            ctx!.fillText('Giảm giá', 1030, cursorY + 12);
+            ctx!.fillText('Thực nhận', width - 82, cursorY + 12);
+            cursorY += 48;
+          };
+
+          // Keep passenger card + table header + first trip together on a page
+          ensureSpace(220);
+
+          // Passenger Group Card Header
+          ctx!.fillStyle = p.isUnassigned ? '#F8FAFC' : '#FFFFFF';
+          ctx!.strokeStyle = p.isUnassigned ? border : '#99F6E4';
+          ctx!.lineWidth = 2;
+          ctx!.beginPath();
+          ctx!.roundRect(64, cursorY, width - 128, 74, 14);
+          ctx!.fill();
+          ctx!.stroke();
+
+          ctx!.textBaseline = 'top';
+          ctx!.textAlign = 'left';
+          ctx!.fillStyle = p.isUnassigned ? textMuted : accentDark;
+          ctx!.font = 'bold 21px sans-serif';
+          const headingLeft = p.isUnassigned
+            ? p.name
+            : `${pIdx + 1}. ${p.name}${
+                p.isSavedInDirectory ? '' : ' (Từ hóa đơn)'
+              }`;
+          ctx!.fillText(
+            fitCanvasSingleLine(ctx!, headingLeft, 520),
+            84,
+            cursorY + 12
+          );
+
+          ctx!.fillStyle = textMuted;
+          ctx!.font = '17px sans-serif';
+          const contactLine = p.isUnassigned
+            ? 'Tổng hợp các hóa đơn chưa gắn người đi'
+            : `SĐT: ${p.phone || 'Chưa có SĐT'}${
+                p.note ? `   ·   Ghi chú: ${p.note}` : ''
+              }`;
+          ctx!.fillText(
+            fitCanvasSingleLine(ctx!, contactLine, 540),
+            84,
+            cursorY + 42
+          );
+
+          ctx!.textAlign = 'right';
+          ctx!.fillStyle = textMain;
+          ctx!.font = 'bold 19px sans-serif';
+          ctx!.fillText(
+            `${p.tripCount} chuyến · ${p.totalDistanceKm.toFixed(1)} km · Thực nhận: ${formatVnd(p.netReceived)}`,
+            width - 84,
+            cursorY + 13
+          );
+          ctx!.fillStyle = textMuted;
+          ctx!.font = '17px sans-serif';
+          ctx!.fillText(
+            `Tổng doanh thu: ${formatVnd(p.grossRevenue)} · Giảm giá: ${
+              p.discountAmount > 0 ? `-${formatVnd(p.discountAmount)}` : '0đ'
+            }`,
+            width - 84,
+            cursorY + 42
+          );
+
+          cursorY += 82;
+          drawTripTableHeader();
+
+          p.trips.forEach((trip) => {
+            ctx!.font = '16px sans-serif';
+            const routeText = `${trip.pickup} → ${trip.dropoff}`;
+            const routeLines = wrapCanvasTextLines(ctx!, routeText, 420, 2);
+            const rowH = routeLines.length > 1 ? 82 : 64;
+
+            ensureSpace(rowH + 6, () =>
+              drawTripTableHeader(`${p.name} (tiếp theo)`)
+            );
+
+            const rTop = cursorY;
+            ctx!.textBaseline = 'top';
+            ctx!.textAlign = 'left';
+
+            // Date & time
+            ctx!.fillStyle = textMain;
+            ctx!.font = 'bold 17px sans-serif';
+            ctx!.fillText(trip.dateLabel, 82, rTop + 10);
+            ctx!.fillStyle = textMuted;
+            ctx!.font = '16px sans-serif';
+            ctx!.fillText(trip.timeLabel, 82, rTop + 33);
+
+            // Order ID + Route lines
+            ctx!.fillStyle = textMain;
+            ctx!.font = 'bold 17px sans-serif';
+            ctx!.fillText(
+              fitCanvasSingleLine(ctx!, trip.orderId, 420),
+              238,
+              rTop + 10
+            );
+            ctx!.fillStyle = textMuted;
+            ctx!.font = '16px sans-serif';
+            routeLines.forEach((line, lIdx) => {
+              ctx!.fillText(line, 238, rTop + 33 + lIdx * 21);
+            });
+
+            // Metrics
+            ctx!.textAlign = 'right';
+            ctx!.fillStyle = distanceAccent;
+            ctx!.font = 'bold 17px sans-serif';
+            ctx!.fillText(`${trip.distanceKm.toFixed(1)}`, 745, rTop + 14);
+
+            ctx!.fillStyle = textMain;
+            ctx!.font = '17px sans-serif';
+            ctx!.fillText(formatVnd(trip.grossRevenue), 905, rTop + 14);
+
+            ctx!.fillStyle = trip.discountAmount > 0 ? '#B45309' : textMuted;
+            ctx!.fillText(
+              trip.discountAmount > 0 ? `-${formatVnd(trip.discountAmount)}` : '0đ',
+              1030,
+              rTop + 14
+            );
+
+            ctx!.fillStyle = accentDark;
+            ctx!.font = 'bold 18px sans-serif';
+            ctx!.fillText(formatVnd(trip.netReceived), width - 82, rTop + 13);
+
+            ctx!.strokeStyle = '#F1F5F9';
+            ctx!.lineWidth = 1.5;
+            ctx!.beginPath();
+            ctx!.moveTo(64, rTop + rowH);
+            ctx!.lineTo(width - 64, rTop + rowH);
+            ctx!.stroke();
+
+            cursorY += rowH + 2;
+          });
+
+          cursorY += 22;
+        });
+      }
+    }
   }
 
-  // Summary Total Row
-  const sumY = Math.min(height - 170, rowY + 12);
-  ctx.fillStyle = '#F0FDFA';
-  ctx.strokeStyle = '#99F6E4';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(64, sumY, width - 128, 66, 16);
-  ctx.fill();
-  ctx.stroke();
+  // Stamp unified footers with total page count
+  const totalPages = pages.length;
+  pages.forEach((pg, idx) => {
+    const pctx = pg.getContext('2d')!;
+    pctx.textBaseline = 'top';
+    pctx.textAlign = 'center';
+    pctx.fillStyle = textMuted;
+    pctx.font = '18px sans-serif';
+    pctx.fillText(
+      `Báo cáo biểu đồ & chi tiết người đi · E-SMART POS · Trang ${idx + 1}/${totalPages}`,
+      width / 2,
+      pageHeight - 52
+    );
+  });
 
-  ctx.textAlign = 'left';
-  ctx.fillStyle = accentDark;
-  ctx.font = 'bold 22px sans-serif';
-  ctx.fillText(`TỔNG KẾT (${periodLabel.slice(0, 28)})`, colDay, sumY + 21);
+  return pages;
+}
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = textMain;
-  ctx.font = 'bold 22px sans-serif';
-  ctx.fillText(`${summary.tripCount}`, colTrips, sumY + 21);
+function stitchCanvasesVertically(
+  pages: HTMLCanvasElement[]
+): HTMLCanvasElement {
+  if (pages.length === 1) return pages[0];
+  const baseWidth = pages[0].width;
+  const baseHeight = pages[0].height;
+  const totalRawHeight = pages.length * baseHeight;
+  const maxSafeHeight = 14000;
+  const scale = totalRawHeight > maxSafeHeight ? maxSafeHeight / totalRawHeight : 1;
 
-  ctx.fillStyle = distanceAccent;
-  ctx.fillText(`${summary.totalDistanceKm.toFixed(1)} km`, colKm, sumY + 21);
+  const targetW = Math.round(baseWidth * scale);
+  const targetH = Math.round(totalRawHeight * scale);
+  const combined = document.createElement('canvas');
+  combined.width = targetW;
+  combined.height = targetH;
+  const ctx = combined.getContext('2d')!;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, targetW, targetH);
 
-  ctx.fillStyle = summary.totalDiscount > 0 ? '#B45309' : textMuted;
-  ctx.fillText(
-    summary.totalDiscount > 0 ? `-${formatVnd(summary.totalDiscount)}` : '0đ',
-    colDiscount,
-    sumY + 21
-  );
+  let yOffset = 0;
+  pages.forEach((pg, idx) => {
+    const drawH = Math.round(pg.height * scale);
+    ctx.drawImage(pg, 0, yOffset, targetW, drawH);
+    if (idx > 0) {
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillRect(0, yOffset, targetW, 2);
+    }
+    yOffset += drawH;
+  });
 
-  ctx.fillStyle = accentDark;
-  ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(formatVnd(summary.totalReceived), colNet, sumY + 20);
-
-  // Page Footer
-  ctx.textAlign = 'center';
-  ctx.fillStyle = textMuted;
-  ctx.font = '19px sans-serif';
-  ctx.fillText(
-    'Báo cáo biểu đồ hình cột · Dữ liệu lưu cục bộ trên thiết bị · E-SMART POS',
-    width / 2,
-    height - 56
-  );
-
-  return canvas;
+  return combined;
 }
 
 export async function exportBarChartReport(
   params: BarChartExportParams
 ): Promise<string> {
-  const { format, periodLabel } = params;
-  const canvas = renderBarChartReportCanvas(params);
+  const {
+    format,
+    chartMode,
+    periodLabel,
+    dayItems,
+    summary,
+    passengerReport,
+    sortBy = 'trips',
+    activePassengerFilterName,
+  } = params;
   const stamp = new Date().toISOString().slice(0, 10);
-  const fileName = `bao-cao-bieu-do-cot-${stamp}.${format}`;
+  const fileName = `bao-cao-bieu-do-nguoi-di-${stamp}.${format}`;
   const bridge = getAndroidBridge();
 
+  if (format === 'csv') {
+    if (!passengerReport) {
+      throw new Error('Không có dữ liệu người đi để xuất Excel/CSV.');
+    }
+    const csvString = buildBarChartPassengerCsv({
+      periodLabel,
+      chartModeLabel: BAR_MODE_TITLES[chartMode],
+      sortBy,
+      exportedAtText: new Date().toLocaleString('vi-VN'),
+      dayItems: dayItems.map((d) => ({
+        dayTitle: d.dayTitle,
+        receiptCount: d.receiptCount,
+        distanceKm: d.distanceKm,
+        totalBeforeDiscount: d.totalBeforeDiscount,
+        totalDiscount: d.totalDiscount,
+        totalReceived: d.totalReceived,
+      })),
+      summary,
+      passengerReport,
+      activePassengerFilterName,
+    });
+
+    const csvBlob = new Blob([csvString], {
+      type: 'text/csv;charset=utf-8;',
+    });
+
+    if (bridge) {
+      const base64 = await blobToBase64(csvBlob);
+      if (bridge.saveFileToDevice) {
+        const res =
+          bridge.saveFileToDevice(
+            base64,
+            fileName,
+            'text/csv',
+            'E-SMART_POS/Reports'
+          ) || '';
+        if (res.startsWith('OK:')) {
+          return `Đã lưu báo cáo Excel/CSV (${fileName}) vào thiết bị (${res.slice(3).trim()}).`;
+        }
+        if (res === 'PERMISSION_REQUIRED') {
+          throw new Error(
+            'Đã gửi yêu cầu cấp quyền bộ nhớ Android. Vui lòng chọn "Cho phép" rồi xuất lại.'
+          );
+        }
+      }
+      if (bridge.shareFileWithStatus) {
+        if (
+          bridge.shareFileWithStatus(
+            base64,
+            fileName,
+            'text/csv',
+            'file',
+            'Báo cáo biểu đồ & người đi E-SMART POS',
+            `Báo cáo ${periodLabel}`
+          ) === 'OK'
+        ) {
+          return `Đã xuất tệp Excel/CSV (${fileName}) qua trình lưu / chia sẻ Android.`;
+        }
+      }
+    }
+
+    triggerDownloadBlob(csvBlob, fileName);
+    return `Đã tải báo cáo Excel/CSV (${fileName}) xuống thiết bị.`;
+  }
+
+  const pageCanvases = renderBarChartReportPages(params);
+
   if (format === 'png') {
+    const stitchedCanvas = stitchCanvasesVertically(pageCanvases);
     const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
+      stitchedCanvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Không thể tạo ảnh PNG.'))),
         'image/png'
       );
@@ -1722,7 +2436,7 @@ export async function exportBarChartReport(
             fileName,
             'image/png',
             'file',
-            'Báo cáo biểu đồ cột E-SMART POS',
+            'Báo cáo biểu đồ & người đi E-SMART POS',
             `Báo cáo ${periodLabel}`
           ) === 'OK'
         ) {
@@ -1735,7 +2449,7 @@ export async function exportBarChartReport(
           base64,
           fileName,
           'file',
-          'Báo cáo biểu đồ cột E-SMART POS',
+          'Báo cáo biểu đồ & người đi E-SMART POS',
           `Báo cáo ${periodLabel}`
         )
       ) {
@@ -1747,20 +2461,30 @@ export async function exportBarChartReport(
     return `Đã tải ảnh PNG (${fileName}) xuống thiết bị.`;
   }
 
-  // PDF export (100% offline A4 PDF v1.4)
-  const jpegBlob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('Không thể tạo dữ liệu PDF.'))),
-      'image/jpeg',
-      0.92
-    );
-  });
-  const jpegBuffer = await jpegBlob.arrayBuffer();
-  const pdfBlob = buildPdfFromJpegBytes(
-    new Uint8Array(jpegBuffer),
-    canvas.width,
-    canvas.height
-  );
+  // Multi-page PDF export (100% offline A4 PDF v1.4)
+  const pdfPages: Array<{
+    jpegBytes: Uint8Array;
+    imgWidth: number;
+    imgHeight: number;
+  }> = [];
+
+  for (const pageCanvas of pageCanvases) {
+    const jpegBlob = await new Promise<Blob>((resolve, reject) => {
+      pageCanvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Không thể tạo dữ liệu PDF.'))),
+        'image/jpeg',
+        0.9
+      );
+    });
+    const jpegBuffer = await jpegBlob.arrayBuffer();
+    pdfPages.push({
+      jpegBytes: new Uint8Array(jpegBuffer),
+      imgWidth: pageCanvas.width,
+      imgHeight: pageCanvas.height,
+    });
+  }
+
+  const pdfBlob = buildMultiPagePdfFromJpegPages(pdfPages);
 
   if (bridge) {
     const base64 = await blobToBase64(pdfBlob);
@@ -1789,7 +2513,7 @@ export async function exportBarChartReport(
           'application/pdf',
           'file',
           'Báo cáo PDF E-SMART POS',
-          `Báo cáo biểu đồ cột (${periodLabel})`
+          `Báo cáo biểu đồ & người đi (${periodLabel})`
         ) === 'OK'
       ) {
         return `Đã xuất tệp PDF (${fileName}) qua trình lưu / chia sẻ Android.`;
@@ -1802,7 +2526,7 @@ export async function exportBarChartReport(
         fileName,
         'file',
         'Báo cáo PDF E-SMART POS',
-        `Báo cáo biểu đồ cột (${periodLabel})`
+        `Báo cáo biểu đồ & người đi (${periodLabel})`
       )
     ) {
       return `Đã xuất tệp PDF (${fileName}) qua trình lưu / chia sẻ Android.`;
@@ -1818,7 +2542,7 @@ export async function exportBarChartReport(
     if (typeof nav.canShare === 'function' && nav.canShare({ files: [pdfFile] })) {
       try {
         await nav.share({
-          title: 'Báo cáo biểu đồ cột E-SMART POS',
+          title: 'Báo cáo biểu đồ & người đi E-SMART POS',
           text: `Báo cáo (${periodLabel})`,
           files: [pdfFile],
         });

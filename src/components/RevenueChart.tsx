@@ -1,14 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  type AppIconComponent,
+  IconAllTime,
   IconBarChart,
   IconCalendar,
+  IconCalendarDay,
+  IconCalendarRange,
+  IconCalendarWeek,
+  IconCalendarYear,
+  IconCar,
+  IconChevronDown,
+  IconClock,
   IconClose,
   IconDollar,
   IconDownload,
   IconFileImage,
   IconFileText,
+  IconFlag,
   IconLoading,
+  IconLocation,
   IconMap,
+  IconPhone,
   IconRevenue,
   IconSale,
   IconTile,
@@ -17,19 +29,25 @@ import {
   IconUser,
   IconUsers,
 } from './AppIcons';
-import { AppPopup } from './ui/AppPopup';
+import { PassengerEntry, ReceiptData } from '../types/receipt';
 import {
   BarChartDayItem,
   BarChartMode,
   BarChartPeriod,
   exportBarChartReport,
+  formatVnd,
 } from '../utils/analyticsEngine';
+import {
+  buildPassengerReportSummary,
+  PassengerReportSortBy,
+} from '../utils/passengerReport';
+import { AppPopup } from './ui/AppPopup';
 
 export interface DaySummary {
   dayKey: string;
   dateDisplay: string;
   dayTitle: string;
-  receipts: any[];
+  receipts: ReceiptData[];
   totalReceived: number;
   totalDiscount: number;
   totalBeforeDiscount: number;
@@ -38,10 +56,15 @@ export interface DaySummary {
 
 interface RevenueChartProps {
   dailyGroups: DaySummary[];
+  passengers?: PassengerEntry[];
   onSelectDay?: (dayKey: string) => void;
   activeDayKey?: string | null;
   period: BarChartPeriod;
   onChangePeriod: (period: BarChartPeriod) => void;
+  customStart?: string;
+  customEnd?: string;
+  onChangeCustomStart?: (value: string) => void;
+  onChangeCustomEnd?: (value: string) => void;
   periodLabel: string;
   totalSummary: {
     totalReceived: number;
@@ -56,12 +79,17 @@ interface RevenueChartProps {
   onClearPassengerFilter?: () => void;
 }
 
-const PERIOD_OPTIONS: { id: BarChartPeriod; label: string }[] = [
-  { id: 'day', label: 'Ngày' },
-  { id: 'week', label: 'Tuần' },
-  { id: 'month', label: 'Tháng' },
-  { id: 'year', label: 'Năm' },
-  { id: 'all', label: 'Tất cả' },
+const PERIOD_OPTIONS: {
+  id: BarChartPeriod;
+  label: string;
+  Icon: AppIconComponent;
+}[] = [
+  { id: 'day', label: 'Ngày', Icon: IconCalendarDay },
+  { id: 'week', label: 'Tuần', Icon: IconCalendarWeek },
+  { id: 'month', label: 'Tháng', Icon: IconCalendar },
+  { id: 'year', label: 'Năm', Icon: IconCalendarYear },
+  { id: 'all', label: 'Tất cả', Icon: IconAllTime },
+  { id: 'custom', label: 'Tùy chỉnh', Icon: IconCalendarRange },
 ];
 
 function formatVndShort(amount: number): string {
@@ -78,10 +106,15 @@ function formatKmAxis(km: number): string {
 
 export const RevenueChart: React.FC<RevenueChartProps> = ({
   dailyGroups,
+  passengers = [],
   onSelectDay,
   activeDayKey,
   period,
   onChangePeriod,
+  customStart = '',
+  customEnd = '',
+  onChangeCustomStart,
+  onChangeCustomEnd,
   periodLabel,
   totalSummary,
   passengerCount = 0,
@@ -92,20 +125,80 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
   const [chartMode, setChartMode] = useState<BarChartMode>('revenue');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [exportingFormat, setExportingFormat] = useState<'png' | 'pdf' | null>(null);
+  const [passengerSortBy, setPassengerSortBy] =
+    useState<PassengerReportSortBy>('trips');
+  const [expandedPassengerKeys, setExpandedPassengerKeys] = useState<
+    Set<string>
+  >(() => new Set());
+  const [exportingFormat, setExportingFormat] = useState<
+    'png' | 'pdf' | 'csv' | null
+  >(null);
   const [exportFeedback, setExportFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [periodTip, setPeriodTip] = useState<{
+    id: BarChartPeriod;
+    label: string;
+  } | null>(null);
+  const periodTipTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (periodTipTimerRef.current !== null) {
+        window.clearTimeout(periodTipTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSelectPeriod = (opt: (typeof PERIOD_OPTIONS)[number]) => {
+    onChangePeriod(opt.id);
+    setPeriodTip({ id: opt.id, label: opt.label });
+    if (periodTipTimerRef.current !== null) {
+      window.clearTimeout(periodTipTimerRef.current);
+    }
+    periodTipTimerRef.current = window.setTimeout(() => {
+      setPeriodTip(null);
+      periodTipTimerRef.current = null;
+    }, 1500);
+  };
 
   // Sort chronological for chart (oldest to newest left-to-right)
-  const sortedData = [...dailyGroups].sort((a, b) =>
-    a.dayKey.localeCompare(b.dayKey)
+  const sortedData = useMemo(
+    () => [...dailyGroups].sort((a, b) => a.dayKey.localeCompare(b.dayKey)),
+    [dailyGroups]
   );
 
-  const handleExport = async (format: 'png' | 'pdf') => {
+  // Synchronized receipts inside active chart scope
+  const scopedReceipts = useMemo(
+    () => sortedData.flatMap((d) => d.receipts),
+    [sortedData]
+  );
+
+  const passengerReport = useMemo(
+    () =>
+      buildPassengerReportSummary(
+        scopedReceipts,
+        passengers,
+        passengerSortBy
+      ),
+    [scopedReceipts, passengers, passengerSortBy]
+  );
+
+  const toggleReportPassengerExpanded = (key: string) => {
+    setExpandedPassengerKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const handleExport = async (format: 'png' | 'pdf' | 'csv') => {
     if (sortedData.length === 0 || exportingFormat) return;
-    setExportMenuOpen(false);
     setExportingFormat(format);
     setExportFeedback(null);
 
@@ -127,9 +220,14 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
         periodLabel,
         dayItems,
         summary: totalSummary,
+        passengerReport,
+        sortBy: passengerSortBy,
+        activePassengerFilterName: activePassengerFilter?.name || null,
       });
+      setExportMenuOpen(false);
       setExportFeedback({ type: 'success', text: message });
     } catch (err) {
+      setExportMenuOpen(false);
       setExportFeedback({
         type: 'error',
         text:
@@ -189,6 +287,10 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
         ? 'Số chuyến theo ngày'
         : 'Km vận doanh theo ngày';
 
+  const reportComparisonGroups = passengerReport.unassignedGroup
+    ? [...passengerReport.passengers, passengerReport.unassignedGroup]
+    : passengerReport.passengers;
+
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5 shadow-sm">
       {/* Header: Title + Icon-Only Export Button */}
@@ -240,7 +342,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
               disabled={sortedData.length === 0 || exportingFormat !== null}
               onClick={() => setExportMenuOpen(true)}
               aria-label="Xuất báo cáo"
-              title="Xuất báo cáo PNG / PDF"
+              title="Xuất báo cáo PNG / PDF / CSV"
               aria-expanded={exportMenuOpen}
               aria-haspopup="dialog"
               className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-[#007070] active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-all"
@@ -254,46 +356,337 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
 
             <AppPopup
               isOpen={exportMenuOpen}
-              onClose={() => setExportMenuOpen(false)}
+              onClose={() => {
+                if (!exportingFormat) setExportMenuOpen(false);
+              }}
               variant="center"
-              surface="flat"
-              size="sm"
-              containerClassName="w-[min(calc(100vw-2rem),310px)]"
-              title="Xuất báo cáo"
-              bodyClassName="p-3"
-            >
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={exportingFormat !== null}
-                  onClick={() => void handleExport('png')}
-                  className="min-h-[82px] px-3 py-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.06] hover:bg-teal-50/80 dark:hover:bg-teal-500/15 active:scale-[0.97] disabled:opacity-50 flex flex-col items-center justify-center gap-1.5 transition-all"
-                >
-                  {exportingFormat === 'png' ? (
-                    <IconLoading className="w-5 h-5 animate-spin text-[#008080]" />
-                  ) : (
-                    <IconFileImage className="w-5 h-5 text-[#008080]" />
-                  )}
-                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight">
-                    PNG
-                  </span>
-                </button>
+              surface="glass"
+              size="lg"
+              icon={<IconBarChart className="w-5 h-5" />}
+              iconTone="brand"
+              title="Xuất báo cáo biểu đồ"
+              subtitle={
+                activePassengerFilter
+                  ? `${periodLabel} · Lọc: ${activePassengerFilter.name}`
+                  : periodLabel
+              }
+              bodyClassName="p-3.5 sm:p-5 space-y-4"
+              footer={
+                <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      disabled={exportingFormat !== null || sortedData.length === 0}
+                      onClick={() => void handleExport('png')}
+                      className="min-h-[46px] px-2.5 rounded-[14px] border border-black/[0.08] dark:border-white/[0.12] bg-teal-50/90 dark:bg-teal-500/15 hover:bg-teal-100/80 dark:hover:bg-teal-500/25 active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-1.5 transition-all"
+                    >
+                      {exportingFormat === 'png' ? (
+                        <IconLoading className="w-4 h-4 animate-spin text-[#008080]" />
+                      ) : (
+                        <IconFileImage className="w-4 h-4 text-[#008080] dark:text-teal-300" />
+                      )}
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                        PNG
+                      </span>
+                    </button>
 
-                <button
-                  type="button"
-                  disabled={exportingFormat !== null}
-                  onClick={() => void handleExport('pdf')}
-                  className="min-h-[82px] px-3 py-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.06] hover:bg-sky-50/80 dark:hover:bg-sky-500/15 active:scale-[0.97] disabled:opacity-50 flex flex-col items-center justify-center gap-1.5 transition-all"
-                >
-                  {exportingFormat === 'pdf' ? (
-                    <IconLoading className="w-5 h-5 animate-spin text-sky-600 dark:text-sky-400" />
-                  ) : (
-                    <IconFileText className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-                  )}
-                  <span className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight">
-                    PDF
+                    <button
+                      type="button"
+                      disabled={exportingFormat !== null || sortedData.length === 0}
+                      onClick={() => void handleExport('pdf')}
+                      className="min-h-[46px] px-2.5 rounded-[14px] bg-[#008080] hover:bg-[#006a6a] active:scale-[0.98] disabled:opacity-50 text-white shadow-[0_4px_14px_rgba(0,128,128,0.24)] flex items-center justify-center gap-1.5 transition-all"
+                    >
+                      {exportingFormat === 'pdf' ? (
+                        <IconLoading className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <IconFileText className="w-4 h-4" />
+                      )}
+                      <span className="text-xs font-semibold">PDF</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={exportingFormat !== null || sortedData.length === 0}
+                      onClick={() => void handleExport('csv')}
+                      className="min-h-[46px] px-2.5 rounded-[14px] border border-black/[0.08] dark:border-white/[0.12] bg-sky-50/90 dark:bg-sky-500/15 hover:bg-sky-100/80 dark:hover:bg-sky-500/25 active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-1.5 transition-all"
+                    >
+                      {exportingFormat === 'csv' ? (
+                        <IconLoading className="w-4 h-4 animate-spin text-sky-600" />
+                      ) : (
+                        <IconDownload className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                      )}
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                        Excel / CSV
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              }
+            >
+              {/* Section 1: Chart Overview Metrics */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5">
+                    <IconBarChart className="w-3.5 h-3.5 text-[#008080]" />
+                    <span>Tổng quan biểu đồ</span>
                   </span>
-                </button>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {sortedData.length} ngày · {totalSummary.tripCount} chuyến
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="rounded-2xl bg-teal-50/75 dark:bg-teal-500/10 border border-teal-200/70 dark:border-teal-500/25 p-2.5 min-w-0">
+                    <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      Thực nhận
+                    </div>
+                    <div className="text-xs sm:text-[13px] font-bold text-[#007070] dark:text-teal-300 tabular-nums mt-0.5 truncate">
+                      {formatVnd(totalSummary.totalReceived)}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/10 p-2.5 min-w-0">
+                    <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      Tổng doanh thu
+                    </div>
+                    <div className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white tabular-nums mt-0.5 truncate">
+                      {formatVnd(totalSummary.totalBeforeDiscount)}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/10 p-2.5 min-w-0">
+                    <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      Giảm giá
+                    </div>
+                    <div className="text-xs sm:text-[13px] font-bold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5 truncate">
+                      {totalSummary.totalDiscount > 0
+                        ? `-${formatVnd(totalSummary.totalDiscount)}`
+                        : '0đ'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/10 p-2.5 min-w-0">
+                    <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      Km vận doanh
+                    </div>
+                    <div className="text-xs sm:text-[13px] font-bold text-sky-700 dark:text-sky-300 tabular-nums mt-0.5 truncate">
+                      {totalSummary.totalDistanceKm.toFixed(1)} km
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Passenger Breakdown & Comparison */}
+              <div className="space-y-2.5 pt-1 border-t border-black/[0.06] dark:border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                      <IconUsers className="w-3.5 h-3.5 text-[#008080]" />
+                      <span>
+                        Thống kê người đi ({passengerReport.identifiedPassengerCount})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                      {passengerReport.assignedTrips}/{passengerReport.totalTrips} chuyến đã gắn người đi
+                    </p>
+                  </div>
+
+                  {/* Sort Control: Số chuyến vs Tổng doanh thu */}
+                  <div
+                    role="group"
+                    aria-label="Sắp xếp người đi trong báo cáo"
+                    className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/10"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPassengerSortBy('trips')}
+                      aria-pressed={passengerSortBy === 'trips'}
+                      className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-all ${
+                        passengerSortBy === 'trips'
+                          ? 'bg-white dark:bg-[#2C2C2E] text-[#007070] dark:text-teal-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                      }`}
+                    >
+                      Số chuyến
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPassengerSortBy('revenue')}
+                      aria-pressed={passengerSortBy === 'revenue'}
+                      className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-all ${
+                        passengerSortBy === 'revenue'
+                          ? 'bg-white dark:bg-[#2C2C2E] text-[#007070] dark:text-teal-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                      }`}
+                    >
+                      Tổng doanh thu
+                    </button>
+                  </div>
+                </div>
+
+                {reportComparisonGroups.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.03] px-3 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Chưa có dữ liệu người đi trong khoảng thời gian đã chọn.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {reportComparisonGroups.map((group, idx) => {
+                      const isExpanded = expandedPassengerKeys.has(group.key);
+                      const isUnassigned = group.isUnassigned;
+
+                      return (
+                        <div
+                          key={group.key}
+                          className={`rounded-2xl border p-3 transition-colors ${
+                            isUnassigned
+                              ? 'border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]'
+                              : 'border-black/[0.07] dark:border-white/10 bg-white/85 dark:bg-white/[0.05]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center flex-wrap gap-1.5">
+                                <span
+                                  className={`text-[11px] font-bold tabular-nums ${
+                                    isUnassigned
+                                      ? 'text-slate-400'
+                                      : 'text-[#008080] dark:text-teal-300'
+                                  }`}
+                                >
+                                  {isUnassigned ? '—' : `#${idx + 1}`}
+                                </span>
+                                <span className="text-[13px] font-bold text-slate-900 dark:text-white truncate">
+                                  {group.name}
+                                </span>
+                                {!isUnassigned && !group.isSavedInDirectory && (
+                                  <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 px-1.5 py-0.5 rounded-md">
+                                    Từ hóa đơn
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-1 flex items-center flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                {!isUnassigned && (
+                                  <span className="inline-flex items-center gap-1 tabular-nums">
+                                    <IconPhone className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                                    <span>{group.phone || 'Chưa có SĐT'}</span>
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center gap-1 tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                                  <IconCar className="w-3 h-3 text-slate-400" />
+                                  <span>
+                                    {group.tripCount} chuyến (
+                                    {group.tripSharePercent.toFixed(0)}%)
+                                  </span>
+                                </span>
+                                <span className="inline-flex items-center gap-1 tabular-nums text-sky-700 dark:text-sky-300 font-medium">
+                                  <IconMap className="w-3 h-3" />
+                                  <span>{group.totalDistanceKm.toFixed(1)} km</span>
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0 tabular-nums">
+                              <div className="text-[13px] font-bold text-[#007070] dark:text-teal-300">
+                                {formatVnd(group.netReceived)}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                                Doanh thu: {formatVnd(group.grossRevenue)}
+                              </div>
+                              {group.discountAmount > 0 && (
+                                <div className="text-[10.5px] text-amber-700 dark:text-amber-300 font-medium">
+                                  Giảm: -{formatVnd(group.discountAmount)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-2 pt-2 border-t border-black/[0.05] dark:border-white/10 flex items-center justify-between gap-2">
+                            {group.note ? (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {group.note}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 truncate">
+                                {group.trips.length} hóa đơn trong kỳ
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleReportPassengerExpanded(group.key)}
+                              aria-expanded={isExpanded}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#007070] dark:text-teal-300 hover:underline shrink-0 py-0.5"
+                            >
+                              <span>
+                                {isExpanded ? 'Thu gọn chuyến' : 'Xem chi tiết chuyến'}
+                              </span>
+                              <IconChevronDown
+                                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          {/* Expandable Trip List */}
+                          <div
+                            className="apk-accordion"
+                            data-open={isExpanded ? 'true' : 'false'}
+                            aria-hidden={!isExpanded}
+                          >
+                            <div className="apk-accordion-inner">
+                              <div className="mt-2.5 pt-2 border-t border-dashed border-slate-200 dark:border-white/15 space-y-2">
+                                {group.trips.map((trip) => (
+                                  <div
+                                    key={trip.receiptId}
+                                    className="rounded-xl bg-slate-50/90 dark:bg-white/[0.04] px-2.5 py-2 text-[11px] space-y-1"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-slate-800 dark:text-white truncate">
+                                        {trip.orderId}
+                                      </span>
+                                      <span className="font-bold text-[#007070] dark:text-teal-300 tabular-nums shrink-0">
+                                        {formatVnd(trip.netReceived)}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400 tabular-nums">
+                                      <span className="inline-flex items-center gap-1">
+                                        <IconClock className="w-3 h-3" />
+                                        <span>
+                                          {trip.dateLabel} · {trip.timeLabel}
+                                        </span>
+                                      </span>
+                                      <span>
+                                        {trip.distanceKm.toFixed(1)} km
+                                        {trip.discountAmount > 0
+                                          ? ` · Giảm -${formatVnd(trip.discountAmount)}`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                    <div className="text-slate-600 dark:text-slate-300 space-y-0.5 leading-snug">
+                                      <div className="flex items-start gap-1">
+                                        <IconLocation className="w-3 h-3 text-[#008080] mt-0.5 shrink-0" />
+                                        <span className="break-words">
+                                          {trip.pickup}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-start gap-1">
+                                        <IconFlag className="w-3 h-3 text-amber-600 mt-0.5 shrink-0" />
+                                        <span className="break-words">
+                                          {trip.dropoff}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </AppPopup>
           </div>
@@ -344,31 +737,82 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
         </div>
       )}
 
-      {/* Time Period Filter Bar (Ngày / Tuần / Tháng / Năm / Tất cả) */}
-      <div
-        role="group"
-        aria-label="Khoảng thời gian biểu đồ cột"
-        className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/60"
-      >
-        {PERIOD_OPTIONS.map((opt) => {
-          const isActive = period === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onChangePeriod(opt.id)}
-              aria-pressed={isActive}
-              className={`min-h-[36px] px-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap truncate ${
-                isActive
-                  ? 'bg-white text-[#007070] shadow-sm font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
+      {/* Time Period Filter Bar (Ngày / Tuần / Tháng / Năm / Tất cả / Tùy chỉnh) */}
+      <div className="relative">
+        <div
+          role="group"
+          aria-label="Khoảng thời gian biểu đồ cột"
+          className="grid grid-cols-6 gap-1 p-1 bg-slate-100/90 dark:bg-white/[0.08] rounded-2xl border border-slate-200/70 dark:border-white/10"
+        >
+          {PERIOD_OPTIONS.map((opt) => {
+            const isActive = period === opt.id;
+            const PeriodIcon = opt.Icon;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleSelectPeriod(opt)}
+                aria-label={opt.label}
+                aria-pressed={isActive}
+                title={opt.label}
+                data-period={opt.id}
+                className={`group relative min-h-[42px] rounded-xl flex items-center justify-center transition-all duration-200 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]/50 ${
+                  isActive
+                    ? 'bg-teal-50 dark:bg-teal-500/20 text-[#007070] dark:text-teal-300 border border-teal-200/80 dark:border-teal-400/30 shadow-[0_1px_3px_rgba(0,128,128,0.12)]'
+                    : 'text-slate-500 dark:text-slate-400 border border-transparent hover:text-slate-800 dark:hover:text-slate-200 hover:bg-white/75 dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                <PeriodIcon
+                  active={isActive}
+                  className={`w-[18px] h-[18px] transition-transform duration-200 ${
+                    isActive ? 'scale-105' : ''
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        {periodTip && (
+          <div
+            role="tooltip"
+            className="pointer-events-none absolute left-1/2 -translate-x-1/2 -top-8 z-20 px-2.5 py-1 rounded-lg bg-slate-900/90 dark:bg-slate-800 text-white text-[11px] font-medium whitespace-nowrap shadow-md"
+          >
+            {periodTip.label}
+          </div>
+        )}
       </div>
+
+      {period === 'custom' && onChangeCustomStart && onChangeCustomEnd && (
+        <div className="grid grid-cols-2 gap-2 bg-slate-50/80 p-2.5 rounded-xl border border-slate-200/80">
+          <label className="block space-y-1 min-w-0">
+            <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+              <IconCalendar className="w-3 h-3 text-[#008080]" />
+              <span>Từ ngày</span>
+            </span>
+            <input
+              type="date"
+              value={customStart}
+              onChange={(e) => onChangeCustomStart(e.target.value)}
+              aria-label="Từ ngày"
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+            />
+          </label>
+          <label className="block space-y-1 min-w-0">
+            <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+              <IconCalendar className="w-3 h-3 text-[#008080]" />
+              <span>Đến ngày</span>
+            </span>
+            <input
+              type="date"
+              value={customEnd}
+              onChange={(e) => onChangeCustomEnd(e.target.value)}
+              aria-label="Đến ngày"
+              className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+            />
+          </label>
+        </div>
+      )}
 
       {/* Metric Mode Switcher (Doanh thu | Số chuyến | Kilomet) */}
       <div
@@ -577,7 +1021,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
                     onMouseEnter={() => setHoveredIndex(idx)}
                     onClick={() => onSelectDay?.(group.dayKey)}
                   >
-                    {/* Background hover highlight */}
                     {isSelected && (
                       <rect
                         x={x - 6}
@@ -590,7 +1033,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
                       />
                     )}
 
-                    {/* Discount Stack Bar */}
                     {discountH > 0 && (
                       <rect
                         x={x}
@@ -603,7 +1045,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
                       />
                     )}
 
-                    {/* Main Value Bar */}
                     {barH > 0 && (
                       <rect
                         x={x}
@@ -624,7 +1065,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
                       />
                     )}
 
-                    {/* X-Axis Date Label */}
                     <text
                       x={x + barWidth / 2}
                       y={chartHeight - 6}

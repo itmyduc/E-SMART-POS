@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Archive,
   BadgePercent,
   Banknote,
   BarChart3,
@@ -9,6 +10,10 @@ import {
   Bug,
   Building2,
   Calendar,
+  Calendar1,
+  CalendarClock,
+  CalendarDays,
+  CalendarRange,
   Camera,
   CameraOff,
   Car,
@@ -37,6 +42,7 @@ import {
   HardDrive,
   History,
   ImagePlus,
+  Infinity as LucideInfinity,
   Info,
   Loader2,
   Lock,
@@ -63,6 +69,7 @@ import {
   Square,
   SquarePen,
   Star,
+  Sun,
   Trash2,
   TrendingUp,
   Upload,
@@ -247,6 +254,37 @@ export const IconPieChart = createAppIcon(PieChart, ICON_STROKE.default, 'IconPi
 export const IconBarChart = createAppIcon(BarChart3, ICON_STROKE.default, 'IconBarChart');
 export const IconTrend = createAppIcon(TrendingUp, ICON_STROKE.default, 'IconTrend');
 export const IconCalendar = createAppIcon(Calendar, ICON_STROKE.default, 'IconCalendar');
+export const IconCalendarDay = createAppIcon(
+  Calendar1,
+  ICON_STROKE.default,
+  'IconCalendarDay'
+);
+export const IconCalendarWeek = createAppIcon(
+  CalendarDays,
+  ICON_STROKE.default,
+  'IconCalendarWeek'
+);
+export const IconCalendarYear = createAppIcon(
+  CalendarClock,
+  ICON_STROKE.default,
+  'IconCalendarYear'
+);
+export const IconCalendarClock = createAppIcon(
+  CalendarClock,
+  ICON_STROKE.default,
+  'IconCalendarClock'
+);
+export const IconAllTime = createAppIcon(
+  LucideInfinity,
+  ICON_STROKE.default,
+  'IconAllTime'
+);
+export const IconCalendarRange = createAppIcon(
+  CalendarRange,
+  ICON_STROKE.default,
+  'IconCalendarRange'
+);
+export const IconSun = createAppIcon(Sun, ICON_STROKE.default, 'IconSun');
 export const IconClock = createAppIcon(Clock, ICON_STROKE.default, 'IconClock');
 export const IconRevenue = createAppIcon(Banknote, ICON_STROKE.default, 'IconRevenue');
 export const IconDollar = createAppIcon(DollarSign, ICON_STROKE.default, 'IconDollar');
@@ -261,6 +299,7 @@ export const IconTrips = createAppIcon(Route, ICON_STROKE.default, 'IconTrips');
 // Files, Storage & System
 // ---------------------------------------------------------------------------
 export const IconStorage = createAppIcon(HardDrive, ICON_STROKE.default, 'IconStorage');
+export const IconArchive = createAppIcon(Archive, ICON_STROKE.default, 'IconArchive');
 export const IconFolder = createAppIcon(FolderOpen, ICON_STROKE.default, 'IconFolder');
 export const IconFileText = createAppIcon(FileText, ICON_STROKE.default, 'IconFileText');
 export const IconFileJson = createAppIcon(FileJson, ICON_STROKE.default, 'IconFileJson');

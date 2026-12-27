@@ -7,10 +7,34 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.28';
-export const CURRENT_APP_BUILD_NUMBER = 39;
+export const CURRENT_APP_VERSION_NAME = '2.5.30';
+export const CURRENT_APP_BUILD_NUMBER = 41;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.30',
+    buildNumber: 41,
+    releaseDate: '2026-12-27',
+    title: 'Tối ưu giao diện Chu kỳ & Lưu giữ bằng hệ thống icon đồng bộ (v2.5.30)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại hai nhóm Chu kỳ sao lưu (1, 3, 7, 30 ngày) và Số lượng bản lưu giữ (7, 15, 30 bản) với các nút ô icon kết hợp con số rõ nét, thay thế tiêu đề chữ Chu kỳ & Lưu giữ bằng icon CalendarClock và History đồng bộ theo hệ thống iOS IconTile.',
+      'Giữ nguyên 100% logic sao lưu tự động, tùy chọn chu kỳ, lưu giữ bản sao và cấu trúc dữ liệu người dùng.',
+      'Đóng gói phát hành đồng bộ Web, PWA (WebAPK) và dự án Android APK lên phiên bản v2.5.30 (Build 41), giữ nguyên mã gói com.esmartpos.app.',
+    ],
+  },
+  {
+    versionName: '2.5.29',
+    buildNumber: 40,
+    releaseDate: '2026-12-27',
+    title: 'Thiết kế lại tab thời gian biểu đồ cột phong cách iOS & bổ sung chi tiết người đi trong báo cáo (v2.5.29)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại toàn bộ thanh 6 tab thời gian (Ngày, Tuần, Tháng, Năm, Tất cả, Tùy chỉnh) trong Biểu đồ cột thành hàng ngang gọn gàng với hệ thống icon Lucide đồng bộ, nổi bật nền xanh nhạt khi chọn và hỗ trợ tooltip trực quan.',
+      'Bổ sung thống kê chi tiết theo từng Người đi (tên, số điện thoại, số chuyến, doanh thu, giảm giá, thực nhận và danh sách từng chuyến) đồng bộ bộ lọc thời gian khi xuất báo cáo PNG, PDF và CSV.',
+      'Đóng gói đồng bộ Web, PWA (WebAPK) và dự án Android APK lên phiên bản v2.5.29 (Build 40), giữ nguyên mã gói com.esmartpos.app và bảo toàn 100% dữ liệu.',
+    ],
+  },
   {
     versionName: '2.5.28',
     buildNumber: 39,

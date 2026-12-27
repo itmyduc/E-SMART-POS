@@ -36,6 +36,7 @@ import { parseVndAmount } from '../utils/vietqr';
 import {
   BarChartPeriod,
   filterByBarChartPeriod,
+  getDefaultCustomDates,
   parseDistanceKm,
 } from '../utils/analyticsEngine';
 import {
@@ -245,9 +246,16 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   onDeletePassenger,
   onAssignReceiptPassenger,
 }) => {
+  const defaultCustomDates = useMemo(() => getDefaultCustomDates(), []);
   const [query, setQuery] = useState('');
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [barPeriod, setBarPeriod] = useState<BarChartPeriod>('all');
+  const [barCustomStart, setBarCustomStart] = useState<string>(
+    defaultCustomDates.start
+  );
+  const [barCustomEnd, setBarCustomEnd] = useState<string>(
+    defaultCustomDates.end
+  );
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [directoryPickReceiptId, setDirectoryPickReceiptId] = useState<
     string | null
@@ -511,8 +519,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   }, [history, query, syncedPassengerFilter]);
 
   const periodScoped = useMemo(
-    () => filterByBarChartPeriod(searched, barPeriod),
-    [searched, barPeriod]
+    () =>
+      filterByBarChartPeriod(searched, barPeriod, barCustomStart, barCustomEnd),
+    [searched, barPeriod, barCustomStart, barCustomEnd]
   );
 
   const dailyGroups = useMemo<DaySummary[]>(() => {
@@ -803,6 +812,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <>
             <RevenueChart
               dailyGroups={dailyGroups}
+              passengers={passengers}
               onSelectDay={(dayKey) =>
                 setSelectedDayKey((prev) => (prev === dayKey ? null : dayKey))
               }
@@ -810,6 +820,16 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               period={barPeriod}
               onChangePeriod={(nextPeriod) => {
                 setBarPeriod(nextPeriod);
+                setSelectedDayKey(null);
+              }}
+              customStart={barCustomStart}
+              customEnd={barCustomEnd}
+              onChangeCustomStart={(val) => {
+                setBarCustomStart(val);
+                setSelectedDayKey(null);
+              }}
+              onChangeCustomEnd={(val) => {
+                setBarCustomEnd(val);
                 setSelectedDayKey(null);
               }}
               periodLabel={periodScoped.periodLabel}
