@@ -101,6 +101,7 @@ import { APK_META, ApkSetupPanel } from './ApkSetupPanel';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { BrandMark } from './BrandLogo';
 import { AppPopup } from './ui/AppPopup';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import {
   TOS_EFFECTIVE_DATE,
   TOS_RELEASE_EDITION,
@@ -291,6 +292,7 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
   onUpdateProfile,
   onRestoreBackup,
 }) => {
+  const notify = useAppNotify();
   const isSystemDark = useSystemDarkMode();
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | 'repo' | null>(null);
   const [activeSheet, setActiveSheet] = useState<InfoSheetId | null>(null);
@@ -370,6 +372,11 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
     const saved = saveTosAcceptance();
     setTosAcceptance(saved);
     setTosJustConfirmed(true);
+    notify.success('Đã ghi nhận chấp thuận Điều khoản sử dụng trên thiết bị.', {
+      title: 'Đã xác nhận điều khoản',
+      icon: <IconShield className="w-5 h-5" />,
+      dedupeKey: 'about-tos-confirm',
+    });
     window.setTimeout(() => {
       setActiveSheet(null);
       setTosJustConfirmed(false);
@@ -404,12 +411,25 @@ export const DeveloperAboutPanel: React.FC<DeveloperAboutPanelProps> = ({
   );
 
   const handleCopy = async (value: string, field: 'phone' | 'email' | 'repo') => {
+    const labelMap: Record<'phone' | 'email' | 'repo', string> = {
+      phone: 'số điện thoại hỗ trợ',
+      email: 'email hỗ trợ',
+      repo: 'địa chỉ GitHub Repository',
+    };
     try {
       await navigator.clipboard.writeText(value);
       setCopiedField(field);
+      notify.success(`Đã sao chép ${labelMap[field]} vào bộ nhớ tạm.`, {
+        title: 'Đã sao chép',
+        icon: <IconCopy className="w-5 h-5" />,
+        dedupeKey: `about-copy-${field}`,
+      });
       window.setTimeout(() => setCopiedField(null), 1800);
     } catch {
-      // Ignore clipboard permission errors
+      void notify.error('Không thể truy cập bộ nhớ tạm trên thiết bị này.', {
+        title: 'Sao chép thất bại',
+        dedupeKey: 'clipboard-err',
+      });
     }
   };
 

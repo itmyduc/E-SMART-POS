@@ -3,8 +3,11 @@ import { createPortal } from 'react-dom';
 import {
   IconChevronLeft,
   IconClose,
+  IconDelete,
   IconLoading,
+  IconShield,
   IconTile,
+  IconWarning,
   type IconTileTone,
 } from '../AppIcons';
 
@@ -524,19 +527,28 @@ export const AppConfirmPopup: React.FC<AppConfirmPopupProps> = ({
   const isFlat = surface === 'flat';
   const tileTone: IconTileTone =
     tone === 'danger' ? 'red' : tone === 'amber' ? 'amber' : 'brand';
+  const resolvedIcon =
+    icon ??
+    (tone === 'danger' ? (
+      <IconDelete className="w-6 h-6" />
+    ) : tone === 'amber' ? (
+      <IconWarning className="w-6 h-6" />
+    ) : (
+      <IconShield className="w-6 h-6" />
+    ));
 
   const confirmButtonClass =
     tone === 'danger'
       ? isFlat
         ? 'bg-[#FF3B30] hover:bg-[#D70015] text-white'
-        : 'bg-red-600 hover:bg-red-700 text-white shadow-[0_4px_14px_rgba(220,38,38,0.28)]'
+        : 'bg-[#FF3B30] hover:bg-[#D70015] text-white shadow-[0_6px_18px_rgba(255,59,48,0.28)]'
       : tone === 'amber'
         ? isFlat
           ? 'bg-[#FF9500] hover:bg-[#D97706] text-white'
-          : 'bg-amber-600 hover:bg-amber-700 text-white shadow-[0_4px_14px_rgba(217,119,6,0.26)]'
+          : 'bg-[#FF9500] hover:bg-[#D97706] text-white shadow-[0_6px_18px_rgba(255,149,0,0.28)]'
         : isFlat
           ? 'bg-[#008080] hover:bg-[#006a6a] text-white'
-          : 'bg-[#008080] hover:bg-[#006a6a] text-white shadow-[0_4px_14px_rgba(0,128,128,0.25)]';
+          : 'bg-[#008080] hover:bg-[#006a6a] text-white shadow-[0_6px_18px_rgba(0,128,128,0.28)]';
 
   return (
     <AppPopup
@@ -555,7 +567,7 @@ export const AppConfirmPopup: React.FC<AppConfirmPopupProps> = ({
             type="button"
             disabled={isLoading}
             onClick={onCancel}
-            className="min-h-[46px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-sm font-semibold text-[#1C1C1E] dark:text-white flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] disabled:opacity-50"
+            className="min-h-[46px] rounded-2xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-[14px] font-semibold text-[#1C1C1E] dark:text-white flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] disabled:opacity-50"
           >
             <span>{cancelLabel}</span>
           </button>
@@ -563,7 +575,7 @@ export const AppConfirmPopup: React.FC<AppConfirmPopupProps> = ({
             type="button"
             disabled={isLoading}
             onClick={() => void onConfirm()}
-            className={`min-h-[46px] rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-60 ${confirmButtonClass}`}
+            className={`min-h-[46px] rounded-2xl text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-60 ${confirmButtonClass}`}
           >
             {isLoading ? (
               <>
@@ -577,20 +589,23 @@ export const AppConfirmPopup: React.FC<AppConfirmPopupProps> = ({
         </div>
       }
     >
-      <div className="p-5 text-center space-y-3">
-        {icon && (
-          <div className="flex justify-center">
-            <IconTile tone={tileTone} size="xl" flat={isFlat}>
-              {icon}
-            </IconTile>
-          </div>
-        )}
+      <div className="px-5 pt-6 pb-5 text-center space-y-3.5">
+        <div className="flex justify-center">
+          <IconTile
+            tone={tileTone}
+            size="xl"
+            flat={isFlat}
+            className="w-14 h-14 rounded-[18px]"
+          >
+            {resolvedIcon}
+          </IconTile>
+        </div>
 
         <div className="space-y-1.5">
-          <h4 className="text-[16px] font-bold text-[#1C1C1E] dark:text-white tracking-tight">
+          <h4 className="text-[17px] font-bold text-[#1C1C1E] dark:text-white tracking-tight text-balance">
             {title}
           </h4>
-          <div className="text-[13px] text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
+          <div className="text-[13.5px] text-[#3A3A3C] dark:text-[#D1D1D6] leading-relaxed">
             {description}
           </div>
         </div>
@@ -602,7 +617,7 @@ export const AppConfirmPopup: React.FC<AppConfirmPopupProps> = ({
         )}
 
         {note && (
-          <p className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed">
+          <p className="text-[11.5px] text-[#6E6E73] dark:text-[#AEAEB2] leading-relaxed">
             {note}
           </p>
         )}

@@ -5,12 +5,11 @@ import {
   IconCamera,
   IconCameraOff,
   IconEdit,
-  IconError,
   IconFileCode,
   IconFileText,
   IconImagePlus,
   IconLoading,
-  IconSuccess,
+  IconQrCode,
 } from './AppIcons';
 import {
   DriverProfile,
@@ -19,6 +18,7 @@ import {
   formatVietnamDateTime,
   parseXanhSMJson,
 } from '../types/receipt';
+import { useAppNotify } from './ui/AppNotificationProvider';
 
 export type InputMode = 'qr' | 'json' | 'manual';
 
@@ -35,10 +35,9 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
   onApplyReceipt,
   onUpdateField,
 }) => {
+  const notify = useAppNotify();
   const [mode, setMode] = useState<InputMode>('qr');
   const [jsonText, setJsonText] = useState('');
-  const [statusError, setStatusError] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [isScanningFile, setIsScanningFile] = useState(false);
   const [isAiScanning, setIsAiScanning] = useState(false);
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -74,9 +73,6 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
   }, []);
 
   const handleToggleCamera = async () => {
-    setStatusError(null);
-    setStatusNotice(null);
-
     if (isCameraActive) {
       await stopCamera();
       return;
@@ -95,15 +91,19 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
         (decodedText) => {
           try {
             const parsed = parseXanhSMJson(decodedText, 'qr-camera', profile);
-            setStatusNotice('Đã quét mã QR.');
-            setStatusError(null);
+            notify.success('Đã quét mã QR và tạo hóa đơn.', {
+              title: 'Quét QR thành công!',
+              icon: <IconQrCode className="w-5 h-5" />,
+              dedupeKey: 'qr-camera-scan',
+            });
             onApplyReceipt(parsed, true);
             stopCamera();
           } catch (err) {
-            setStatusError(
+            void notify.error(
               err instanceof Error
                 ? err.message
-                : 'Mã QR không đúng định dạng.'
+                : 'Mã QR không đúng định dạng.',
+              { title: 'Không đọc được mã QR', dedupeKey: 'qr-camera-invalid' }
             );
           }
         },
@@ -113,8 +113,9 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
       );
     } catch {
       setIsCameraActive(false);
-      setStatusError(
-        'Không mở được camera. Hãy cấp quyền hoặc chọn ảnh QR.'
+      void notify.error(
+        'Không mở được camera. Hãy cấp quyền hoặc chọn ảnh QR.',
+        { title: 'Không thể mở camera', dedupeKey: 'qr-camera-open-fail' }
       );
     }
   };
@@ -131,8 +132,6 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setStatusError(null);
-    setStatusNotice(null);
     setIsScanningFile(true);
 
     try {
@@ -146,11 +145,16 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
       try {
         const decoded = await fileScanner.scanFile(file, false);
         const parsed = parseXanhSMJson(decoded, 'qr-image', profile);
-        setStatusNotice('Đã giải mã QR từ ảnh.');
+        notify.success('Đã giải mã QR từ ảnh.', {
+          title: 'Quét ảnh thành công!',
+          icon: <IconQrCode className="w-5 h-5" />,
+          dedupeKey: 'qr-image-scan',
+        });
         onApplyReceipt(parsed, true);
       } catch {
-        setStatusError(
-          'Không thấy mã QR rõ nét. Nhấn "AI đọc ảnh" bên dưới để nhận diện tự động.'
+        void notify.error(
+          'Không thấy mã QR rõ nét. Nhấn "AI đọc ảnh" bên dưới để nhận diện tự động.',
+          { title: 'Chưa nhận diện được QR', dedupeKey: 'qr-image-no-code' }
         );
       } finally {
         try {
@@ -160,8 +164,9 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
         }
       }
     } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : 'Không xử lý được ảnh.'
+      void notify.error(
+        err instanceof Error ? err.message : 'Không xử lý được ảnh.',
+        { title: 'Lỗi đọc ảnh', dedupeKey: 'qr-image-error' }
       );
     } finally {
       setIsScanningFile(false);
@@ -174,8 +179,6 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
   const handleAiExtract = async () => {
     if (!lastUploadedImage) return;
     setIsAiScanning(true);
-    setStatusError(null);
-    setStatusNotice(null);
 
     try {
       const isCapacitorLocal =
@@ -217,11 +220,16 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
         created_at_iso: new Date().toISOString(),
       };
 
-      setStatusNotice('Đã đọc ảnh bằng AI.');
+      notify.success('Đã đọc ảnh hóa đơn thành công.', {
+        title: 'Nhận diện thành công!',
+        icon: <IconAiScan className="w-5 h-5" />,
+        dedupeKey: 'qr-ai-scan',
+      });
       onApplyReceipt(nextReceipt, true);
     } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : 'Lỗi kết nối AI.'
+      void notify.error(
+        err instanceof Error ? err.message : 'Lỗi kết nối AI.',
+        { title: 'Không thể đọc ảnh', dedupeKey: 'qr-ai-error' }
       );
     } finally {
       setIsAiScanning(false);
@@ -229,24 +237,30 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
   };
 
   const handleParseJson = () => {
-    setStatusError(null);
-    setStatusNotice(null);
     try {
       const parsed = parseXanhSMJson(jsonText, 'json', profile);
-      setStatusNotice('Đã tạo biên lai từ JSON.');
+      notify.success('Đã tạo biên lai từ JSON.', {
+        title: 'Thành công!',
+        icon: <IconFileCode className="w-5 h-5" />,
+        dedupeKey: 'qr-json-parse',
+      });
       onApplyReceipt(parsed, true);
     } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : 'JSON không hợp lệ.'
+      void notify.error(
+        err instanceof Error ? err.message : 'JSON không hợp lệ.',
+        { title: 'JSON không hợp lệ', dedupeKey: 'qr-json-error' }
       );
     }
   };
 
   const handleLoadSample = () => {
-    setStatusError(null);
     setJsonText(SAMPLE_XANH_SM_JSON);
     const parsed = parseXanhSMJson(SAMPLE_XANH_SM_JSON, 'sample', profile);
-    setStatusNotice('Đã nạp mẫu thử.');
+    notify.success('Đã nạp mẫu thử hóa đơn.', {
+      title: 'Đã nạp mẫu!',
+      icon: <IconFileText className="w-5 h-5" />,
+      dedupeKey: 'qr-sample-load',
+    });
     onApplyReceipt(parsed, true);
   };
 
@@ -302,20 +316,6 @@ export const QrInputPanel: React.FC<QrInputPanelProps> = ({
           <span className="truncate">Nhập tay</span>
         </button>
       </div>
-
-      {/* Feedback Banner */}
-      {statusError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs sm:text-sm text-red-800 leading-relaxed flex items-start gap-2">
-          <IconError className="w-4 h-4 text-red-600 mt-0.5" />
-          <span className="min-w-0 break-words">{statusError}</span>
-        </div>
-      )}
-      {statusNotice && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 leading-relaxed flex items-start gap-2">
-          <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5" />
-          <span className="min-w-0 break-words">{statusNotice}</span>
-        </div>
-      )}
 
       {/* Mode 1: QR Image + Live Camera + AI OCR */}
       {mode === 'qr' && (

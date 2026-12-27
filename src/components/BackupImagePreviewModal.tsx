@@ -7,10 +7,10 @@ import {
   IconError,
   IconFileImage,
   IconLoading,
-  IconSuccess,
   IconZoomIn,
   IconZoomOut,
 } from './AppIcons';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import { AppPopup } from './ui/AppPopup';
 import {
   StoredImageRecord,
@@ -49,15 +49,11 @@ export const BackupImagePreviewModal: React.FC<BackupImagePreviewModalProps> = (
     width: number;
     height: number;
   } | null>(null);
+  const notify = useAppNotify();
   const [slidePhase, setSlidePhase] = useState<'idle' | 'enter-next' | 'enter-prev'>('idle');
   const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadStatus, setDownloadStatus] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
 
   const imgRef = useRef<HTMLImageElement>(null);
-  const downloadToastTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const pinchStartRef = useRef<{ dist: number; initialZoom: number } | null>(
     null
@@ -113,11 +109,6 @@ export const BackupImagePreviewModal: React.FC<BackupImagePreviewModalProps> = (
     setZoom(1);
     setBaseWidth(null);
     setNaturalSize(null);
-    setDownloadStatus(null);
-    if (downloadToastTimerRef.current !== null) {
-      window.clearTimeout(downloadToastTimerRef.current);
-      downloadToastTimerRef.current = null;
-    }
 
     if (!imageRecord) {
       setObjectUrl(null);
@@ -270,25 +261,24 @@ export const BackupImagePreviewModal: React.FC<BackupImagePreviewModalProps> = (
   const handleDownloadCurrentImage = async () => {
     if (!imageRecord || isDownloading) return;
     setIsDownloading(true);
-    setDownloadStatus(null);
-    if (downloadToastTimerRef.current !== null) {
-      window.clearTimeout(downloadToastTimerRef.current);
-      downloadToastTimerRef.current = null;
-    }
     try {
       const res = await downloadBackupImageToDevice(imageRecord);
-      setDownloadStatus({ type: 'success', text: res.message });
-      downloadToastTimerRef.current = window.setTimeout(() => {
-        setDownloadStatus(null);
-      }, 3500);
-    } catch (err) {
-      setDownloadStatus({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Không thể tải ảnh hóa đơn về máy. Vui lòng thử lại.',
+      notify.success(res.message, {
+        title: 'Đã tải ảnh về máy!',
+        icon: <IconDownload className="w-5 h-5" />,
+        iconTone: 'emerald',
+        dedupeKey: `backup-img-download-${imageRecord.path}`,
       });
+    } catch (err) {
+      void notify.error(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải ảnh hóa đơn về máy. Vui lòng thử lại.',
+        {
+          title: 'Không thể tải ảnh',
+          dedupeKey: 'backup-img-download-error',
+        }
+      );
     } finally {
       setIsDownloading(false);
     }
@@ -538,26 +528,6 @@ export const BackupImagePreviewModal: React.FC<BackupImagePreviewModalProps> = (
           </button>
         )}
       </div>
-
-      {/* Download Feedback Banner */}
-      {downloadStatus && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`mx-3.5 my-2 px-3 py-2 rounded-xl border text-xs flex items-center gap-2 shrink-0 ${
-            downloadStatus.type === 'success'
-              ? 'bg-emerald-500/20 border-emerald-400/30 text-emerald-100'
-              : 'bg-red-500/20 border-red-400/30 text-red-100'
-          }`}
-        >
-          {downloadStatus.type === 'success' ? (
-            <IconSuccess className="w-4 h-4 text-emerald-300 shrink-0" />
-          ) : (
-            <IconError className="w-4 h-4 text-red-300 shrink-0" />
-          )}
-          <span className="leading-snug flex-1">{downloadStatus.text}</span>
-        </div>
-      )}
     </AppPopup>
   );
 };

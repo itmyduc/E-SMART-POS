@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackupImagePreviewModal } from './BackupImagePreviewModal';
 import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import {
   type AppIconComponent,
   IconArchive,
@@ -12,15 +13,20 @@ import {
   IconCheckSquare,
   IconChevronDown,
   IconClose,
+  IconCloudCheck,
+  IconCloudOff,
   IconCopy,
+  IconDatabaseBackup,
   IconDelete,
   IconDownload,
   IconError,
   IconEye,
   IconEyeOff,
+  IconFileExport,
   IconFileImage,
   IconFileJson,
   IconFolder,
+  IconFolderCheck,
   IconHistory,
   IconInfo,
   IconLoading,
@@ -32,7 +38,6 @@ import {
   IconShield,
   IconSquare,
   IconStorage,
-  IconSuccess,
   IconSun,
   IconTile,
   IconUpload,
@@ -130,10 +135,9 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   onRunManualBackup,
   onRestoreBackup,
 }) => {
+  const notify = useAppNotify();
   const [records, setRecords] = useState<BackupRecord[]>([]);
   const [images, setImages] = useState<StoredImageRecord[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const [passwordInput, setPasswordInput] = useState(
     () => getSessionBackupPassword() || ''
@@ -166,8 +170,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     StoredImageRecord[] | null
   >(null);
   const [isDeletingImages, setIsDeletingImages] = useState(false);
-  const [folderNotice, setFolderNotice] = useState<string | null>(null);
-  const [folderError, setFolderError] = useState<string | null>(null);
   const [folderQuery, setFolderQuery] = useState('');
 
   // Database history filters, search, expansion & pagination
@@ -217,10 +219,10 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const backupSettingsRef = useRef(backupSettings);
   const onUpdateBackupSettingsRef = useRef(onUpdateBackupSettings);
-  const showFolderModalRef = useRef(showFolderModal);
+  const notifyRef = useRef(notify);
   backupSettingsRef.current = backupSettings;
   onUpdateBackupSettingsRef.current = onUpdateBackupSettings;
-  showFolderModalRef.current = showFolderModal;
+  notifyRef.current = notify;
 
   const dirPickerSupported = isDirectoryPickerSupported();
 
@@ -267,19 +269,18 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         const okMsg =
           payload.message ||
           `Đã liên kết thư mục "${preferredLabel}" với đầy đủ quyền đọc & ghi.`;
-        setError(null);
-        setNotice(okMsg);
-        if (showFolderModalRef.current) {
-          setFolderError(null);
-          setFolderNotice(okMsg);
-        }
+        notifyRef.current.success(okMsg, {
+          title: 'Đã liên kết thư mục',
+          icon: <IconFolderCheck className="w-5 h-5" />,
+          dedupeKey: 'saf-folder-linked',
+        });
       } else if (payload.event === 'error' && payload.selectionError) {
         const errMsg =
           payload.message || 'Không thể liên kết thư mục đã chọn.';
-        setError(errMsg);
-        if (showFolderModalRef.current) {
-          setFolderError(errMsg);
-        }
+        void notifyRef.current.error(errMsg, {
+          title: 'Lỗi liên kết thư mục',
+          dedupeKey: 'saf-folder-error',
+        });
       } else if (payload.event === 'resume' && payload.status === 'linked' && preferredLabel) {
         // Silently sync folder label if recovered after Settings return, no prompt
         const nextLabel = formatBackupFolderLabel(preferredLabel);
@@ -410,24 +411,49 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   const handleToggleAuto = () => {
     const nextEnabled = !backupSettings.enabled;
     onUpdateBackupSettings({ ...backupSettings, enabled: nextEnabled });
-    setError(null);
-    setNotice(
-      nextEnabled
-        ? `Đã bật sao lưu tự động (chu kỳ ${backupSettings.intervalDays} ngày).`
-        : 'Đã tắt sao lưu tự động định kỳ.'
-    );
+    if (nextEnabled) {
+      void notify.modal({
+        kind: 'success',
+        title: 'Đã bật sao lưu tự động',
+        message:
+          'E-SMART POS sẽ tự động sao lưu dữ liệu theo chu kỳ bạn đã thiết lập.',
+        note: `Chu kỳ hiện tại: mỗi ${backupSettings.intervalDays} ngày · Lưu giữ tối đa ${backupSettings.retentionCount} bản.`,
+        icon: <IconCloudCheck className="w-7 h-7" />,
+        iconTone: 'emerald',
+        acknowledgeLabel: 'Đã hiểu',
+        dedupeKey: 'auto-backup-toggle',
+      });
+    } else {
+      void notify.modal({
+        kind: 'info',
+        title: 'Đã tắt sao lưu tự động',
+        message:
+          'Ứng dụng sẽ tạm dừng tự động sao lưu định kỳ. Bạn vẫn có thể tạo bản sao lưu thủ công bất kỳ lúc nào.',
+        icon: <IconCloudOff className="w-7 h-7" />,
+        iconTone: 'neutral',
+        tone: 'neutral',
+        acknowledgeLabel: 'Đã hiểu',
+        dedupeKey: 'auto-backup-toggle',
+      });
+    }
   };
 
   const handleSelectInterval = (days: BackupIntervalDays) => {
     onUpdateBackupSettings({ ...backupSettings, intervalDays: days });
-    setError(null);
-    setNotice(`Đã cập nhật chu kỳ sao lưu: mỗi ${days} ngày.`);
+    notify.success(`Đã cập nhật chu kỳ sao lưu: mỗi ${days} ngày.`, {
+      title: 'Đã lưu chu kỳ sao lưu',
+      icon: <IconCalendarClock className="w-5 h-5" />,
+      dedupeKey: 'backup-interval',
+    });
   };
 
   const handleSelectRetention = (count: BackupRetentionCount) => {
     onUpdateBackupSettings({ ...backupSettings, retentionCount: count });
-    setError(null);
-    setNotice(`Hệ thống sẽ giữ lại tối đa ${count} bản sao lưu gần nhất.`);
+    notify.success(`Hệ thống sẽ giữ lại tối đa ${count} bản sao lưu gần nhất.`, {
+      title: 'Đã cập nhật lưu giữ',
+      icon: <IconArchive className="w-5 h-5" />,
+      dedupeKey: 'backup-retention',
+    });
   };
 
   const handleTogglePasswordProtection = () => {
@@ -440,29 +466,38 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       ...backupSettings,
       passwordProtected: nextProtected,
     });
-    setError(null);
-    setNotice(
-      nextProtected
-        ? 'Đã bật chế độ mã hóa AES-256-GCM. Hãy nhập mật khẩu bảo vệ bên dưới.'
-        : 'Đã tắt bảo vệ bằng mật khẩu.'
-    );
+    notify.toast({
+      kind: nextProtected ? 'success' : 'info',
+      title: nextProtected ? 'Đã bật mã hóa AES-256' : 'Đã tắt mã hóa mật khẩu',
+      message: nextProtected
+        ? 'Hãy nhập và lưu mật khẩu bảo vệ bên dưới trước khi sao lưu.'
+        : 'Các bản sao lưu mới sẽ không yêu cầu mật khẩu giải mã.',
+      icon: <IconLock className="w-5 h-5" />,
+      iconTone: nextProtected ? 'amber' : 'neutral',
+      dedupeKey: 'backup-aes-toggle',
+    });
   };
 
   const handleSaveSessionPassword = () => {
     const trimmed = passwordInput.trim();
     if (trimmed.length < 4) {
-      setError('Mật khẩu bảo vệ sao lưu cần ít nhất 4 ký tự.');
+      void notify.warning('Mật khẩu bảo vệ sao lưu cần ít nhất 4 ký tự.', {
+        title: 'Mật khẩu quá ngắn',
+        singleButton: true,
+        acknowledgeLabel: 'Đã hiểu',
+        dedupeKey: 'backup-pw-short',
+      });
       return;
     }
     setSessionBackupPassword(trimmed);
-    setError(null);
-    setNotice('Đã kích hoạt mật khẩu mã hóa AES-256 cho phiên sao lưu này.');
+    notify.success('Đã kích hoạt mật khẩu mã hóa AES-256 cho phiên sao lưu này.', {
+      title: 'Đã lưu mật khẩu',
+      icon: <IconLock className="w-5 h-5" />,
+      dedupeKey: 'backup-pw-saved',
+    });
   };
 
   const handleChooseFolder = async () => {
-    setError(null);
-    setNotice(null);
-
     if (hasNativeSafPicker()) {
       setPermBtnFeedback('loading');
       try {
@@ -472,8 +507,13 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         if (res.cancelled) {
           setPermBtnFeedback('idle');
           if (res.status === 'linked') {
-            setNotice(
-              `Đã hủy đổi thư mục — vẫn giữ nguyên liên kết "${res.displayPath || res.folderName}".`
+            notify.info(
+              `Đã hủy đổi thư mục — vẫn giữ nguyên liên kết "${res.displayPath || res.folderName}".`,
+              {
+                title: 'Giữ nguyên thư mục',
+                icon: <IconFolder className="w-5 h-5" />,
+                dedupeKey: 'choose-folder-cancel',
+              }
             );
           }
           return;
@@ -486,22 +526,25 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
             ...backupSettings,
             folderLabel: nextLabel,
           });
-          setNotice(
+          notify.success(
             res.message ||
-              `Đã liên kết thư mục "${res.displayPath || res.folderName}" với đầy đủ quyền đọc & ghi.`
+              `Đã liên kết thư mục "${res.displayPath || res.folderName}" với đầy đủ quyền đọc & ghi.`,
+            {
+              title: 'Đã liên kết thư mục',
+              icon: <IconFolderCheck className="w-5 h-5" />,
+              dedupeKey: 'saf-folder-linked',
+            }
           );
-          if (showFolderModal) {
-            setFolderError(null);
-            setFolderNotice(res.message);
-          }
           setPermBtnFeedback('success');
           window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
         } else {
           const msg =
             res.message ||
             'Thư mục vừa chọn không có đủ quyền đọc/ghi. Vui lòng chọn thư mục khác trong Bộ nhớ trong.';
-          setError(msg);
-          if (showFolderModal) setFolderError(msg);
+          void notify.error(msg, {
+            title: 'Thư mục không hợp lệ',
+            dedupeKey: 'choose-folder-err',
+          });
           setPermBtnFeedback('error');
           window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
         }
@@ -510,8 +553,10 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           err instanceof Error
             ? err.message
             : 'Không thể mở trình chọn thư mục hệ thống Android.';
-        setError(msg);
-        if (showFolderModal) setFolderError(msg);
+        void notify.error(msg, {
+          title: 'Lỗi chọn thư mục',
+          dedupeKey: 'choose-folder-err',
+        });
         setPermBtnFeedback('error');
         window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
       }
@@ -519,8 +564,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     }
 
     if (!dirPickerSupported) {
-      setError(
-        'Trình duyệt / WebView này chưa hỗ trợ chọn thư mục trực tiếp (SAF). Bạn vẫn có thể tải về và nhập file JSON bình thường.'
+      void notify.warning(
+        'Trình duyệt / WebView này chưa hỗ trợ chọn thư mục trực tiếp (SAF). Bạn vẫn có thể tải về và nhập file JSON bình thường.',
+        {
+          title: 'Không hỗ trợ chọn thư mục SAF',
+          singleButton: true,
+          acknowledgeLabel: 'Đã hiểu',
+          dedupeKey: 'choose-folder-unsupported',
+        }
       );
       return;
     }
@@ -532,19 +583,26 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         folderLabel: nextLabel,
       });
       await refreshVault();
-      setNotice(
-        `Đã liên kết thư mục "${nextLabel}" với quyền đọc & ghi file trực tiếp.`
+      notify.success(
+        `Đã liên kết thư mục "${nextLabel}" với quyền đọc & ghi file trực tiếp.`,
+        {
+          title: 'Đã liên kết thư mục',
+          icon: <IconFolderCheck className="w-5 h-5" />,
+          dedupeKey: 'saf-folder-linked',
+        }
       );
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Không thể chọn thư mục lưu.'
+      void notify.error(
+        err instanceof Error ? err.message : 'Không thể chọn thư mục lưu.',
+        {
+          title: 'Không thể chọn thư mục',
+          dedupeKey: 'choose-folder-err',
+        }
       );
     }
   };
 
   const handleVerifyFolderAccess = async () => {
-    setError(null);
-    setNotice(null);
     setPermBtnFeedback('loading');
     try {
       const verified = await verifySystemFolderReadWriteAccess();
@@ -553,19 +611,23 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         const msg =
           verified.statusMessage ||
           `Thư mục "${verified.folderPath || verified.folderName}" đang hoạt động tốt với đầy đủ quyền đọc & ghi.`;
-        setNotice(msg);
-        if (showFolderModal) {
-          setFolderError(null);
-          setFolderNotice(msg);
-        }
+        notify.success(msg, {
+          title: 'Quyền thư mục hợp lệ',
+          icon: <IconFolderCheck className="w-5 h-5" />,
+          dedupeKey: 'verify-folder-ok',
+        });
         setPermBtnFeedback('success');
         window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
       } else {
         const msg =
           verified.statusMessage ||
           'Mất quyền truy cập thư mục đã liên kết. Vui lòng nhấn "Cấp lại quyền".';
-        setError(msg);
-        if (showFolderModal) setFolderError(msg);
+        void notify.warning(msg, {
+          title: 'Mất quyền truy cập',
+          singleButton: true,
+          acknowledgeLabel: 'Đã hiểu',
+          dedupeKey: 'verify-folder-lost',
+        });
         setPermBtnFeedback('error');
         window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
       }
@@ -574,15 +636,16 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         err instanceof Error
           ? err.message
           : 'Không thể kiểm tra quyền đọc/ghi của thư mục.';
-      setError(msg);
+      void notify.error(msg, {
+        title: 'Kiểm tra quyền thất bại',
+        dedupeKey: 'verify-folder-err',
+      });
       setPermBtnFeedback('error');
       window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
     }
   };
 
   const handleRequestReadWritePermission = async () => {
-    setError(null);
-    setNotice(null);
     setPermBtnFeedback('loading');
     try {
       const res = await requestSystemFolderReadWritePermission();
@@ -590,7 +653,11 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         await refreshVault();
         setPermBtnFeedback('idle');
         if (res.granted) {
-          setNotice(res.message);
+          notify.success(res.message, {
+            title: 'Đã cấp quyền đọc & ghi',
+            icon: <IconFolderCheck className="w-5 h-5" />,
+            dedupeKey: 'req-perm-ok',
+          });
         }
         return;
       }
@@ -602,16 +669,18 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       }
       await refreshVault();
       if (res.granted) {
-        setNotice(res.message);
-        if (showFolderModal) {
-          setFolderError(null);
-          setFolderNotice(res.message);
-        }
+        notify.success(res.message, {
+          title: 'Đã cấp quyền đọc & ghi',
+          icon: <IconFolderCheck className="w-5 h-5" />,
+          dedupeKey: 'req-perm-ok',
+        });
         setPermBtnFeedback('success');
         window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
       } else {
-        setError(res.message);
-        if (showFolderModal) setFolderError(res.message);
+        void notify.error(res.message, {
+          title: 'Chưa được cấp quyền',
+          dedupeKey: 'req-perm-err',
+        });
         setPermBtnFeedback('error');
         window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
       }
@@ -620,8 +689,10 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         err instanceof Error
           ? err.message
           : 'Không thể yêu cầu quyền đọc/ghi thư mục hệ thống.';
-      setError(msg);
-      if (showFolderModal) setFolderError(msg);
+      void notify.error(msg, {
+        title: 'Lỗi cấp quyền thư mục',
+        dedupeKey: 'req-perm-err',
+      });
       setPermBtnFeedback('error');
       window.setTimeout(() => setPermBtnFeedback('idle'), 2000);
     }
@@ -646,8 +717,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       return;
     }
     setIsDeletingImages(true);
-    setFolderNotice(null);
-    setFolderError(null);
     try {
       const res = await deleteBackupImages(pendingImageDelete);
       if (
@@ -663,24 +732,37 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       await refreshVault();
 
       if (res.deletedCount > 0) {
-        const msg = `Đã xoá ${res.deletedCount} ảnh hóa đơn khỏi thư mục sao lưu (giải phóng ${formatBytes(res.freedBytes)}).`;
-        setFolderNotice(msg);
-        setNotice(msg);
+        notify.success(
+          `Đã xoá ${res.deletedCount} ảnh hóa đơn khỏi thư mục sao lưu (giải phóng ${formatBytes(res.freedBytes)}).`,
+          {
+            title: 'Đã xóa ảnh hóa đơn',
+            icon: <IconDelete className="w-5 h-5" />,
+            dedupeKey: 'delete-images-ok',
+          }
+        );
       }
       if (res.permissionWarning) {
-        setFolderError(res.permissionWarning);
+        void notify.warning(res.permissionWarning, {
+          title: 'Cảnh báo quyền thư mục',
+          singleButton: true,
+          acknowledgeLabel: 'Đã hiểu',
+          dedupeKey: 'delete-images-perm-warn',
+        });
       } else if (res.errors.length > 0) {
-        const errMsg = res.errors[0];
-        setFolderError(errMsg);
-        setError(errMsg);
+        void notify.error(res.errors[0], {
+          title: 'Xóa ảnh gặp lỗi',
+          dedupeKey: 'delete-images-err',
+        });
       }
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : 'Không thể xoá ảnh hóa đơn đã chọn. Vui lòng thử lại.';
-      setFolderError(msg);
-      setError(msg);
+      void notify.error(msg, {
+        title: 'Xóa ảnh thất bại',
+        dedupeKey: 'delete-images-err',
+      });
     } finally {
       setIsDeletingImages(false);
       setPendingImageDelete(null);
@@ -688,8 +770,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   };
 
   const handleReadFromSystemFolder = async () => {
-    setError(null);
-    setNotice(null);
     setLegacyDetected(null);
     setIsSyncingFolder(true);
     try {
@@ -705,18 +785,27 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         res.legacyFoundCount > 0 || res.legacyImageCount > 0
           ? ` (phát hiện ${res.legacyFoundCount} file JSON, ${res.legacyImageCount} ảnh trong thư mục cũ "${LEGACY_STORAGE_FOLDER}" — đã đọc an toàn, không xóa dữ liệu cũ)`
           : '';
-      setNotice(
+      notify.success(
         (res.importedCount > 0
           ? `Đã đọc thư mục hệ thống: tìm thấy ${res.totalFoundOnDisk} file JSON (${res.imageCountOnDisk} ảnh) và nạp thêm ${res.importedCount} bản sao lưu mới.`
           : `Đã kiểm tra thư mục hệ thống (${res.totalFoundOnDisk} file JSON, ${res.imageCountOnDisk} ảnh): dữ liệu trong ứng dụng đã đồng bộ đầy đủ.`) +
-          legacySuffix
+          legacySuffix,
+        {
+          title: 'Đồng bộ thành công',
+          icon: <IconCloudCheck className="w-5 h-5" />,
+          dedupeKey: 'sync-folder-ok',
+        }
       );
       flashFeedback(setSyncBtnFeedback, 'success');
     } catch (err) {
-      setError(
+      void notify.error(
         err instanceof Error
           ? err.message
-          : 'Không thể đọc tệp từ thư mục hệ thống.'
+          : 'Không thể đọc tệp từ thư mục hệ thống.',
+        {
+          title: 'Đồng bộ thất bại',
+          dedupeKey: 'sync-folder-err',
+        }
       );
       flashFeedback(setSyncBtnFeedback, 'error');
     } finally {
@@ -755,23 +844,30 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       confirmLabel: 'Sao chép ngay',
       cancelLabel: 'Hủy',
       tone: 'brand',
-      icon: <IconFolder className="w-5 h-5" />,
+      icon: <IconFolder className="w-7 h-7" />,
       onConfirm: async () => {
-        setError(null);
-        setNotice(null);
         setIsMigratingLegacy(true);
         try {
           const res = await migrateLegacyBackupFolderToNew();
           await refreshVault();
           setLegacyDetected(null);
-          setNotice(
-            `Đã sao chép an toàn sang "${APP_STORAGE_FOLDER}": ${res.copiedBackups} bản sao lưu, ${res.copiedImages} ảnh (bỏ qua ${res.skippedBackups} JSON, ${res.skippedImages} ảnh đã có). Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" được giữ nguyên.`
+          notify.success(
+            `Đã sao chép an toàn sang "${APP_STORAGE_FOLDER}": ${res.copiedBackups} bản sao lưu, ${res.copiedImages} ảnh (bỏ qua ${res.skippedBackups} JSON, ${res.skippedImages} ảnh đã có). Dữ liệu gốc trong "${LEGACY_STORAGE_FOLDER}" được giữ nguyên.`,
+            {
+              title: 'Chuyển dữ liệu hoàn tất',
+              icon: <IconFolderCheck className="w-5 h-5" />,
+              dedupeKey: 'migrate-legacy-ok',
+            }
           );
         } catch (err) {
-          setError(
+          void notify.error(
             err instanceof Error
               ? err.message
-              : `Không thể sao chép dữ liệu từ "${LEGACY_STORAGE_FOLDER}" sang "${APP_STORAGE_FOLDER}".`
+              : `Không thể sao chép dữ liệu từ "${LEGACY_STORAGE_FOLDER}" sang "${APP_STORAGE_FOLDER}".`,
+            {
+              title: 'Sao chép thất bại',
+              dedupeKey: 'migrate-legacy-err',
+            }
           );
         } finally {
           setIsMigratingLegacy(false);
@@ -781,11 +877,15 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   };
 
   const handleManualBackupClick = async () => {
-    setError(null);
-    setNotice(null);
     if (backupSettings.passwordProtected && !getSessionBackupPassword()) {
-      setError(
-        'Bạn đang bật bảo vệ bằng mật khẩu. Vui lòng nhập và xác nhận mật khẩu trước khi sao lưu.'
+      void notify.warning(
+        'Bạn đang bật bảo vệ bằng mật khẩu. Vui lòng nhập và xác nhận mật khẩu trước khi sao lưu.',
+        {
+          title: 'Thiếu mật khẩu mã hóa',
+          singleButton: true,
+          acknowledgeLabel: 'Đã hiểu',
+          dedupeKey: 'backup-need-pw',
+        }
       );
       flashFeedback(setBackupBtnFeedback, 'error');
       return;
@@ -795,18 +895,27 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       const created = await onRunManualBackup();
       await refreshVault();
       if (created) {
-        setNotice(
+        notify.success(
           created.writtenToDeviceFolder
             ? `Đã sao lưu "${created.fileName}" (${created.receiptCount} biên lai, ${created.imageCount} ảnh) vào thư mục thiết bị và kho nội bộ.`
-            : `Đã sao lưu thành công "${created.fileName}" (${created.receiptCount} biên lai, ${created.imageCount} ảnh · ${formatBytes(created.byteSize)}).`
+            : `Đã sao lưu thành công "${created.fileName}" (${created.receiptCount} biên lai, ${created.imageCount} ảnh · ${formatBytes(created.byteSize)}).`,
+          {
+            title: 'Đã sao lưu dữ liệu',
+            icon: <IconDatabaseBackup className="w-5 h-5" />,
+            dedupeKey: 'manual-backup-ok',
+          }
         );
         flashFeedback(setBackupBtnFeedback, 'success');
       }
     } catch (err) {
-      setError(
+      void notify.error(
         err instanceof Error
           ? err.message
-          : 'Sao lưu thất bại. Vui lòng thử lại.'
+          : 'Sao lưu thất bại. Vui lòng thử lại.',
+        {
+          title: 'Sao lưu thất bại',
+          dedupeKey: 'manual-backup-err',
+        }
       );
       flashFeedback(setBackupBtnFeedback, 'error');
     }
@@ -817,18 +926,15 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     fileName: string,
     recordId?: string
   ): Promise<'ok' | 'cancelled' | 'error'> => {
-    setError(null);
-    setNotice(null);
-    if (showFolderModal) {
-      setFolderError(null);
-      setFolderNotice(null);
-    }
     if (recordId) setRowDownloadFeedback({ id: recordId, state: 'loading' });
     try {
       const res = await downloadBackupJsonToDevice(jsonText, fileName);
       if (!res.cancelled) {
-        setNotice(res.message);
-        if (showFolderModal) setFolderNotice(res.message);
+        notify.success(res.message, {
+          title: 'Đã xuất tệp sao lưu',
+          icon: <IconFileExport className="w-5 h-5" />,
+          dedupeKey: `dl-json-${fileName}`,
+        });
         if (recordId) {
           setRowDownloadFeedback({ id: recordId, state: 'success' });
           window.setTimeout(
@@ -847,8 +953,10 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         err instanceof Error
           ? err.message
           : `Không thể tải tệp "${fileName}" về máy.`;
-      setError(msg);
-      if (showFolderModal) setFolderError(msg);
+      void notify.error(msg, {
+        title: 'Tải tệp thất bại',
+        dedupeKey: `dl-json-err-${fileName}`,
+      });
       if (recordId) {
         setRowDownloadFeedback({ id: recordId, state: 'error' });
         window.setTimeout(
@@ -864,20 +972,18 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     record: BackupRecord
   ): Promise<'ok' | 'cancelled' | 'error'> => {
     const emitNotice = (msg: string) => {
-      setNotice(msg);
-      if (showFolderModal) setFolderNotice(msg);
+      notify.success(msg, {
+        title: 'Đã mở chia sẻ tệp',
+        icon: <IconShare className="w-5 h-5" />,
+        dedupeKey: `share-json-${record.id}`,
+      });
     };
     const emitError = (msg: string) => {
-      setError(msg);
-      if (showFolderModal) setFolderError(msg);
+      void notify.error(msg, {
+        title: 'Chia sẻ thất bại',
+        dedupeKey: `share-json-err-${record.id}`,
+      });
     };
-
-    setError(null);
-    setNotice(null);
-    if (showFolderModal) {
-      setFolderError(null);
-      setFolderNotice(null);
-    }
 
     const bridge = getAndroidBridge();
     if (bridge) {
@@ -1039,7 +1145,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       confirmLabel: 'Khôi phục ngay',
       cancelLabel: 'Hủy',
       tone: 'brand',
-      icon: <IconRestore className="w-5 h-5" />,
+      icon: <IconDatabaseBackup className="w-7 h-7" />,
       onConfirm: () => {
         onRestoreBackup({
           history: result.history,
@@ -1048,17 +1154,21 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           paymentProfile: result.paymentProfile,
           paperWidth: result.paperWidth,
         });
-        setNotice(
-          `Đã kiểm tra toàn vẹn và khôi phục thành công ${result.history.length} biên lai từ "${sourceLabel}".`
-        );
+        void notify.modal({
+          kind: 'success',
+          title: 'Khôi phục dữ liệu thành công',
+          message: `Đã kiểm tra toàn vẹn và khôi phục thành công ${result.history.length} biên lai từ "${sourceLabel}".`,
+          icon: <IconDatabaseBackup className="w-7 h-7" />,
+          iconTone: 'emerald',
+          acknowledgeLabel: 'Đã hiểu',
+          dedupeKey: 'restore-success',
+        });
       },
     });
     return true;
   };
 
   const handleRestoreFromRecord = async (record: BackupRecord) => {
-    setError(null);
-    setNotice(null);
     try {
       const currentPw = getSessionBackupPassword() || undefined;
       await performValidatedRestore(record.jsonText, record.fileName, currentPw);
@@ -1072,10 +1182,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         setRestorePasswordError(null);
         return;
       }
-      setError(
+      void notify.error(
         err instanceof Error
           ? err.message
-          : 'Không thể khôi phục từ bản sao lưu này.'
+          : 'Không thể khôi phục từ bản sao lưu này.',
+        {
+          title: 'Khôi phục thất bại',
+          dedupeKey: 'restore-err',
+        }
       );
     }
   };
@@ -1085,9 +1199,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    setError(null);
-    setNotice(null);
 
     let rawText = '';
     try {
@@ -1104,10 +1215,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         setRestorePasswordError(null);
         return;
       }
-      setError(
+      void notify.error(
         err instanceof Error
           ? err.message
-          : 'Tệp JSON không hợp lệ hoặc bị hỏng.'
+          : 'Tệp JSON không hợp lệ hoặc bị hỏng.',
+        {
+          title: 'Không thể đọc tệp sao lưu',
+          dedupeKey: 'import-json-err',
+        }
       );
     } finally {
       if (fileInputRef.current) {
@@ -1151,13 +1266,15 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       confirmLabel: 'Xóa bản lưu',
       cancelLabel: 'Giữ lại',
       tone: 'danger',
-      icon: <IconDelete className="w-5 h-5" />,
+      icon: <IconDelete className="w-7 h-7" />,
       onConfirm: async () => {
         await deleteBackupRecord(record);
         await refreshVault();
-        const msg = `Đã xóa bản sao lưu "${record.fileName}".`;
-        setNotice(msg);
-        if (showFolderModal) setFolderNotice(msg);
+        notify.success(`Đã xóa bản sao lưu "${record.fileName}".`, {
+          title: 'Đã xóa bản sao lưu',
+          icon: <IconDelete className="w-5 h-5" />,
+          dedupeKey: `delete-rec-${record.id}`,
+        });
       },
     });
   };
@@ -1191,14 +1308,19 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       confirmLabel: 'Xóa bản cũ',
       cancelLabel: 'Hủy',
       tone: 'danger',
-      icon: <IconDelete className="w-5 h-5" />,
+      icon: <IconDelete className="w-7 h-7" />,
       onConfirm: async () => {
         await deleteBackupRecords(older);
         await refreshVault();
         setShowAllRecords(false);
-        const msg = `Đã dọn sạch ${older.length} bản sao lưu cũ và giữ lại bản mới nhất.`;
-        setNotice(msg);
-        if (showFolderModal) setFolderNotice(msg);
+        notify.success(
+          `Đã dọn sạch ${older.length} bản sao lưu cũ và giữ lại bản mới nhất.`,
+          {
+            title: 'Đã dọn dẹp bản cũ',
+            icon: <IconDelete className="w-5 h-5" />,
+            dedupeKey: 'prune-old-backups',
+          }
+        );
       },
     });
   };
@@ -1207,9 +1329,17 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
     try {
       await navigator.clipboard.writeText(record.checksumSha256);
       setCopiedChecksumId(record.id);
+      notify.success('Đã sao chép mã kiểm tra SHA-256 vào bộ nhớ tạm.', {
+        title: 'Đã sao chép',
+        icon: <IconCopy className="w-5 h-5" />,
+        dedupeKey: `copy-sha-${record.id}`,
+      });
       window.setTimeout(() => setCopiedChecksumId(null), 1800);
     } catch {
-      // Ignore clipboard permission errors
+      void notify.error('Không thể truy cập bộ nhớ tạm trên thiết bị này.', {
+        title: 'Sao chép thất bại',
+        dedupeKey: 'clipboard-err',
+      });
     }
   };
 
@@ -1467,8 +1597,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
             <button
               type="button"
               onClick={() => {
-                setFolderNotice(null);
-                setFolderError(null);
                 setShowFolderModal(true);
                 void refreshVault();
               }}
@@ -1510,38 +1638,33 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         </div>
       </section>
 
-      {/* Thông báo kết quả / lỗi tinh gọn */}
-      {notice && (
-        <div
-          role="status"
-          className="rounded-[16px] border border-[#34C759]/25 bg-[#34C759]/10 px-3.5 py-2.5 text-xs text-[#1E8E3E] leading-relaxed flex flex-wrap items-center justify-between gap-2"
-        >
-          <div className="flex items-start gap-2 min-w-0 flex-1">
-            <IconSuccess className="w-4 h-4 text-[#1E8E3E] mt-0.5 shrink-0" />
-            <span className="min-w-0 break-words">{notice}</span>
+      {/* Thẻ gợi ý chuyển dữ liệu từ thư mục cũ (chỉ hiển thị khi phát hiện dữ liệu legacy) */}
+      {legacyDetected && (
+        <div className="rounded-[18px] border border-[#008080]/20 bg-white dark:bg-[#1C1C1E] px-3.5 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <IconTile tone="brand" size="md" flat className="rounded-[11px] shrink-0">
+              <IconFolder className="w-4 h-4" />
+            </IconTile>
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-semibold text-[#1C1C1E] dark:text-white">
+                Phát hiện dữ liệu trong thư mục cũ
+              </div>
+              <p className="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2] leading-snug">
+                {legacyDetected.backupCount} file JSON · {legacyDetected.imageCount} ảnh tại{' '}
+                <span className="font-mono">{LEGACY_STORAGE_FOLDER}</span>
+              </p>
+            </div>
           </div>
-          {legacyDetected && (
-            <button
-              type="button"
-              onClick={handleMigrateLegacyFolder}
-              disabled={isMigratingLegacy}
-              className="min-h-[34px] px-3 rounded-[10px] bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors active:scale-[0.97]"
-            >
-              {isMigratingLegacy
-                ? 'Đang chép...'
-                : `Chuyển → ${APP_STORAGE_FOLDER}`}
-            </button>
-          )}
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded-[16px] border border-[#FF3B30]/25 bg-[#FF3B30]/10 px-3.5 py-2.5 text-xs text-[#D70015] leading-relaxed flex items-start gap-2"
-        >
-          <IconError className="w-4 h-4 text-[#D70015] mt-0.5 shrink-0" />
-          <span className="min-w-0 break-words">{error}</span>
+          <button
+            type="button"
+            onClick={handleMigrateLegacyFolder}
+            disabled={isMigratingLegacy}
+            className="min-h-[36px] px-3 rounded-[10px] bg-[#008080] hover:bg-[#006a6a] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors active:scale-[0.97]"
+          >
+            {isMigratingLegacy
+              ? 'Đang chép...'
+              : `Chuyển → ${APP_STORAGE_FOLDER}`}
+          </button>
         </div>
       )}
 
@@ -2393,8 +2516,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           setPreviewImageRecord(null);
           setPendingImageDelete(null);
           setSelectedImagePaths([]);
-          setFolderNotice(null);
-          setFolderError(null);
           setFolderQuery('');
           setCopiedInfoJson(false);
         }}
@@ -2424,9 +2545,17 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                       JSON.stringify(infoJsonPreview, null, 2)
                     );
                     setCopiedInfoJson(true);
+                    notify.success('Đã sao chép Backup_Info.json vào bộ nhớ tạm.', {
+                      title: 'Đã sao chép',
+                      icon: <IconCopy className="w-5 h-5" />,
+                      dedupeKey: 'copy-info-json',
+                    });
                     window.setTimeout(() => setCopiedInfoJson(false), 1800);
                   } catch {
-                    // Ignore clipboard permission errors
+                    void notify.error('Không thể sao chép vào bộ nhớ tạm.', {
+                      title: 'Sao chép thất bại',
+                      dedupeKey: 'clipboard-err',
+                    });
                   }
                 }}
                 className="min-h-[44px] rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-[13px] font-semibold text-[#1C1C1E] dark:text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap"
@@ -2581,25 +2710,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
 
         {/* Dedicated Internal Scrollable Flat Canvas */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F2F2F7] dark:bg-[#000000] p-3 sm:p-4 space-y-2.5">
-          {folderNotice && (
-            <div
-              role="status"
-              className="rounded-[14px] border border-[#34C759]/25 bg-[#34C759]/10 px-3 py-2 text-[12px] text-[#1E8E3E] dark:text-[#6EE792] flex items-start gap-2"
-            >
-              <IconSuccess className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="flex-1 leading-snug">{folderNotice}</span>
-            </div>
-          )}
-
-          {folderError && (
-            <div
-              role="alert"
-              className="rounded-[14px] border border-[#FF3B30]/25 bg-[#FF3B30]/10 px-3 py-2 text-[12px] text-[#D70015] dark:text-[#FF857D] flex items-start gap-2"
-            >
-              <IconError className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="flex-1 leading-snug">{folderError}</span>
-            </div>
-          )}
 
           {folderTab === 'database' &&
             (records.length === 0 ? (
@@ -3080,8 +3190,8 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         onConfirm={handleConfirmDeleteImages}
         zIndexClass="z-[80]"
         tone="danger"
-        surface="flat"
-        icon={<IconDelete className="w-5 h-5" />}
+        surface="glass"
+        icon={<IconDelete className="w-7 h-7" />}
         title="Xoá ảnh hóa đơn"
         description="Bạn có chắc chắn muốn xoá ảnh hóa đơn đã chọn không?"
         details={
@@ -3149,9 +3259,17 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
                       jsonModalRecord.jsonText
                     );
                     setCopiedJsonModal(true);
+                    notify.success('Đã sao chép nội dung JSON sao lưu.', {
+                      title: 'Đã sao chép JSON',
+                      icon: <IconCopy className="w-5 h-5" />,
+                      dedupeKey: 'copy-raw-json',
+                    });
                     window.setTimeout(() => setCopiedJsonModal(false), 1800);
                   } catch {
-                    // Ignore clipboard errors
+                    void notify.error('Không thể sao chép nội dung JSON.', {
+                      title: 'Sao chép thất bại',
+                      dedupeKey: 'clipboard-err',
+                    });
                   }
                 }}
                 className="min-h-[44px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-xs sm:text-sm font-semibold text-[#1C1C1E] dark:text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
@@ -3195,7 +3313,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         )}
       </AppPopup>
 
-      {/* Unified Flat iOS Confirmation Popup for Restore / Delete / Migrate */}
+      {/* Unified Glass iOS Confirmation Popup for Restore / Delete / Migrate */}
       <AppConfirmPopup
         isOpen={Boolean(confirmDialog)}
         onCancel={() => {
@@ -3213,7 +3331,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
         }}
         zIndexClass="z-[85]"
         tone={confirmDialog?.tone || 'brand'}
-        surface="flat"
+        surface="glass"
         icon={confirmDialog?.icon}
         title={confirmDialog?.title || ''}
         description={confirmDialog?.description || ''}

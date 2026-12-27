@@ -58,6 +58,7 @@ import type { ShareTargetChannel } from '../utils/thermalPrinter';
 import { AssignPassengerModal } from './AssignPassengerModal';
 import { PassengerDirectoryModal } from './PassengerDirectoryModal';
 import { DaySummary, RevenueChart } from './RevenueChart';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
 
 interface HistoryPanelProps {
@@ -295,15 +296,13 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     name: string;
   } | null>(null);
 
+  const notify = useAppNotify();
+
   const [detailReceipt, setDetailReceipt] = useState<ReceiptData | null>(null);
   const [shareReceipt, setShareReceipt] = useState<ReceiptData | null>(null);
   const [sharingAction, setSharingAction] = useState<
     'zalo' | 'mail' | 'copy' | null
   >(null);
-  const [actionToast, setActionToast] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
 
   const [pendingDeleteReceipt, setPendingDeleteReceipt] =
     useState<ReceiptData | null>(null);
@@ -331,8 +330,23 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     };
   }, []);
 
-  const showToast = (type: 'success' | 'error', message: string) => {
-    setActionToast({ type, message });
+  const showToast = (
+    type: 'success' | 'error',
+    message: string,
+    opts?: { title?: string; icon?: React.ReactNode; dedupeKey?: string }
+  ) => {
+    if (type === 'success') {
+      notify.success(message, {
+        title: opts?.title || 'Thành công!',
+        icon: opts?.icon,
+        dedupeKey: opts?.dedupeKey,
+      });
+    } else {
+      void notify.error(message, {
+        title: opts?.title || 'Không thể thực hiện',
+        dedupeKey: opts?.dedupeKey,
+      });
+    }
   };
 
   const syncedPassengerFilter = useMemo(() => {
@@ -705,41 +719,6 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           </button>
         )}
       </div>
-
-      {/* Action Status Feedback Banner (Thành công / Thất bại) */}
-      {actionToast && (
-        <div
-          role="status"
-          className={`rounded-2xl border px-3 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-sm ${
-            actionToast.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200/90 text-emerald-900'
-              : 'bg-red-50 border-red-200/90 text-red-800'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            {actionToast.type === 'success' ? (
-              <IconSuccess
-                aria-label="Thành công"
-                className="w-4 h-4 text-emerald-600 shrink-0"
-              />
-            ) : (
-              <IconWarning
-                aria-label="Thất bại"
-                className="w-4 h-4 text-red-600 shrink-0"
-              />
-            )}
-            <span className="truncate">{actionToast.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActionToast(null)}
-            aria-label="Đóng thông báo"
-            className="min-h-[28px] min-w-[28px] rounded-lg hover:bg-black/5 flex items-center justify-center shrink-0"
-          >
-            <IconClose className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Search Bar & Passenger Directory Filter Strip */}
       {history.length > 0 && (
@@ -1932,11 +1911,20 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         onConfirm={() => {
           if (pendingDeleteReceipt) {
             onDeleteReceipt(pendingDeleteReceipt.id);
+            notify.success(
+              `Đã xóa biên lai ${pendingDeleteReceipt.order_id || 'khỏi lịch sử'}.`,
+              {
+                title: 'Đã xóa dữ liệu',
+                icon: <IconDelete className="w-5 h-5" />,
+                iconTone: 'red',
+                dedupeKey: 'history-delete-receipt',
+              }
+            );
           }
           setPendingDeleteReceipt(null);
         }}
         tone="danger"
-        icon={<IconDelete className="w-5 h-5" />}
+        icon={<IconDelete className="w-6 h-6" />}
         title="Xóa biên lai này?"
         description="Biên lai sẽ bị xóa khỏi lịch sử trên thiết bị. Thao tác này không xóa dữ liệu đã sao lưu."
         details={
@@ -1967,6 +1955,12 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         onConfirm={() => {
           onClearHistory();
           setShowClearAllConfirm(false);
+          notify.success('Đã xóa toàn bộ lịch sử biên lai trên thiết bị.', {
+            title: 'Đã xóa toàn bộ lịch sử',
+            icon: <IconDelete className="w-5 h-5" />,
+            iconTone: 'red',
+            dedupeKey: 'history-clear-all',
+          });
         }}
         tone="danger"
         icon={<IconDelete className="w-5 h-5" />}

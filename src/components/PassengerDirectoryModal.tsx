@@ -15,6 +15,7 @@ import {
   IconUserRemove,
   IconUsers,
 } from './AppIcons';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
 import { PassengerEntry, ReceiptData } from '../types/receipt';
 import {
@@ -76,6 +77,7 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
   onSelectFilterPassenger,
 }) => {
   const isPickMode = Boolean(pickTargetReceipt && onPickPassenger);
+  const notify = useAppNotify();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -161,6 +163,12 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
     setQuickNote('');
     setQuickError(null);
     setAddModalOpen(false);
+    notify.success(`Đã thêm "${created.name}" vào danh bạ người đi.`, {
+      title: 'Lưu thành công!',
+      icon: <IconUserPlus className="w-5 h-5" />,
+      iconTone: 'emerald',
+      dedupeKey: `psg-add-${created.id}`,
+    });
 
     if (isPickMode && pickTargetReceipt && onPickPassenger) {
       onPickPassenger(pickTargetReceipt.id, {
@@ -202,16 +210,29 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
       check.cleaned,
       editNote.trim() || undefined
     );
+    notify.success(`Đã cập nhật thông tin "${check.cleaned}".`, {
+      title: 'Cập nhật thành công!',
+      icon: <IconCheck className="w-5 h-5" />,
+      iconTone: 'emerald',
+      dedupeKey: `psg-edit-${editingEntry.id}`,
+    });
     setEditingEntry(null);
     setEditError(null);
   };
 
   const handleConfirmDelete = () => {
     if (!deletingEntry) return;
+    const deletedName = deletingEntry.name;
     onDeletePassenger(deletingEntry.id);
     if (activePassengerFilterId === deletingEntry.id) {
       onSelectFilterPassenger?.(null);
     }
+    notify.success(`Đã xóa "${deletedName}" khỏi danh bạ người đi.`, {
+      title: 'Đã xóa dữ liệu',
+      icon: <IconDelete className="w-5 h-5" />,
+      iconTone: 'red',
+      dedupeKey: `psg-delete-${deletingEntry.id}`,
+    });
     setDeletingEntry(null);
   };
 
@@ -729,7 +750,7 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
         onConfirm={handleConfirmDelete}
         zIndexClass="z-[65]"
         tone="danger"
-        icon={<IconDelete className="w-5 h-5 text-white" />}
+        icon={<IconDelete className="w-6 h-6" />}
         title="Xóa khỏi danh bạ?"
         description={
           <>

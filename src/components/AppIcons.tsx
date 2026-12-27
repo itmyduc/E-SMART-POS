@@ -24,8 +24,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CloudCheck,
+  CloudOff,
   Code2,
   Copy,
+  DatabaseBackup,
   DollarSign,
   Download,
   Eye,
@@ -33,9 +36,11 @@ import {
   FileCode2,
   FileImage,
   FileJson,
+  FileOutput,
   FileText,
   Filter,
   Flag,
+  FolderCheck,
   FolderOpen,
   Gift,
   Globe,
@@ -301,6 +306,21 @@ export const IconTrips = createAppIcon(Route, ICON_STROKE.default, 'IconTrips');
 export const IconStorage = createAppIcon(HardDrive, ICON_STROKE.default, 'IconStorage');
 export const IconArchive = createAppIcon(Archive, ICON_STROKE.default, 'IconArchive');
 export const IconFolder = createAppIcon(FolderOpen, ICON_STROKE.default, 'IconFolder');
+export const IconFolderCheck = createAppIcon(
+  FolderCheck,
+  ICON_STROKE.default,
+  'IconFolderCheck'
+);
+export const IconDatabaseBackup = createAppIcon(
+  DatabaseBackup,
+  ICON_STROKE.default,
+  'IconDatabaseBackup'
+);
+export const IconFileExport = createAppIcon(
+  FileOutput,
+  ICON_STROKE.default,
+  'IconFileExport'
+);
 export const IconFileText = createAppIcon(FileText, ICON_STROKE.default, 'IconFileText');
 export const IconFileJson = createAppIcon(FileJson, ICON_STROKE.default, 'IconFileJson');
 export const IconFileImage = createAppIcon(
@@ -322,6 +342,16 @@ export const IconSettings = createAppIcon(Settings, ICON_STROKE.default, 'IconSe
 // ---------------------------------------------------------------------------
 export const IconOnline = createAppIcon(Wifi, ICON_STROKE.default, 'IconOnline');
 export const IconOffline = createAppIcon(WifiOff, ICON_STROKE.default, 'IconOffline');
+export const IconCloudCheck = createAppIcon(
+  CloudCheck,
+  ICON_STROKE.default,
+  'IconCloudCheck'
+);
+export const IconCloudOff = createAppIcon(
+  CloudOff,
+  ICON_STROKE.default,
+  'IconCloudOff'
+);
 export const IconLoading = createAppIcon(Loader2, ICON_STROKE.default, 'IconLoading');
 export const IconSuccess = createAppIcon(
   CheckCircle2,

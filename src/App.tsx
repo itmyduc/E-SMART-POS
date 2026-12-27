@@ -2,9 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IconBluetooth,
   IconChevronLeft,
-  IconClose,
+  IconCloudCheck,
   IconDownload,
-  IconError,
   IconHistory,
   IconInfo,
   IconLoading,
@@ -15,15 +14,17 @@ import {
   IconQrCode,
   IconQuickPrint,
   IconReceipt,
-  IconRefresh,
   IconShield,
   IconShare,
-  IconSuccess,
   IconWallet,
   StatusDot,
 } from './components/AppIcons';
 import { BrandMark } from './components/BrandLogo';
 import { ServiceNotificationModal } from './components/ServiceNotificationModal';
+import {
+  AppNotificationProvider,
+  useAppNotify,
+} from './components/ui/AppNotificationProvider';
 import { AppPopup } from './components/ui/AppPopup';
 import {
   TermsOfServiceView,
@@ -122,7 +123,8 @@ function loadPaymentProfile(): PaymentQrProfile {
   }
 }
 
-export default function App() {
+function AppContent() {
+  const notify = useAppNotify();
   const isOnline = useOnlineStatus();
   const webApkUpdater = useWebApkUpdater();
   const [profile, setProfile] = useState<DriverProfile>(() => loadProfile());
@@ -154,8 +156,6 @@ export default function App() {
   tabHistoryRef.current = tabHistory;
   const scrollPositionsRef = useRef<Partial<Record<ActiveTab, number>>>({});
   const [aboutSection, setAboutSection] = useState<AboutSection>('overview');
-  const [printMessage, setPrintMessage] = useState<string | null>(null);
-  const [printError, setPrintError] = useState<string | null>(null);
   const [isBluetoothPrinting, setIsBluetoothPrinting] = useState(false);
   const [sharingChannel, setSharingChannel] =
     useState<ShareTargetChannel | null>(null);
@@ -173,6 +173,12 @@ export default function App() {
     setTosAcceptance(record);
     setShowServiceModal(false);
     setShowFullTermsModal(false);
+    notify.success('Đã xác nhận Điều khoản dịch vụ E-SMART POS.', {
+      title: 'Thành công!',
+      icon: <IconShield className="w-5 h-5" />,
+      iconTone: 'brand',
+      dedupeKey: 'tos-agreed',
+    });
   };
 
   const handleOpenTermsFromModal = () => {
@@ -185,10 +191,6 @@ export default function App() {
   );
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [backupVersionTick, setBackupVersionTick] = useState(0);
-  const [backupToast, setBackupToast] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
 
   const isBackingUpRef = useRef(false);
   const hasMountedDataRef = useRef(false);
@@ -247,12 +249,6 @@ export default function App() {
     saveBackupSettings(backupSettings);
   }, [backupSettings]);
 
-  useEffect(() => {
-    if (!backupToast) return;
-    const timer = window.setTimeout(() => setBackupToast(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [backupToast]);
-
   const runBackup = useCallback(
     async (
       trigger: BackupTriggerType,
@@ -275,7 +271,10 @@ export default function App() {
         }));
         if (!passwordWarnedRef.current) {
           passwordWarnedRef.current = true;
-          setBackupToast({ type: 'error', message: msg });
+          void notify.error(msg, {
+            title: 'Sao lưu tự động tạm dừng',
+            dedupeKey: 'auto-backup-password-missing',
+          });
         }
         return null;
       }
@@ -311,10 +310,15 @@ export default function App() {
         setBackupVersionTick((v) => v + 1);
 
         if (trigger === 'scheduled' || trigger === 'overdue_resume') {
-          setBackupToast({
-            type: 'success',
-            message: `Đã tự động sao lưu ${result.record.receiptCount} biên lai (${result.record.fileName}).`,
-          });
+          notify.success(
+            `Đã tự động sao lưu ${result.record.receiptCount} biên lai (${result.record.fileName}).`,
+            {
+              title: 'Đồng bộ sao lưu thành công',
+              icon: <IconCloudCheck className="w-5 h-5" />,
+              iconTone: 'emerald',
+              dedupeKey: 'auto-backup-success',
+            }
+          );
         }
         return result.record;
       } catch (err) {
@@ -327,20 +331,20 @@ export default function App() {
           lastStatus: 'error',
           lastError: msg,
         }));
-        setBackupToast({
-          type: 'error',
-          message: `Sao lưu thất bại: ${msg}`,
-        });
         if (trigger === 'manual') {
           throw err;
         }
+        void notify.error(`Sao lưu thất bại: ${msg}`, {
+          title: 'Lỗi sao lưu tự động',
+          dedupeKey: 'auto-backup-error',
+        });
         return null;
       } finally {
         isBackingUpRef.current = false;
         setIsBackingUp(false);
       }
     },
-    []
+    [notify]
   );
 
   // Automatic overdue check on startup, periodic interval, and app resume
@@ -604,8 +608,6 @@ export default function App() {
       'receipt_created',
       `Tạo/cập nhật biên lai ${next.order_id || next.id} (${next.total_pay_display})`
     );
-    setPrintError(null);
-    setPrintMessage(null);
     if (switchToPreview) {
       navigateToTab('preview');
     }
@@ -704,8 +706,6 @@ export default function App() {
   };
 
   const handleSystemPrint = () => {
-    setPrintError(null);
-    setPrintMessage(null);
     saveToHistory(receipt);
     appendActivityLog(
       'receipt_printed',
@@ -715,8 +715,6 @@ export default function App() {
   };
 
   const handleRawBTDirect = async () => {
-    setPrintError(null);
-    setPrintMessage(null);
     try {
       saveToHistory(receipt);
       appendActivityLog(
@@ -724,19 +722,24 @@ export default function App() {
         `Gửi lệnh in RawBT biên lai ${receipt.order_id || receipt.id}`
       );
       await launchRawBTIntent(receipt, profile, paperWidth, paymentProfile);
-      setPrintMessage(
-        'Đã gửi lệnh ESC/POS sang ứng dụng RawBT. Nếu máy chưa cài RawBT, vui lòng dùng nút "In qua hệ thống / RawBT" hoặc cài RawBT từ CH Play.'
+      notify.success(
+        'Đã gửi lệnh ESC/POS sang ứng dụng RawBT. Nếu máy chưa cài RawBT, vui lòng dùng nút "In hóa đơn" hoặc cài RawBT từ CH Play.',
+        {
+          title: 'Đã gửi lệnh in RawBT',
+          icon: <IconQuickPrint className="w-5 h-5" />,
+          iconTone: 'brand',
+          dedupeKey: 'print-rawbt',
+        }
       );
     } catch (err) {
-      setPrintError(
-        err instanceof Error ? err.message : 'Không thể gửi lệnh sang RawBT.'
+      void notify.error(
+        err instanceof Error ? err.message : 'Không thể gửi lệnh sang RawBT.',
+        { title: 'Lỗi in RawBT', dedupeKey: 'print-rawbt-error' }
       );
     }
   };
 
   const handleBluetoothPrint = async () => {
-    setPrintError(null);
-    setPrintMessage(null);
     setIsBluetoothPrinting(true);
     try {
       saveToHistory(receipt);
@@ -745,12 +748,18 @@ export default function App() {
         'receipt_printed',
         `In Bluetooth biên lai ${receipt.order_id || receipt.id}`
       );
-      setPrintMessage('Đã gửi dữ liệu in tới máy in nhiệt Bluetooth.');
+      notify.success('Đã gửi dữ liệu in tới máy in nhiệt Bluetooth.', {
+        title: 'In Bluetooth thành công!',
+        icon: <IconBluetooth className="w-5 h-5" />,
+        iconTone: 'blue',
+        dedupeKey: 'print-bluetooth',
+      });
     } catch (err) {
-      setPrintError(
+      void notify.error(
         err instanceof Error
           ? err.message
-          : 'Không thể kết nối máy in Bluetooth.'
+          : 'Không thể kết nối máy in Bluetooth.',
+        { title: 'Lỗi kết nối Bluetooth', dedupeKey: 'print-bluetooth-error' }
       );
     } finally {
       setIsBluetoothPrinting(false);
@@ -758,8 +767,6 @@ export default function App() {
   };
 
   const handleDownloadPng = async () => {
-    setPrintError(null);
-    setPrintMessage(null);
     try {
       saveToHistory(receipt);
       const res = await downloadReceiptPNG(
@@ -772,19 +779,23 @@ export default function App() {
         'receipt_printed',
         `Lưu ảnh biên lai ${receipt.order_id || receipt.id}`
       );
-      setPrintMessage(res.message);
+      notify.success(res.message, {
+        title: 'Đã lưu ảnh hóa đơn',
+        icon: <IconDownload className="w-5 h-5" />,
+        iconTone: 'emerald',
+        dedupeKey: 'download-png',
+      });
     } catch (err) {
-      setPrintError(
+      void notify.error(
         err instanceof Error
           ? err.message
-          : 'Không thể lưu ảnh hóa đơn vào bộ nhớ máy.'
+          : 'Không thể lưu ảnh hóa đơn vào bộ nhớ máy.',
+        { title: 'Không thể lưu ảnh', dedupeKey: 'download-png-error' }
       );
     }
   };
 
   const handleShareReceipt = async (channel: ShareTargetChannel) => {
-    setPrintError(null);
-    setPrintMessage(null);
     setSharingChannel(channel);
     try {
       saveToHistory(receipt);
@@ -800,13 +811,19 @@ export default function App() {
           'receipt_printed',
           `Chia sẻ ảnh biên lai ${receipt.order_id || receipt.id} qua ${channel}`
         );
-        setPrintMessage(result.message);
+        notify.success(result.message, {
+          title: 'Chia sẻ thành công!',
+          icon: <IconShare className="w-5 h-5" />,
+          iconTone: 'sky',
+          dedupeKey: `share-receipt-${channel}`,
+        });
       }
     } catch (err) {
-      setPrintError(
+      void notify.error(
         err instanceof Error
           ? err.message
-          : 'Không thể chia sẻ hình ảnh hóa đơn.'
+          : 'Không thể chia sẻ hình ảnh hóa đơn.',
+        { title: 'Không thể chia sẻ hóa đơn', dedupeKey: 'share-receipt-error' }
       );
     } finally {
       setSharingChannel(null);
@@ -914,20 +931,6 @@ export default function App() {
             </button>
           </div>
         </div>
-
-        {/* Print Feedback */}
-        {printError && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800 leading-relaxed flex items-start gap-2">
-            <IconError className="w-4 h-4 text-red-600 mt-0.5" />
-            <span className="min-w-0 break-words">{printError}</span>
-          </div>
-        )}
-        {printMessage && (
-          <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs text-teal-900 leading-relaxed flex items-start gap-2">
-            <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5" />
-            <span className="min-w-0 break-words">{printMessage}</span>
-          </div>
-        )}
 
         {/* Primary & Secondary Print Controls */}
         <div className="space-y-2.5">
@@ -1171,33 +1174,6 @@ export default function App() {
           }
         }}
       />
-
-      {/* Auto-Backup Notification Banner */}
-      {backupToast && (
-        <div
-          className={`border-b esmart-banner-safe py-2 text-xs flex items-center justify-center gap-2 print:hidden ${
-            backupToast.type === 'error'
-              ? 'bg-red-50 border-red-200 text-red-900'
-              : 'bg-teal-50 border-teal-200 text-teal-900'
-          }`}
-        >
-          {backupToast.type === 'error' ? (
-            <IconError className="w-4 h-4 text-red-600" />
-          ) : (
-            <IconSuccess className="w-4 h-4 text-emerald-600" />
-          )}
-          <span className="truncate min-w-0">{backupToast.message}</span>
-          <button
-            type="button"
-            onClick={() => setBackupToast(null)}
-            title="Đóng"
-            aria-label="Đóng thông báo"
-            className="ml-1 p-1 rounded-lg hover:bg-black/5 shrink-0"
-          >
-            <IconClose className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto esmart-main-safe pt-3 sm:pt-4 md:pt-8 print:p-0 print:max-w-none">
@@ -1478,5 +1454,13 @@ export default function App() {
         />
       </AppPopup>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppNotificationProvider>
+      <AppContent />
+    </AppNotificationProvider>
   );
 }

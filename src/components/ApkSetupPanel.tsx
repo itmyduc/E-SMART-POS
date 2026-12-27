@@ -32,6 +32,7 @@ import {
   IconCheck,
   IconChevronDown,
   IconClose,
+  IconCloudCheck,
   IconCopy,
   IconDevice,
   IconDownload,
@@ -44,6 +45,7 @@ import {
   IconWarning,
   IconTile,
 } from './AppIcons';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import { DriverProfile } from '../types/receipt';
 import {
   CURRENT_APP_BUILD_NUMBER,
@@ -212,6 +214,7 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
   profile,
   onUpdateProfile,
 }) => {
+  const notify = useAppNotify();
   const [copiedLink, setCopiedLink] = useState(false);
   const [showReleaseNotes, setShowReleaseNotes] = useState(false);
 
@@ -347,7 +350,25 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
       const report = await checkGithubConnectionStatus({ force: true });
       setConnectionStatus(report);
       if (report.ok) {
+        notify.success(
+          report.latestTag
+            ? `Kết nối GitHub Releases thành công (${report.latestTag}).`
+            : 'Kết nối máy chủ GitHub Releases ổn định.',
+          {
+            title: 'Kết nối GitHub ổn định',
+            icon: <IconCloudCheck className="w-5 h-5" />,
+            dedupeKey: 'github-conn-ok',
+          }
+        );
         void checkLatestRelease(false);
+      } else {
+        void notify.error(
+          report.error || 'Không thể kết nối tới GitHub Releases.',
+          {
+            title: 'Lỗi kết nối GitHub',
+            dedupeKey: 'github-conn-err',
+          }
+        );
       }
     } finally {
       setIsTestingConnection(false);
@@ -401,9 +422,17 @@ export const ApkSetupPanel: React.FC<ApkSetupPanelProps> = ({
     try {
       await navigator.clipboard.writeText(shareableApkUrl);
       setCopiedLink(true);
+      notify.success('Đã sao chép liên kết tải tệp APK vào bộ nhớ tạm.', {
+        title: 'Đã sao chép link APK',
+        icon: <IconCopy className="w-5 h-5" />,
+        dedupeKey: 'copy-apk-link',
+      });
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
-      // Ignore clipboard permission errors
+      void notify.error('Không thể truy cập bộ nhớ tạm trên thiết bị này.', {
+        title: 'Sao chép thất bại',
+        dedupeKey: 'clipboard-err',
+      });
     }
   };
 

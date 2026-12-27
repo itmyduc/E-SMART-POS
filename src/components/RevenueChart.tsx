@@ -14,6 +14,7 @@ import {
   IconClose,
   IconDollar,
   IconDownload,
+  IconFileExport,
   IconFileImage,
   IconFileText,
   IconFlag,
@@ -41,6 +42,7 @@ import {
   buildPassengerReportSummary,
   PassengerReportSortBy,
 } from '../utils/passengerReport';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import { AppPopup } from './ui/AppPopup';
 
 export interface DaySummary {
@@ -122,6 +124,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
   onOpenPassengerDirectory,
   onClearPassengerFilter,
 }) => {
+  const notify = useAppNotify();
   const [chartMode, setChartMode] = useState<BarChartMode>('revenue');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -133,10 +136,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
   const [exportingFormat, setExportingFormat] = useState<
     'png' | 'pdf' | 'csv' | null
   >(null);
-  const [exportFeedback, setExportFeedback] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
   const [periodTip, setPeriodTip] = useState<{
     id: BarChartPeriod;
     label: string;
@@ -200,7 +199,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
   const handleExport = async (format: 'png' | 'pdf' | 'csv') => {
     if (sortedData.length === 0 || exportingFormat) return;
     setExportingFormat(format);
-    setExportFeedback(null);
 
     try {
       const dayItems: BarChartDayItem[] = sortedData.map((d) => ({
@@ -225,16 +223,23 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
         activePassengerFilterName: activePassengerFilter?.name || null,
       });
       setExportMenuOpen(false);
-      setExportFeedback({ type: 'success', text: message });
+      notify.success(message, {
+        title: 'Xuất báo cáo thành công!',
+        icon: <IconFileExport className="w-5 h-5" />,
+        iconTone: 'emerald',
+        dedupeKey: `chart-export-${format}`,
+      });
     } catch (err) {
       setExportMenuOpen(false);
-      setExportFeedback({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Không thể xuất báo cáo. Vui lòng thử lại.',
-      });
+      void notify.error(
+        err instanceof Error
+          ? err.message
+          : 'Không thể xuất báo cáo. Vui lòng thử lại.',
+        {
+          title: 'Không thể xuất báo cáo',
+          dedupeKey: `chart-export-error-${format}`,
+        }
+      );
     } finally {
       setExportingFormat(null);
     }
@@ -713,27 +718,6 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({
               <IconClose className="w-3.5 h-3.5" />
             </button>
           )}
-        </div>
-      )}
-
-      {/* Export Confirmation / Error Feedback */}
-      {exportFeedback && (
-        <div
-          role="status"
-          className={`rounded-xl px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 ${
-            exportFeedback.type === 'success'
-              ? 'bg-emerald-50 border border-emerald-200/80 text-emerald-800'
-              : 'bg-red-50 border border-red-200/80 text-red-700'
-          }`}
-        >
-          <span className="truncate">{exportFeedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setExportFeedback(null)}
-            className="text-[11px] font-semibold opacity-75 hover:opacity-100 shrink-0 px-1.5 py-0.5"
-          >
-            Ẩn
-          </button>
         </div>
       )}
 

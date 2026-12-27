@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   IconCheck,
-  IconClose,
   IconCopy,
   IconEdit,
   IconExpand,
@@ -22,6 +21,7 @@ import {
   parseVndAmount,
 } from '../utils/vietqr';
 import { launchRawBTIntent } from '../utils/thermalPrinter';
+import { useAppNotify } from './ui/AppNotificationProvider';
 import { AppPopup } from './ui/AppPopup';
 
 interface PaymentQrPanelProps {
@@ -41,6 +41,7 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
   paperWidth,
   onUpdatePaymentProfile,
 }) => {
+  const notify = useAppNotify();
   const [viewMode, setViewMode] = useState<QrViewMode>('saved-image');
   const [customAmount, setCustomAmount] = useState<string>(() => {
     const parsed = parseVndAmount(receipt.total_pay_display);
@@ -55,7 +56,6 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
   const [copied, setCopied] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isEditingBank, setIsEditingBank] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -103,8 +103,17 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
       );
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
+      notify.success('Đã sao chép số tài khoản nhận tiền.', {
+        title: 'Đã sao chép!',
+        icon: <IconCopy className="w-5 h-5" />,
+        iconTone: 'brand',
+        dedupeKey: 'vietqr-copy-account',
+      });
     } catch {
-      setNotice('Không thể sao chép tự động, vui lòng chép số tài khoản thủ công.');
+      void notify.error(
+        'Không thể sao chép tự động, vui lòng chép số tài khoản thủ công.',
+        { title: 'Không thể sao chép', dedupeKey: 'vietqr-copy-error' }
+      );
     }
   };
 
@@ -120,7 +129,11 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
           customQrImageUrl: result,
         });
         setViewMode('saved-image');
-        setNotice('Đã cập nhật ảnh QR thanh toán của bạn.');
+        notify.success('Đã cập nhật ảnh QR thanh toán của bạn.', {
+          title: 'Cập nhật thành công!',
+          icon: <IconSuccess className="w-5 h-5" />,
+          dedupeKey: 'vietqr-upload-image',
+        });
       }
     };
     reader.readAsDataURL(file);
@@ -130,7 +143,12 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
   const handleResetDefaultQr = () => {
     onUpdatePaymentProfile(DEFAULT_PAYMENT_PROFILE);
     setViewMode('saved-image');
-    setNotice('Đã khôi phục thẻ QR Techcombank mặc định.');
+    notify.success('Đã khôi phục thẻ QR Techcombank mặc định.', {
+      title: 'Khôi phục thành công!',
+      icon: <IconRestore className="w-5 h-5" />,
+      iconTone: 'brand',
+      dedupeKey: 'vietqr-reset-default',
+    });
   };
 
   const handleUseReceiptAmount = () => {
@@ -145,7 +163,6 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
   };
 
   const handlePrintWithQr = async () => {
-    setNotice(null);
     if (!paymentProfile.includeQrOnReceipt) {
       onUpdatePaymentProfile({
         ...paymentProfile,
@@ -159,7 +176,12 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
         paperWidth,
         paymentProfile
       );
-      setNotice('Đã gửi biên lai kèm mã QR thanh toán tới RawBT.');
+      notify.success('Đã gửi biên lai kèm mã QR thanh toán tới RawBT.', {
+        title: 'Đã gửi lệnh in!',
+        icon: <IconPrinter className="w-5 h-5" />,
+        iconTone: 'brand',
+        dedupeKey: 'vietqr-print-rawbt',
+      });
     } catch {
       window.print();
     }
@@ -211,13 +233,6 @@ export const PaymentQrPanel: React.FC<PaymentQrPanelProps> = ({
               <span className="truncate">VietQR số tiền</span>
             </button>
           </div>
-
-      {notice && (
-        <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs sm:text-sm text-teal-900 flex items-start gap-2">
-          <IconSuccess className="w-4 h-4 text-emerald-600 mt-0.5" />
-          <span className="min-w-0 break-words">{notice}</span>
-        </div>
-      )}
 
       {/* Main QR Card */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">

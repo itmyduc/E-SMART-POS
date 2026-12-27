@@ -364,6 +364,36 @@ html.esmart-ime-open .esmart-main-safe {
   min-height: 0;
 }
 
+@keyframes iosToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes iosToastOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.97);
+  }
+}
+
+.ios-toast-in {
+  animation: iosToastIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ios-toast-out {
+  animation: iosToastOut 180ms ease-in both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-chart-reveal,
   .ios-backdrop-in,
@@ -372,6 +402,8 @@ html.esmart-ime-open .esmart-main-safe {
   .ios-popup-center-out,
   .ios-popup-sheet-in,
   .ios-popup-sheet-out,
+  .ios-toast-in,
+  .ios-toast-out,
   .apk-shimmer,
   .apk-indeterminate,
   .apk-check-pop,
