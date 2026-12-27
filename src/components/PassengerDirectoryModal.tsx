@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  IconCar,
   IconCheck,
   IconClose,
   IconDelete,
+  IconDollar,
   IconEdit,
-  IconFilter,
+  IconFileText,
+  IconPhone,
   IconPlus,
   IconSearch,
+  IconUser,
   IconUserPlus,
   IconUserRemove,
   IconUsers,
@@ -15,7 +19,6 @@ import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
 import { PassengerEntry, ReceiptData } from '../types/receipt';
 import {
   buildPassengerStatsMap,
-  getPassengerInitials,
   normalizePassengerKey,
   validatePassengerName,
 } from '../utils/passengerDirectory';
@@ -39,10 +42,23 @@ interface PassengerDirectoryModalProps {
   onSelectFilterPassenger?: (entry: PassengerEntry | null) => void;
 }
 
-function extractPhoneFromNote(note?: string): string | null {
+const PHONE_PATTERN = /(?:\+84|0)(?:[\s.-]?\d){8,10}/;
+const PHONE_PATTERN_GLOBAL = /(?:\+84|0)(?:[\s.-]?\d){8,10}/g;
+
+export function extractPhoneFromNote(note?: string): string | null {
   if (!note) return null;
-  const match = note.match(/(?:\+84|0)(?:\d[\s.-]?){9,10}/);
+  const match = note.match(PHONE_PATTERN);
   return match ? match[0].trim() : null;
+}
+
+export function extractNoteWithoutPhone(note?: string): string | null {
+  if (!note) return null;
+  const stripped = note
+    .replace(PHONE_PATTERN_GLOBAL, ' ')
+    .replace(/^[\s·\-–,|/;•]+|[\s·\-–,|/;•]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return stripped || null;
 }
 
 export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = ({
@@ -302,43 +318,43 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
             }}
             aria-label="Thêm người đi mới"
             title="Thêm người đi"
-            className="min-h-[40px] px-3.5 rounded-full bg-[#008080] hover:bg-[#006a6a] active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 shadow-[0_4px_12px_rgba(0,128,128,0.25)] transition-all"
+            className="min-h-[40px] min-w-[40px] px-3 rounded-full bg-[#008080] hover:bg-[#006a6a] active:scale-95 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-[0_4px_12px_rgba(0,128,128,0.25)] transition-all"
           >
-            <IconPlus className="w-4 h-4" />
-            <span>Thêm mới</span>
+            <IconUserPlus className="w-4 h-4" />
+            <span className="hidden sm:inline">Thêm</span>
           </button>
         }
         footer={directoryFooter}
       >
         {/* Statistics & Search Header Area */}
-        <div className="px-4 py-3.5 bg-white dark:bg-[#1C1C1E] border-b border-black/[0.06] dark:border-white/[0.08] space-y-3 shrink-0">
-          {/* Summary KPI Cards */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl bg-teal-50/80 dark:bg-teal-500/10 border border-teal-100 dark:border-teal-500/20 px-3.5 py-2.5 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#008080] text-white flex items-center justify-center shadow-sm shrink-0">
+        <div className="px-4 py-3 bg-white dark:bg-[#1C1C1E] border-b border-black/[0.06] dark:border-white/[0.08] space-y-2.5 shrink-0">
+          {/* Compact Icon-Driven Summary Strip */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-2xl bg-teal-50/75 dark:bg-teal-500/10 border border-teal-100/90 dark:border-teal-500/20 px-3 py-2 flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#008080] text-white flex items-center justify-center shadow-xs shrink-0">
                 <IconUsers className="w-4 h-4" />
               </div>
-              <div className="min-w-0">
-                <div className="text-[11px] text-teal-800 dark:text-teal-300 font-medium truncate">
-                  Tổng danh bạ
-                </div>
-                <div className="text-base font-bold text-[#007070] dark:text-teal-200 tabular-nums">
-                  {passengers.length} người
-                </div>
+              <div className="min-w-0 flex items-baseline gap-1.5">
+                <span className="text-base font-bold text-[#007070] dark:text-teal-200 tabular-nums">
+                  {passengers.length}
+                </span>
+                <span className="text-[11px] text-teal-800/80 dark:text-teal-300/90 font-medium truncate">
+                  Liên hệ
+                </span>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-sky-50/80 dark:bg-sky-500/10 border border-sky-100 dark:border-sky-500/20 px-3.5 py-2.5 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#0284C7] text-white flex items-center justify-center shadow-sm shrink-0">
-                <IconFilter className="w-4 h-4" />
+            <div className="rounded-2xl bg-sky-50/75 dark:bg-sky-500/10 border border-sky-100/90 dark:border-sky-500/20 px-3 py-2 flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#0284C7] text-white flex items-center justify-center shadow-xs shrink-0">
+                <IconCar className="w-4 h-4" />
               </div>
-              <div className="min-w-0">
-                <div className="text-[11px] text-sky-800 dark:text-sky-300 font-medium truncate">
-                  Đã ghi nhận
-                </div>
-                <div className="text-base font-bold text-sky-700 dark:text-sky-200 tabular-nums">
-                  {totalGlobalTrips} chuyến
-                </div>
+              <div className="min-w-0 flex items-baseline gap-1.5">
+                <span className="text-base font-bold text-sky-700 dark:text-sky-200 tabular-nums">
+                  {totalGlobalTrips}
+                </span>
+                <span className="text-[11px] text-sky-800/80 dark:text-sky-300/90 font-medium truncate">
+                  Chuyến
+                </span>
               </div>
             </div>
           </div>
@@ -409,142 +425,143 @@ export const PassengerDirectoryModal: React.FC<PassengerDirectoryModalProps> = (
                 };
                 const highlighted = isEntryHighlighted(entry);
                 const phone = extractPhoneFromNote(entry.note);
+                const telHref = phone ? phone.replace(/[^\d+]/g, '') : '';
+                const secondaryNote = extractNoteWithoutPhone(entry.note);
 
                 return (
                   <div
                     key={entry.id}
-                    className={`rounded-2xl border transition-all duration-200 p-3.5 flex items-center justify-between gap-3 shadow-xs ${
+                    data-passenger-card={entry.id}
+                    className={`rounded-2xl border p-3 sm:p-3.5 space-y-2 transition-all duration-150 ${
                       highlighted
-                        ? 'bg-teal-50/90 dark:bg-teal-500/15 border-teal-300 dark:border-teal-500/40 shadow-sm'
-                        : 'bg-white dark:bg-[#222224] border-black/[0.06] dark:border-white/[0.08] hover:border-[#008080]/30'
+                        ? 'bg-teal-50/90 dark:bg-teal-500/15 border-[#008080]/40 dark:border-teal-400/40 shadow-xs'
+                        : 'bg-white dark:bg-[#222224] border-black/[0.06] dark:border-white/[0.08] hover:border-[#008080]/30 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
                     }`}
                   >
-                    {/* Clickable Passenger Info Body */}
-                    <button
-                      type="button"
-                      onClick={() => handleQuickSelectEntry(entry)}
-                      className="flex items-center gap-3 min-w-0 flex-1 text-left py-0.5 rounded-xl active:scale-[0.99] transition-transform group"
-                      title={
-                        isPickMode
-                          ? `Chọn ${entry.name} cho hóa đơn`
-                          : highlighted
-                            ? `Bỏ lọc theo ${entry.name}`
-                            : `Lọc lịch sử theo ${entry.name}`
-                      }
-                    >
-                      <div
-                        className={`w-12 h-12 rounded-2xl flex items-center justify-center text-sm font-bold shadow-sm shrink-0 transition-transform group-hover:scale-105 ${
-                          highlighted
-                            ? 'bg-[#008080] text-white'
-                            : 'bg-gradient-to-br from-[#0A4D9E] to-[#008080] text-white'
-                        }`}
-                      >
-                        {getPassengerInitials(entry.name)}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
-                            {entry.name}
-                          </span>
-                          {highlighted && (
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#008080] text-white text-[10px] font-bold shrink-0">
-                              <IconCheck className="w-3 h-3" />
-                              <span>Đang chọn</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 tabular-nums truncate mt-1">
-                          <span className="font-semibold text-[#007070] dark:text-teal-300">
-                            {stat.receiptCount} chuyến
-                          </span>
-                          {stat.receiptCount > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-medium text-slate-700 dark:text-slate-200">
-                                {Math.round(stat.totalReceived).toLocaleString('vi-VN')}đ
-                              </span>
-                            </>
-                          )}
-                          {entry.note && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="truncate text-slate-500 dark:text-slate-400">
-                                {entry.note}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-
-                    {/* Action Buttons */}
-                    <div className="flex items-center gap-1 shrink-0">
-                      {phone && (
-                        <a
-                          href={`tel:${phone}`}
-                          aria-label={`Gọi điện cho ${phone}`}
-                          title={`Gọi ${phone}`}
-                          className="min-h-[38px] min-w-[38px] rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 flex items-center justify-center transition-colors shadow-xs"
-                        >
-                          <svg
-                            className="w-4 h-4"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
-                            />
-                          </svg>
-                        </a>
-                      )}
-
-                      {!isPickMode && onSelectFilterPassenger && (
-                        <button
-                          type="button"
-                          onClick={() => handleQuickSelectEntry(entry)}
-                          aria-label={
-                            highlighted
+                    {/* Dòng 1: Icon đại diện + Tên đầy đủ + Icon sửa + Icon xóa */}
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleQuickSelectEntry(entry)}
+                        className="flex items-start gap-2.5 min-w-0 flex-1 text-left rounded-xl py-0.5 active:scale-[0.99] transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]/50"
+                        title={
+                          isPickMode
+                            ? `Chọn ${entry.name} cho hóa đơn`
+                            : highlighted
                               ? `Bỏ lọc theo ${entry.name}`
-                              : `Lọc theo ${entry.name}`
-                          }
-                          title={
-                            highlighted ? 'Bỏ lọc lịch sử' : 'Lọc lịch sử theo khách này'
-                          }
-                          className={`min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors ${
+                              : `Lọc lịch sử theo ${entry.name}`
+                        }
+                      >
+                        <span
+                          className={`relative w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                             highlighted
-                              ? 'bg-[#008080] text-white'
-                              : 'bg-slate-100 dark:bg-white/5 hover:bg-teal-50 text-slate-600 dark:text-slate-300 hover:text-[#007070]'
+                              ? 'bg-[#008080] text-white shadow-xs'
+                              : 'bg-teal-50 dark:bg-teal-500/15 text-[#007070] dark:text-teal-300 border border-[#008080]/15 dark:border-teal-400/20'
                           }`}
                         >
-                          <IconFilter className="w-4 h-4" />
+                          <IconUser
+                            active={highlighted}
+                            className="w-[18px] h-[18px]"
+                          />
+                          {highlighted && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white dark:ring-[#222224]"
+                            >
+                              <IconCheck className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                        </span>
+
+                        <span className="text-[15px] font-semibold leading-snug text-slate-900 dark:text-white break-words min-w-0 flex-1 pt-1.5">
+                          {entry.name}
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditDialog(entry)}
+                          aria-label={`Chỉnh sửa ${entry.name}`}
+                          title="Chỉnh sửa thông tin"
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100/90 dark:bg-white/[0.07] hover:bg-slate-200/80 dark:hover:bg-white/15 active:scale-95 flex items-center justify-center text-slate-600 dark:text-slate-300 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#008080]/50"
+                        >
+                          <IconEdit className="w-4 h-4" />
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeletingEntry(entry)}
+                          aria-label={`Xóa ${entry.name}`}
+                          title="Xóa khỏi danh bạ"
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-red-50/90 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 active:scale-95 text-red-600 dark:text-red-400 flex items-center justify-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400/50"
+                        >
+                          <IconDelete className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Dòng 2: Thông tin phụ dạng icon + Icon gọi điện (ẩn số điện thoại bằng chữ) */}
+                    <div className="flex items-center justify-between gap-2.5 pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1 text-xs text-slate-600 dark:text-slate-300">
+                        <span
+                          className="inline-flex items-center gap-1 shrink-0 tabular-nums"
+                          title={`${stat.receiptCount} chuyến`}
+                          aria-label={`${stat.receiptCount} chuyến`}
+                        >
+                          <IconCar className="w-3.5 h-3.5 text-[#008080] dark:text-teal-300" />
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">
+                            {stat.receiptCount}
+                          </span>
+                        </span>
+
+                        {stat.receiptCount > 0 && (
+                          <span
+                            className="inline-flex items-center gap-0.5 shrink-0 tabular-nums"
+                            title={`Tổng ${Math.round(
+                              stat.totalReceived
+                            ).toLocaleString('vi-VN')}đ`}
+                          >
+                            <IconDollar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                            <span className="font-medium text-slate-700 dark:text-slate-200">
+                              {Math.round(stat.totalReceived).toLocaleString(
+                                'vi-VN'
+                              )}
+                              đ
+                            </span>
+                          </span>
+                        )}
+
+                        {secondaryNote && (
+                          <span
+                            className="inline-flex items-center gap-1 min-w-0 text-slate-500 dark:text-slate-400"
+                            title={secondaryNote}
+                          >
+                            <IconFileText className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                            <span className="truncate">{secondaryNote}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {phone ? (
+                        <a
+                          href={`tel:${telHref}`}
+                          aria-label={`Gọi điện cho ${entry.name}`}
+                          title="Gọi điện"
+                          data-passenger-call-btn={entry.id}
+                          className="min-h-[40px] min-w-[44px] px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 active:scale-95 inline-flex items-center justify-center shrink-0 transition-all shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+                        >
+                          <IconPhone className="w-4 h-4" />
+                        </a>
+                      ) : (
+                        <span
+                          aria-label="Chưa có số điện thoại"
+                          title="Chưa có số điện thoại"
+                          className="min-h-[38px] min-w-[38px] rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] text-slate-300 dark:text-slate-600 inline-flex items-center justify-center shrink-0"
+                        >
+                          <IconPhone className="w-3.5 h-3.5" />
+                        </span>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => openEditDialog(entry)}
-                        aria-label={`Chỉnh sửa ${entry.name}`}
-                        title="Chỉnh sửa thông tin"
-                        className="min-h-[38px] min-w-[38px] rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 transition-colors"
-                      >
-                        <IconEdit className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setDeletingEntry(entry)}
-                        aria-label={`Xóa ${entry.name}`}
-                        title="Xóa khỏi danh bạ"
-                        className="min-h-[38px] min-w-[38px] rounded-xl bg-red-50 dark:bg-red-500/15 hover:bg-red-100 text-red-600 dark:text-red-400 flex items-center justify-center transition-colors"
-                      >
-                        <IconDelete className="w-4 h-4" />
-                      </button>
                     </div>
                   </div>
                 );

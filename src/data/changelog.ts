@@ -7,10 +7,22 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.30';
-export const CURRENT_APP_BUILD_NUMBER = 41;
+export const CURRENT_APP_VERSION_NAME = '2.5.31';
+export const CURRENT_APP_BUILD_NUMBER = 42;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.31',
+    buildNumber: 42,
+    releaseDate: '2026-12-27',
+    title: 'Thiết kế lại Danh bạ người đi 2 dòng tối giản chuẩn icon & đồng bộ phát hành (v2.5.31)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại hoàn toàn trang Danh bạ người đi theo bố cục cố định 2 dòng hiện đại chuẩn iOS: Dòng 1 gồm icon đại diện, tên đầy đủ không bị cắt chữ cùng nút sửa/xóa; Dòng 2 hiển thị thống kê chuyến bằng icon và ẩn số điện thoại dạng chữ, thay bằng icon gọi điện trực tiếp.',
+      'Giữ nguyên 100% chức năng thêm, sửa, xóa, tìm kiếm, chọn/lọc người đi, cấu trúc dữ liệu và khả năng tương thích Safe Area trên mọi màn hình điện thoại.',
+      'Đóng gói cập nhật đồng bộ Web, PWA (WebAPK) và dự án Android APK lên phiên bản v2.5.31 (Build 42), giữ nguyên mã gói com.esmartpos.app.',
+    ],
+  },
   {
     versionName: '2.5.30',
     buildNumber: 41,
