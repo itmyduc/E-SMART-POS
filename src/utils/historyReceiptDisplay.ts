@@ -1,4 +1,5 @@
-import { ReceiptData } from '../types/receipt';
+import { PassengerEntry, ReceiptData } from '../types/receipt';
+import { cleanPassengerName, normalizePassengerKey } from './passengerDirectory';
 import { parseVndAmount } from './vietqr';
 
 export type ReceiptPromoKind = 'free' | 'sale' | 'none';
@@ -187,4 +188,79 @@ export function getReceiptValidityStatus(
 
 export function formatVndCompact(amount: number): string {
   return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
+}
+
+export interface ReceiptPassengerDisplayInfo {
+  hasPassenger: boolean;
+  name: string;
+  phone: string | null;
+  note: string | null;
+  isSavedInDirectory: boolean;
+  passengerId?: string;
+}
+
+const PHONE_EXTRACT_REGEX = /(?:\+84|0)(?:\d[\s.-]?){8,11}\d/;
+
+/**
+ * Resolves display-only passenger details (name, optional phone, optional note)
+ * from a receipt record and its linked PassengerEntry without mutating stored data.
+ */
+export function resolveReceiptPassengerDisplay(
+  item: ReceiptData,
+  passengers: PassengerEntry[]
+): ReceiptPassengerDisplayInfo {
+  let linked: PassengerEntry | null = null;
+
+  if (item.passengerId) {
+    linked = passengers.find((p) => p.id === item.passengerId) || null;
+  }
+  if (!linked && item.passengerName) {
+    const key = normalizePassengerKey(item.passengerName);
+    if (key) {
+      linked =
+        passengers.find((p) => normalizePassengerKey(p.name) === key) || null;
+    }
+  }
+
+  const name = cleanPassengerName(item.passengerName || linked?.name || '');
+  const rawRecord = item as unknown as Record<string, unknown>;
+
+  const directPhoneCandidate = [
+    rawRecord.passengerPhone,
+    rawRecord.passenger_phone,
+    rawRecord.phone,
+  ].find((val): val is string => typeof val === 'string' && val.trim().length > 0);
+
+  const directNoteCandidate = [
+    rawRecord.passengerNote,
+    rawRecord.passenger_note,
+  ].find((val): val is string => typeof val === 'string' && val.trim().length > 0);
+
+  const linkedNoteRaw = (linked?.note || '').trim();
+  const phoneMatch = linkedNoteRaw.match(PHONE_EXTRACT_REGEX);
+  const phone = directPhoneCandidate?.trim() || (phoneMatch ? phoneMatch[0].trim() : null);
+
+  let note: string | null = directNoteCandidate?.trim() || null;
+  if (!note && linkedNoteRaw) {
+    if (phoneMatch) {
+      const remainder = linkedNoteRaw
+        .replace(phoneMatch[0], '')
+        .replace(/^[\s·•\-–—,:;|/]+|[\s·•\-–—,:;|/]+$/g, '')
+        .trim();
+      note = remainder || null;
+    } else {
+      note = linkedNoteRaw;
+    }
+  }
+
+  const hasPassenger = Boolean(name || phone || note);
+
+  return {
+    hasPassenger,
+    name,
+    phone,
+    note,
+    isSavedInDirectory: Boolean(linked),
+    passengerId: linked?.id || item.passengerId,
+  };
 }

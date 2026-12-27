@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ReceiptData } from '../src/types/receipt';
+import { PassengerEntry, ReceiptData } from '../src/types/receipt';
 import {
   classifyReceiptPromotion,
   classifySummaryPromotion,
   formatVndCompact,
   getReceiptValidityStatus,
+  resolveReceiptPassengerDisplay,
   splitReceiptDateTime,
 } from '../src/utils/historyReceiptDisplay';
 
@@ -332,6 +333,73 @@ test('HistoryPanel & RevenueChart enforce icon+text for Toàn thời gian / Bi�
       `Receipt Detail popup must preserve field/action: ${field}`
     );
   }
+
+  // Receipt Detail Financial Breakdown Giảm giá row must NOT render an icon next to Giảm giá
+  const financialStart = detailSection.indexOf('Financial Breakdown');
+  const metadataStart = detailSection.indexOf('Metadata Footer Info');
+  const financialSection = detailSection.slice(financialStart, metadataStart);
+  assert.ok(
+    financialSection.includes('>Giảm giá<') &&
+      !financialSection.includes('<IconGift') &&
+      !financialSection.includes('<IconSale'),
+    'Receipt Detail Financial Breakdown must render Giảm giá without any icon next to it'
+  );
+
+  // Compact icon-only passenger toggle & smooth accordion expansion (NO permanent Thêm người đi bar)
+  assert.ok(
+    !source.includes('Thêm người đi...'),
+    'Receipt cards without passenger must NOT render permanent Thêm người đi bar'
+  );
+  assert.ok(
+    source.includes('togglePassengerExpanded') &&
+      source.includes('aria-expanded={isPassengerExpanded}') &&
+      source.includes('apk-accordion') &&
+      source.includes('{hasPassenger && ('),
+    'HistoryPanel must render compact icon toggle only when hasPassenger is true and expand smoothly via apk-accordion'
+  );
+});
+
+test('resolveReceiptPassengerDisplay handles empty, name-only, and linked phone+note passengers safely', () => {
+  const passengers: PassengerEntry[] = [
+    {
+      id: 'psg-1',
+      name: 'Nguyễn Minh Anh',
+      note: '0984658462 · Khách quen sân bay',
+      createdAt: '2026-12-26T00:00:00.000Z',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+    },
+    {
+      id: 'psg-2',
+      name: 'Trần Văn Bình',
+      note: '0912345678',
+      createdAt: '2026-12-26T00:00:00.000Z',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+    },
+  ];
+
+  const noPassenger = resolveReceiptPassengerDisplay(makeReceipt(), passengers);
+  assert.equal(noPassenger.hasPassenger, false);
+  assert.equal(noPassenger.name, '');
+  assert.equal(noPassenger.phone, null);
+  assert.equal(noPassenger.note, null);
+
+  const nameAndPhoneNote = resolveReceiptPassengerDisplay(
+    makeReceipt({ passengerId: 'psg-1', passengerName: 'Nguyễn Minh Anh' }),
+    passengers
+  );
+  assert.equal(nameAndPhoneNote.hasPassenger, true);
+  assert.equal(nameAndPhoneNote.name, 'Nguyễn Minh Anh');
+  assert.equal(nameAndPhoneNote.phone, '0984658462');
+  assert.equal(nameAndPhoneNote.note, 'Khách quen sân bay');
+
+  const phoneOnlyNote = resolveReceiptPassengerDisplay(
+    makeReceipt({ passengerName: 'trần văn bình' }),
+    passengers
+  );
+  assert.equal(phoneOnlyNote.hasPassenger, true);
+  assert.equal(phoneOnlyNote.name, 'trần văn bình');
+  assert.equal(phoneOnlyNote.phone, '0912345678');
+  assert.equal(phoneOnlyNote.note, null);
 });
 
 console.log(`\nALL ${passed} HISTORY PANEL UI TESTS PASSED.`);

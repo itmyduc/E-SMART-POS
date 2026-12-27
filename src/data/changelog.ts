@@ -7,10 +7,22 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.27';
-export const CURRENT_APP_BUILD_NUMBER = 38;
+export const CURRENT_APP_VERSION_NAME = '2.5.28';
+export const CURRENT_APP_BUILD_NUMBER = 39;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.28',
+    buildNumber: 39,
+    releaseDate: '2026-12-27',
+    title: 'Tối ưu hiển thị Người đi thu gọn & tinh chỉnh Chi tiết hóa đơn (v2.5.28)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Thiết kế lại hiển thị Người đi trên thẻ Lịch sử hóa đơn ở dạng icon nhỏ gọn khi thu gọn và mở rộng mượt mà khi chạm để xem tên, số điện thoại và ghi chú.',
+      'Loại bỏ icon thừa trên hóa đơn chưa gắn người đi và bỏ icon cạnh mục Giảm giá trong cửa sổ Chi tiết hóa đơn.',
+      'Đóng gói đồng bộ Web, PWA (WebAPK) và dự án Android APK lên phiên bản v2.5.28 (Build 39), giữ nguyên mã gói com.esmartpos.app và bảo toàn 100% dữ liệu.',
+    ],
+  },
   {
     versionName: '2.5.27',
     buildNumber: 38,

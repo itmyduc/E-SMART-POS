@@ -9,6 +9,7 @@ import {
   IconDelete,
   IconDollar,
   IconEdit,
+  IconFileText,
   IconFlag,
   IconGift,
   IconHistory,
@@ -18,6 +19,7 @@ import {
   IconMail,
   IconMap,
   IconMessage,
+  IconPhone,
   IconPrinter,
   IconReceipt,
   IconSale,
@@ -47,6 +49,7 @@ import {
   classifySummaryPromotion,
   formatVndCompact,
   getReceiptValidityStatus,
+  resolveReceiptPassengerDisplay,
   splitReceiptDateTime,
 } from '../utils/historyReceiptDisplay';
 import type { ShareTargetChannel } from '../utils/thermalPrinter';
@@ -251,8 +254,28 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   >(null);
 
   const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
+  const [expandedPassengerIds, setExpandedPassengerIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [passengerDraft, setPassengerDraft] = useState('');
   const [passengerError, setPassengerError] = useState<string | null>(null);
+
+  const togglePassengerExpanded = (receiptId: string) => {
+    if (editingReceiptId === receiptId) {
+      setEditingReceiptId(null);
+      setPassengerDraft('');
+      setPassengerError(null);
+    }
+    setExpandedPassengerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(receiptId)) {
+        next.delete(receiptId);
+      } else {
+        next.add(receiptId);
+      }
+      return next;
+    });
+  };
 
   const [activePassengerFilter, setActivePassengerFilter] = useState<{
     id?: string;
@@ -611,6 +634,13 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   const detailStatus = detailReceipt
     ? getReceiptValidityStatus(detailReceipt)
     : 'success';
+  const detailPassengerInfo = useMemo(
+    () =>
+      detailReceipt
+        ? resolveReceiptPassengerDisplay(detailReceipt, passengers)
+        : null,
+    [detailReceipt, passengers]
+  );
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
@@ -1050,8 +1080,15 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     const promo = classifyReceiptPromotion(item);
                     const { timeLabel } = splitReceiptDateTime(item);
                     const validity = getReceiptValidityStatus(item);
+                    const passengerInfo = resolveReceiptPassengerDisplay(
+                      item,
+                      passengers
+                    );
                     const isEditingPassenger = editingReceiptId === item.id;
-                    const hasPassenger = Boolean(item.passengerName);
+                    const hasPassenger = passengerInfo.hasPassenger;
+                    const isPassengerExpanded =
+                      hasPassenger &&
+                      (expandedPassengerIds.has(item.id) || isEditingPassenger);
 
                     return (
                       <div
@@ -1122,36 +1159,273 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           </button>
                         </div>
 
-                        {/* Row 2: Time & Distance on Single Aligned Row */}
-                        <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums leading-none">
-                          <button
-                            type="button"
-                            onClick={() => showIconTip(`Giờ in: ${timeLabel}`)}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-600 font-medium leading-none"
-                            title={`Giờ in: ${timeLabel}`}
-                            aria-label={`Giờ in: ${timeLabel}`}
-                          >
-                            <IconClock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>{timeLabel}</span>
-                          </button>
-                          <span
-                            aria-hidden="true"
-                            className="h-3 w-px bg-slate-200/90 shrink-0"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              showIconTip(
-                                `Quãng đường: ${item.distance_display || '0km'}`
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold text-sky-700 leading-none"
-                            title={`Quãng đường: ${item.distance_display || '0km'}`}
-                            aria-label={`Quãng đường: ${item.distance_display || '0km'}`}
-                          >
-                            <IconMap className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                            <span>{item.distance_display || '0km'}</span>
-                          </button>
+                        {/* Row 2: Time & Distance + Compact Passenger Icon Trigger (ONLY when passenger exists) */}
+                        <div>
+                          <div className="flex items-center justify-between gap-2 min-h-[28px]">
+                            <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums leading-none min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => showIconTip(`Giờ in: ${timeLabel}`)}
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-600 font-medium leading-none"
+                                title={`Giờ in: ${timeLabel}`}
+                                aria-label={`Giờ in: ${timeLabel}`}
+                              >
+                                <IconClock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>{timeLabel}</span>
+                              </button>
+                              <span
+                                aria-hidden="true"
+                                className="h-3 w-px bg-slate-200/90 shrink-0"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  showIconTip(
+                                    `Quãng đường: ${item.distance_display || '0km'}`
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold text-sky-700 leading-none"
+                                title={`Quãng đường: ${item.distance_display || '0km'}`}
+                                aria-label={`Quãng đường: ${item.distance_display || '0km'}`}
+                              >
+                                <IconMap className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                <span>{item.distance_display || '0km'}</span>
+                              </button>
+                            </div>
+
+                            {hasPassenger && (
+                              <button
+                                type="button"
+                                onClick={() => togglePassengerExpanded(item.id)}
+                                aria-expanded={isPassengerExpanded}
+                                aria-label={
+                                  isPassengerExpanded
+                                    ? 'Thu gọn thông tin người đi'
+                                    : 'Xem thông tin người đi'
+                                }
+                                title={
+                                  isPassengerExpanded
+                                    ? 'Thu gọn thông tin người đi'
+                                    : 'Thông tin người đi'
+                                }
+                                className={`relative w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 active:scale-90 before:content-[''] before:absolute before:-inset-2 ${
+                                  isPassengerExpanded
+                                    ? 'bg-[#008080] text-white shadow-[0_2px_8px_rgba(0,128,128,0.28)]'
+                                    : 'bg-teal-50/95 text-[#007070] hover:bg-teal-100/90'
+                                }`}
+                              >
+                                {isPassengerExpanded ? (
+                                  <IconUserCheck className="w-3.5 h-3.5" />
+                                ) : (
+                                  <IconUser className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Smooth Expandable Passenger Details Drawer (0px height & margin when collapsed) */}
+                          {hasPassenger && (
+                            <div
+                              className="apk-accordion"
+                              data-open={isPassengerExpanded ? 'true' : 'false'}
+                              aria-hidden={!isPassengerExpanded}
+                            >
+                              <div className="apk-accordion-inner">
+                                <div className="mt-2.5 rounded-2xl bg-slate-50/85 px-3 py-2.5 space-y-2 text-xs">
+                                  {isEditingPassenger ? (
+                                    <div className="space-y-2">
+                                      <form
+                                        onSubmit={(e) => {
+                                          e.preventDefault();
+                                          saveInlinePassenger(
+                                            item.id,
+                                            passengerDraft
+                                          );
+                                        }}
+                                        className="flex items-center gap-1.5"
+                                      >
+                                        <div className="relative flex-1 min-w-0">
+                                          <IconUser className="w-4 h-4 text-[#008080] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                          <input
+                                            type="text"
+                                            value={passengerDraft}
+                                            onChange={(e) => {
+                                              setPassengerDraft(e.target.value);
+                                              if (passengerError)
+                                                setPassengerError(null);
+                                            }}
+                                            placeholder="Nhập tên người đi..."
+                                            aria-label="Tên người đi"
+                                            maxLength={80}
+                                            autoFocus
+                                            className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white pl-8 pr-7 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                                          />
+                                          {passengerDraft && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setPassengerDraft('');
+                                                setPassengerError(null);
+                                              }}
+                                              aria-label="Xóa chữ đang nhập"
+                                              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700"
+                                            >
+                                              <IconClose className="w-3.5 h-3.5" />
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            openDirectoryForReceipt(item.id)
+                                          }
+                                          aria-label="Mở danh bạ người đi"
+                                          title="Chọn từ danh bạ người đi"
+                                          className="min-h-[38px] min-w-[38px] rounded-xl bg-white text-[#007070] hover:bg-teal-50 flex items-center justify-center transition-colors shrink-0"
+                                        >
+                                          <IconUsers className="w-4 h-4" />
+                                        </button>
+
+                                        <button
+                                          type="submit"
+                                          aria-label="Lưu tên người đi"
+                                          title="Lưu người đi"
+                                          className="min-h-[38px] min-w-[38px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white flex items-center justify-center transition-colors shrink-0"
+                                        >
+                                          <IconCheck className="w-4 h-4" />
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={cancelInlinePassengerEdit}
+                                          aria-label="Hủy"
+                                          title="Hủy"
+                                          className="min-h-[38px] min-w-[38px] rounded-xl bg-white text-slate-500 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+                                        >
+                                          <IconClose className="w-4 h-4" />
+                                        </button>
+                                      </form>
+
+                                      {passengerError && (
+                                        <p
+                                          role="alert"
+                                          className="text-[11px] font-medium text-red-600 px-0.5"
+                                        >
+                                          {passengerError}
+                                        </p>
+                                      )}
+
+                                      {inlineSuggestions.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                          <span className="text-[10.5px] font-medium text-slate-400">
+                                            Gợi ý:
+                                          </span>
+                                          {inlineSuggestions.map((entry) => (
+                                            <button
+                                              key={entry.id}
+                                              type="button"
+                                              onClick={() => {
+                                                onAssignReceiptPassenger(
+                                                  item.id,
+                                                  {
+                                                    id: entry.id,
+                                                    name: entry.name,
+                                                  }
+                                                );
+                                                cancelInlinePassengerEdit();
+                                              }}
+                                              className="min-h-[28px] px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 text-[11px] font-medium text-slate-700 hover:text-[#007070] transition-colors truncate max-w-[160px]"
+                                            >
+                                              {entry.name}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <IconUserCheck className="w-3.5 h-3.5 text-[#008080] shrink-0" />
+                                          <span className="font-semibold text-[12.5px] text-slate-900 truncate">
+                                            {passengerInfo.name || 'Người đi'}
+                                          </span>
+                                        </div>
+
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              startInlinePassengerEdit(item)
+                                            }
+                                            aria-label="Sửa tên người đi"
+                                            title="Sửa người đi"
+                                            className="w-7 h-7 rounded-lg hover:bg-white text-slate-400 hover:text-[#007070] flex items-center justify-center transition-colors"
+                                          >
+                                            <IconEdit className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              openDirectoryForReceipt(item.id)
+                                            }
+                                            aria-label="Chọn từ danh bạ người đi"
+                                            title="Chọn từ danh bạ"
+                                            className="w-7 h-7 rounded-lg hover:bg-white text-slate-400 hover:text-[#007070] flex items-center justify-center transition-colors"
+                                          >
+                                            <IconUsers className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setExpandedPassengerIds(
+                                                (prev) => {
+                                                  const next = new Set(prev);
+                                                  next.delete(item.id);
+                                                  return next;
+                                                }
+                                              );
+                                              onAssignReceiptPassenger(
+                                                item.id,
+                                                null
+                                              );
+                                            }}
+                                            aria-label={`Bỏ tên người đi khỏi hóa đơn ${item.order_id || ''}`}
+                                            title="Gỡ người đi khỏi hóa đơn"
+                                            className="w-7 h-7 rounded-lg hover:bg-white text-slate-400 hover:text-red-600 flex items-center justify-center transition-colors"
+                                          >
+                                            <IconClose className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {passengerInfo.phone && (
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <IconPhone className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                          <a
+                                            href={`tel:${passengerInfo.phone.replace(/[^\d+]/g, '')}`}
+                                            className="text-xs font-medium text-[#007070] hover:underline tabular-nums truncate"
+                                          >
+                                            {passengerInfo.phone}
+                                          </a>
+                                        </div>
+                                      )}
+
+                                      {passengerInfo.note && (
+                                        <div className="flex items-start gap-2 min-w-0">
+                                          <IconFileText className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
+                                          <span className="text-[11.5px] text-slate-600 leading-relaxed break-words">
+                                            {passengerInfo.note}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         {/* Row 3: Distinct Route Zone (Pickup -> Dropoff) */}
@@ -1189,193 +1463,6 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                               {item.dropoff || '---'}
                             </span>
                           </button>
-                        </div>
-
-                        {/* Row 4: Modern Passenger Info Bar (Preserved 100%) */}
-                        <div
-                          className={`rounded-2xl border px-3 py-2 transition-colors ${
-                            isEditingPassenger
-                              ? 'border-[#008080]/45 bg-teal-50/55'
-                              : hasPassenger
-                                ? 'border-teal-200/70 bg-gradient-to-r from-teal-50/65 to-sky-50/40'
-                                : 'border-slate-200/70 bg-slate-50/65'
-                          }`}
-                        >
-                          {isEditingPassenger ? (
-                            <div className="space-y-2 py-0.5">
-                              <form
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  saveInlinePassenger(item.id, passengerDraft);
-                                }}
-                                className="flex items-center gap-1.5"
-                              >
-                                <div className="relative flex-1 min-w-0">
-                                  <IconUser className="w-4 h-4 text-[#008080] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                  <input
-                                    type="text"
-                                    value={passengerDraft}
-                                    onChange={(e) => {
-                                      setPassengerDraft(e.target.value);
-                                      if (passengerError)
-                                        setPassengerError(null);
-                                    }}
-                                    placeholder="Nhập tên người đi..."
-                                    aria-label="Tên người đi"
-                                    maxLength={80}
-                                    autoFocus
-                                    className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white pl-8 pr-7 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008080]"
-                                  />
-                                  {passengerDraft && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setPassengerDraft('');
-                                        setPassengerError(null);
-                                      }}
-                                      aria-label="Xóa chữ đang nhập"
-                                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700"
-                                    >
-                                      <IconClose className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openDirectoryForReceipt(item.id)
-                                  }
-                                  aria-label="Mở danh bạ người đi"
-                                  title="Chọn từ danh bạ người đi"
-                                  className="min-h-[38px] min-w-[38px] rounded-xl border border-teal-200 bg-white text-[#007070] hover:bg-teal-50 flex items-center justify-center transition-colors shrink-0"
-                                >
-                                  <IconUsers className="w-4 h-4" />
-                                </button>
-
-                                <button
-                                  type="submit"
-                                  aria-label="Lưu tên người đi"
-                                  title="Lưu người đi"
-                                  className="min-h-[38px] min-w-[38px] rounded-xl bg-[#008080] hover:bg-[#006a6a] text-white flex items-center justify-center transition-colors shrink-0"
-                                >
-                                  <IconCheck className="w-4 h-4" />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={cancelInlinePassengerEdit}
-                                  aria-label="Hủy"
-                                  title="Hủy"
-                                  className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
-                                >
-                                  <IconClose className="w-4 h-4" />
-                                </button>
-                              </form>
-
-                              {passengerError && (
-                                <p
-                                  role="alert"
-                                  className="text-[11px] font-medium text-red-600 px-0.5"
-                                >
-                                  {passengerError}
-                                </p>
-                              )}
-
-                              {inlineSuggestions.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                  <span className="text-[10.5px] font-medium text-slate-400">
-                                    Gợi ý:
-                                  </span>
-                                  {inlineSuggestions.map((entry) => (
-                                    <button
-                                      key={entry.id}
-                                      type="button"
-                                      onClick={() => {
-                                        onAssignReceiptPassenger(item.id, {
-                                          id: entry.id,
-                                          name: entry.name,
-                                        });
-                                        cancelInlinePassengerEdit();
-                                      }}
-                                      className="min-h-[28px] px-2.5 py-1 rounded-lg bg-white border border-slate-200/80 hover:border-[#008080]/50 hover:bg-teal-50 text-[11px] font-medium text-slate-700 hover:text-[#007070] transition-colors truncate max-w-[160px]"
-                                    >
-                                      {entry.name}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() => startInlinePassengerEdit(item)}
-                                className="flex-1 min-w-0 min-h-[34px] flex items-center gap-2 text-left rounded-xl px-0.5 hover:bg-white/60 transition-colors"
-                                title={
-                                  hasPassenger
-                                    ? 'Chạm để sửa tên người đi'
-                                    : 'Chạm để nhập tên người đi'
-                                }
-                              >
-                                <span
-                                  className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
-                                    hasPassenger
-                                      ? 'bg-[#008080] text-white shadow-xs'
-                                      : 'bg-white border border-slate-200/80 text-slate-400'
-                                  }`}
-                                >
-                                  {hasPassenger ? (
-                                    <IconUserCheck className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <IconUser className="w-3.5 h-3.5" />
-                                  )}
-                                </span>
-
-                                <span
-                                  className={`text-xs truncate flex-1 ${
-                                    hasPassenger
-                                      ? 'font-semibold text-[#007070]'
-                                      : 'text-slate-400'
-                                  }`}
-                                >
-                                  {hasPassenger
-                                    ? item.passengerName
-                                    : 'Thêm người đi...'}
-                                </span>
-
-                                <IconEdit className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              </button>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {hasPassenger && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onAssignReceiptPassenger(item.id, null)
-                                    }
-                                    aria-label={`Bỏ tên người đi khỏi hóa đơn ${item.order_id || ''}`}
-                                    title="Xóa người đi khỏi hóa đơn"
-                                    className="min-h-[32px] min-w-[32px] rounded-xl bg-white/90 border border-slate-200/80 text-slate-400 hover:text-red-600 hover:border-red-200 flex items-center justify-center transition-colors"
-                                  >
-                                    <IconClose className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openDirectoryForReceipt(item.id)
-                                  }
-                                  aria-label="Mở danh bạ người đi"
-                                  title="Chọn từ Danh bạ người đi"
-                                  className="min-h-[32px] min-w-[32px] px-2 rounded-xl bg-white/90 border border-teal-200/80 text-[#007070] hover:bg-teal-50 flex items-center justify-center gap-1 text-[11px] font-semibold transition-colors"
-                                >
-                                  <IconUsers className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          )}
                         </div>
 
                         {/* Row 5: Uniform 4-Icon Action Toolbar (Chi tiết | Chia sẻ | In hóa đơn | Xóa) */}
@@ -1608,14 +1695,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                  {detailPromo.kind === 'free' ? (
-                    <IconGift className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <IconSale className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  )}
-                  <span>Giảm giá</span>
-                </span>
+                <span className="text-slate-500 dark:text-slate-400">Giảm giá</span>
                 <span className="font-semibold text-amber-700 dark:text-amber-300">
                   {detailReceipt.discount_display || '0đ'}
                 </span>
@@ -1632,14 +1712,34 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
             {/* Metadata Footer Info */}
             {(detailReceipt.passengerName ||
+              detailPassengerInfo?.hasPassenger ||
               detailReceipt.driver_name ||
               detailReceipt.vehicle_license_plate) && (
               <div className="rounded-2xl bg-slate-50/80 dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/10 px-3.5 py-2.5 space-y-1.5 text-[11.5px] text-slate-600 dark:text-slate-300">
-                {detailReceipt.passengerName && (
+                {(detailReceipt.passengerName || detailPassengerInfo?.name) && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500 dark:text-slate-400 shrink-0">Người đi</span>
                     <span className="font-semibold text-[#007070] dark:text-teal-300 truncate">
-                      {detailReceipt.passengerName}
+                      {detailReceipt.passengerName || detailPassengerInfo?.name}
+                    </span>
+                  </div>
+                )}
+                {detailPassengerInfo?.phone && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Số điện thoại</span>
+                    <a
+                      href={`tel:${detailPassengerInfo.phone.replace(/[^\d+]/g, '')}`}
+                      className="font-medium text-[#007070] dark:text-teal-300 tabular-nums hover:underline truncate"
+                    >
+                      {detailPassengerInfo.phone}
+                    </a>
+                  </div>
+                )}
+                {detailPassengerInfo?.note && (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Ghi chú</span>
+                    <span className="font-medium text-right break-words">
+                      {detailPassengerInfo.note}
                     </span>
                   </div>
                 )}
