@@ -53,14 +53,6 @@ export interface BackupSettings {
   lastTrigger: BackupTriggerType | null;
   lastStatus: 'idle' | 'running' | 'success' | 'error';
   lastError: string | null;
-  googleDriveAutoBackup?: boolean;
-  driveAccountEmail?: string | null;
-  driveAccountName?: string | null;
-  driveFolderId?: string | null;
-  lastDriveBackupAt?: string | null;
-  lastDriveStatus?: 'idle' | 'running' | 'success' | 'error' | 'needs_reauth';
-  lastDriveError?: string | null;
-  lastDriveBackupFileName?: string | null;
 }
 
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
@@ -74,14 +66,6 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   lastTrigger: null,
   lastStatus: 'idle',
   lastError: null,
-  googleDriveAutoBackup: false,
-  driveAccountEmail: null,
-  driveAccountName: null,
-  driveFolderId: null,
-  lastDriveBackupAt: null,
-  lastDriveStatus: 'idle',
-  lastDriveError: null,
-  lastDriveBackupFileName: null,
 };
 
 export interface BackupDataBody {
@@ -228,10 +212,51 @@ export function loadBackupSettings(): BackupSettings {
   try {
     const raw = localStorage.getItem(BACKUP_SETTINGS_KEY);
     if (!raw) return DEFAULT_BACKUP_SETTINGS;
-    const merged = { ...DEFAULT_BACKUP_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<BackupSettings> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return DEFAULT_BACKUP_SETTINGS;
+    }
     return {
-      ...merged,
-      folderLabel: normalizeLegacyBackupFolderLabel(merged.folderLabel),
+      enabled:
+        typeof parsed.enabled === 'boolean'
+          ? parsed.enabled
+          : DEFAULT_BACKUP_SETTINGS.enabled,
+      intervalDays:
+        parsed.intervalDays === 1 ||
+        parsed.intervalDays === 3 ||
+        parsed.intervalDays === 7 ||
+        parsed.intervalDays === 30
+          ? parsed.intervalDays
+          : DEFAULT_BACKUP_SETTINGS.intervalDays,
+      retentionCount:
+        parsed.retentionCount === 7 ||
+        parsed.retentionCount === 15 ||
+        parsed.retentionCount === 30
+          ? parsed.retentionCount
+          : DEFAULT_BACKUP_SETTINGS.retentionCount,
+      folderLabel: normalizeLegacyBackupFolderLabel(
+        typeof parsed.folderLabel === 'string'
+          ? parsed.folderLabel
+          : DEFAULT_BACKUP_SETTINGS.folderLabel
+      ),
+      passwordProtected:
+        typeof parsed.passwordProtected === 'boolean'
+          ? parsed.passwordProtected
+          : DEFAULT_BACKUP_SETTINGS.passwordProtected,
+      lastBackupAt:
+        typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : null,
+      lastDataChangedAt:
+        typeof parsed.lastDataChangedAt === 'string'
+          ? parsed.lastDataChangedAt
+          : null,
+      lastTrigger: parsed.lastTrigger ?? null,
+      lastStatus:
+        parsed.lastStatus === 'running' ||
+        parsed.lastStatus === 'success' ||
+        parsed.lastStatus === 'error'
+          ? parsed.lastStatus
+          : 'idle',
+      lastError: typeof parsed.lastError === 'string' ? parsed.lastError : null,
     };
   } catch {
     return DEFAULT_BACKUP_SETTINGS;
@@ -640,28 +665,6 @@ export async function listStoredImages(): Promise<StoredImageRecord[]> {
   } catch {
     return [];
   }
-}
-
-export async function saveRestoredImageRecords(
-  records: StoredImageRecord[]
-): Promise<number> {
-  if (!records || records.length === 0) return 0;
-  let saved = 0;
-  for (const rec of records) {
-    if (!rec.path || !(rec.blob instanceof Blob) || rec.blob.size <= 0) {
-      continue;
-    }
-    try {
-      const existing = await idbGet<StoredImageRecord>(STORE_IMAGES, rec.path);
-      if (!existing) {
-        await idbPut(STORE_IMAGES, rec);
-        saved += 1;
-      }
-    } catch {
-      // Ignore individual IDB image write failures
-    }
-  }
-  return saved;
 }
 
 export async function getSavedDirectoryHandle(): Promise<DirectoryHandleLike | null> {

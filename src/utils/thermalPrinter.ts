@@ -486,8 +486,6 @@ export interface AndroidPosBridgeInterface {
   startApkDownload?: (downloadUrl: string, fileName: string) => string;
   cancelApkDownload?: () => void;
   installDownloadedApk?: (fileName: string) => string;
-  startGoogleDriveOAuth?: (nonce: string) => string;
-  cancelGoogleDriveOAuth?: () => void;
 }
 
 export function getAndroidBridge(): AndroidPosBridgeInterface | undefined {

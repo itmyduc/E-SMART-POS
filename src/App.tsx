@@ -41,7 +41,6 @@ import { HistoryPanel } from './components/HistoryPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { WebApkUpdatePopup } from './components/WebApkUpdatePopup';
 import { AndroidApkReleaseModal } from './components/AndroidApkReleaseModal';
-import { ApkOAuthBridgeScreen } from './components/ApkOAuthBridgeScreen';
 import { PaymentQrPanel } from './components/PaymentQrPanel';
 import { QrInputPanel } from './components/QrInputPanel';
 import { ReceiptPreview } from './components/ReceiptPreview';
@@ -54,15 +53,9 @@ import {
   appendActivityLog,
   createBackupSnapshot,
   getSessionBackupPassword,
-  listStoredImages,
   loadBackupSettings,
   saveBackupSettings,
 } from './utils/backupManager';
-import { getInMemoryDriveAccessToken } from './utils/googleDriveAuth';
-import {
-  DriveApiError,
-  uploadBackupToDrive,
-} from './utils/googleDriveBackup';
 import {
   DEFAULT_DRIVER_PROFILE,
   DriverProfile,
@@ -316,69 +309,9 @@ function AppContent() {
         }));
         setBackupVersionTick((v) => v + 1);
 
-        // Optional Cloud Sync to Google Drive (when Drive auto-backup is active)
-        let driveSyncedMessage = '';
-        if (snapshot.backupSettings.googleDriveAutoBackup) {
-          const driveToken = getInMemoryDriveAccessToken();
-          if (!driveToken) {
-            setBackupSettings((prev) => ({
-              ...prev,
-              lastDriveStatus: 'needs_reauth',
-              lastDriveError:
-                'Phiên Google Drive cần xác thực lại để đồng bộ tự động.',
-            }));
-          } else if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            setBackupSettings((prev) => ({
-              ...prev,
-              lastDriveStatus: 'error',
-              lastDriveError:
-                'Ngoại tuyến: đã lưu bản sao lưu cục bộ, chờ mạng để đồng bộ Drive.',
-            }));
-          } else {
-            setBackupSettings((prev) => ({
-              ...prev,
-              lastDriveStatus: 'running',
-              lastDriveError: null,
-            }));
-            try {
-              const storedImages = await listStoredImages();
-              const driveRes = await uploadBackupToDrive({
-                token: driveToken,
-                record: result.record,
-                images: storedImages,
-                knownFolderId: snapshot.backupSettings.driveFolderId,
-                retentionCount: snapshot.backupSettings.retentionCount,
-              });
-              setBackupSettings((prev) => ({
-                ...prev,
-                driveFolderId: driveRes.folderId,
-                lastDriveBackupAt: driveRes.uploadedFile.createdTime || result.record.createdAt,
-                lastDriveBackupFileName: driveRes.uploadedFile.name,
-                lastDriveStatus: 'success',
-                lastDriveError: null,
-              }));
-              setBackupVersionTick((v) => v + 1);
-              driveSyncedMessage = ' & Google Drive';
-            } catch (driveErr) {
-              const isUnauthorized =
-                driveErr instanceof DriveApiError &&
-                driveErr.errorCode === 'UNAUTHORIZED';
-              const driveErrMsg =
-                driveErr instanceof Error
-                  ? driveErr.message
-                  : 'Không thể đồng bộ bản sao lưu lên Google Drive.';
-              setBackupSettings((prev) => ({
-                ...prev,
-                lastDriveStatus: isUnauthorized ? 'needs_reauth' : 'error',
-                lastDriveError: driveErrMsg,
-              }));
-            }
-          }
-        }
-
         if (trigger === 'scheduled' || trigger === 'overdue_resume') {
           notify.success(
-            `Đã tự động sao lưu ${result.record.receiptCount} biên lai (${result.record.fileName})${driveSyncedMessage}.`,
+            `Đã tự động sao lưu ${result.record.receiptCount} biên lai (${result.record.fileName}).`,
             {
               title: 'Đồng bộ sao lưu thành công',
               icon: <IconCloudCheck className="w-5 h-5" />,
@@ -1526,13 +1459,6 @@ function AppContent() {
 }
 
 export default function App() {
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('esmart_apk_oauth') === '1') {
-      return <ApkOAuthBridgeScreen nonce={params.get('nonce') || ''} />;
-    }
-  }
-
   return (
     <AppNotificationProvider>
       <AppContent />

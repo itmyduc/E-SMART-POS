@@ -20,8 +20,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -46,18 +44,13 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.io.BufferedInputStream;
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -91,14 +84,6 @@ public class MainActivity extends BridgeActivity {
     private volatile double safeBottomDp = 0d;
     private volatile double safeLeftDp = 0d;
     private volatile boolean safeImeOpen = false;
-
-    private final Object oauthLock = new Object();
-    private volatile ServerSocket oauthServerSocket = null;
-    private volatile boolean oauthServerRunning = false;
-    private volatile boolean oauthCompleted = false;
-    private volatile boolean oauthInProgress = false;
-    private volatile long oauthLaunchedAtMs = 0L;
-    private volatile String oauthActiveNonce = "";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -162,18 +147,6 @@ public class MainActivity extends BridgeActivity {
             hasResumedOnce = true;
             return;
         }
-        // If user returns from Chrome Custom Tabs without finishing OAuth, emit cancellation cleanly after a brief grace window.
-        if (oauthInProgress && !oauthCompleted && (System.currentTimeMillis() - oauthLaunchedAtMs > 1200L)) {
-            final String pendingNonce = oauthActiveNonce;
-            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    if (oauthInProgress && !oauthCompleted && pendingNonce.equals(oauthActiveNonce)) {
-                        cancelPendingOAuthSession(true);
-                    }
-                }
-            }, 950L);
-        }
 
         // Re-check persisted SAF status on resume (e.g., returning from Android Settings)
         // and push immediately to WebView without reloading the app or prompting again.
@@ -188,28 +161,6 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         }).start();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        if (intent == null || intent.getData() == null) return;
-        Uri data = intent.getData();
-        if ("esmartpos".equalsIgnoreCase(data.getScheme()) && "oauth-complete".equalsIgnoreCase(data.getHost())) {
-            String cancelledParam = data.getQueryParameter("cancelled");
-            String returnedNonce = data.getQueryParameter("nonce");
-            if ("1".equals(cancelledParam) && oauthInProgress && !oauthCompleted
-                && (TextUtils.isEmpty(returnedNonce) || returnedNonce.equals(oauthActiveNonce))) {
-                cancelPendingOAuthSession(true);
-            }
-        }
-    }
-
-    @Override
-    public void onDestroy() {
-        stopOAuthLoopbackServer();
-        super.onDestroy();
     }
 
     @Override
@@ -2084,367 +2035,6 @@ public class MainActivity extends BridgeActivity {
                 String msg = e.getMessage();
                 return "ERR:" + (msg != null && !msg.trim().isEmpty() ? msg : "Không thể mở trình cài đặt APK.");
             }
-        }
-
-        @JavascriptInterface
-        public String startGoogleDriveOAuth(String nonce) {
-            try {
-                final String safeNonce = nonce == null ? "" : nonce.trim();
-                if (!safeNonce.matches("[a-zA-Z0-9_-]{16,128}")) {
-                    return "ERR:Mã xác thực phiên OAuth không hợp lệ.";
-                }
-
-                stopOAuthLoopbackServer();
-
-                synchronized (oauthLock) {
-                    oauthActiveNonce = safeNonce;
-                    oauthCompleted = false;
-                    oauthInProgress = true;
-                    oauthLaunchedAtMs = System.currentTimeMillis();
-                    oauthServerSocket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
-                    oauthServerRunning = true;
-                }
-
-                final int localPort = oauthServerSocket.getLocalPort();
-                final ServerSocket activeSocket = oauthServerSocket;
-
-                Thread serverThread = new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        long startedAt = System.currentTimeMillis();
-                        try {
-                            activeSocket.setSoTimeout(300000);
-                            while (oauthServerRunning && !oauthCompleted && (System.currentTimeMillis() - startedAt < 300000L)) {
-                                final Socket client = activeSocket.accept();
-                                new Thread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        serveOAuthLoopbackClient(client, safeNonce);
-                                    }
-                                }).start();
-                            }
-                        } catch (Exception ignored) {
-                            // Server closed cleanly on completion, cancel, or timeout
-                        }
-                    }
-                });
-                serverThread.setDaemon(true);
-                serverThread.start();
-
-                final String authUrl =
-                    "http://localhost:" + localPort + "/?esmart_apk_oauth=1&nonce=" + Uri.encode(safeNonce);
-
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
-                            Bundle customTabsExtras = new Bundle();
-                            customTabsExtras.putBinder("android.support.customtabs.extra.SESSION", null);
-                            intent.putExtras(customTabsExtras);
-                            intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", Color.parseColor("#008080"));
-                            intent.putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true);
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY);
-
-                            PackageManager pm = getPackageManager();
-                            Intent chromeTest = new Intent(intent);
-                            chromeTest.setPackage("com.android.chrome");
-                            if (pm != null && chromeTest.resolveActivity(pm) != null) {
-                                intent.setPackage("com.android.chrome");
-                            }
-                            startActivity(intent);
-                        } catch (Exception launchEx) {
-                            stopOAuthLoopbackServer();
-                            oauthInProgress = false;
-                            try {
-                                JSONObject errObj = new JSONObject();
-                                errObj.put("ok", false);
-                                errObj.put("nonce", safeNonce);
-                                errObj.put("error", "Không thể mở trình duyệt Chrome để đăng nhập Google Drive.");
-                                emitGoogleOAuthResultToWebView(errObj.toString());
-                            } catch (Exception ignored) {
-                                // Ignore JSON error
-                            }
-                        }
-                    }
-                });
-
-                return "STARTED";
-            } catch (Exception ex) {
-                stopOAuthLoopbackServer();
-                oauthInProgress = false;
-                String msg = ex.getMessage();
-                return "ERR:" + (msg != null && !msg.trim().isEmpty() ? msg : "Không thể khởi chạy đăng nhập Google Drive.");
-            }
-        }
-
-        @JavascriptInterface
-        public void cancelGoogleDriveOAuth() {
-            cancelPendingOAuthSession(false);
-        }
-    }
-
-    private void emitGoogleOAuthResultToWebView(final String payloadJson) {
-        if (TextUtils.isEmpty(payloadJson)) return;
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (getBridge() == null || getBridge().getWebView() == null) return;
-                String quotedPayload = JSONObject.quote(payloadJson);
-                String js =
-                    "(function(){try{var p=JSON.parse(" + quotedPayload + ");"
-                        + "if(typeof window.__esmartGoogleOAuthResult==='function'){window.__esmartGoogleOAuthResult(p);}"
-                        + "window.dispatchEvent(new CustomEvent('esmart-google-oauth-result',{detail:p}));"
-                        + "}catch(e){}})();";
-                getBridge().getWebView().evaluateJavascript(js, null);
-            }
-        });
-    }
-
-    private void cancelPendingOAuthSession(boolean emitCancelledToJs) {
-        String nonceSnapshot;
-        synchronized (oauthLock) {
-            nonceSnapshot = oauthActiveNonce;
-            oauthInProgress = false;
-            oauthCompleted = true;
-            oauthActiveNonce = "";
-        }
-        stopOAuthLoopbackServer();
-        if (emitCancelledToJs && !TextUtils.isEmpty(nonceSnapshot)) {
-            try {
-                JSONObject obj = new JSONObject();
-                obj.put("ok", false);
-                obj.put("cancelled", true);
-                obj.put("nonce", nonceSnapshot);
-                emitGoogleOAuthResultToWebView(obj.toString());
-            } catch (Exception ignored) {
-                // Ignore JSON error
-            }
-        }
-    }
-
-    private void stopOAuthLoopbackServer() {
-        synchronized (oauthLock) {
-            oauthServerRunning = false;
-            if (oauthServerSocket != null) {
-                try {
-                    oauthServerSocket.close();
-                } catch (Exception ignored) {
-                    // Ignore close error
-                }
-                oauthServerSocket = null;
-            }
-        }
-    }
-
-    private void bringMainActivityToFront() {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    Intent bringIntent = new Intent(MainActivity.this, MainActivity.class);
-                    bringIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                            | Intent.FLAG_ACTIVITY_NEW_TASK
-                    );
-                    startActivity(bringIntent);
-                } catch (Exception ignored) {
-                    // Fallback relies on deep-link intent
-                }
-            }
-        });
-    }
-
-    private static String guessLoopbackContentType(String relPath) {
-        String lower = relPath.toLowerCase(Locale.US);
-        if (lower.endsWith(".html")) return "text/html; charset=utf-8";
-        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript; charset=utf-8";
-        if (lower.endsWith(".css")) return "text/css; charset=utf-8";
-        if (lower.endsWith(".json")) return "application/json; charset=utf-8";
-        if (lower.endsWith(".svg")) return "image/svg+xml";
-        if (lower.endsWith(".png")) return "image/png";
-        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-        if (lower.endsWith(".webp")) return "image/webp";
-        if (lower.endsWith(".woff2")) return "font/woff2";
-        if (lower.endsWith(".ico")) return "image/x-icon";
-        return "application/octet-stream";
-    }
-
-    private void writeHttpResponse(
-        OutputStream out,
-        int statusCode,
-        String statusText,
-        String contentType,
-        byte[] bodyBytes
-    ) throws Exception {
-        byte[] safeBody = bodyBytes != null ? bodyBytes : new byte[0];
-        StringBuilder headers = new StringBuilder();
-        headers.append("HTTP/1.1 ").append(statusCode).append(' ').append(statusText).append("\r\n");
-        headers.append("Content-Type: ").append(contentType).append("\r\n");
-        headers.append("Content-Length: ").append(safeBody.length).append("\r\n");
-        headers.append("Cache-Control: no-store\r\n");
-        headers.append("Connection: close\r\n\r\n");
-        out.write(headers.toString().getBytes(StandardCharsets.US_ASCII));
-        if (safeBody.length > 0) {
-            out.write(safeBody);
-        }
-        out.flush();
-    }
-
-    private void serveOAuthLoopbackClient(Socket client, String expectedNonce) {
-        try (Socket socket = client;
-             BufferedInputStream in = new BufferedInputStream(socket.getInputStream());
-             OutputStream out = socket.getOutputStream()) {
-            socket.setSoTimeout(10000);
-
-            // Read HTTP headers byte-by-byte until CRLFCRLF (capped at 16 KB)
-            ByteArrayOutputStream headerBuf = new ByteArrayOutputStream();
-            int matched = 0;
-            int b;
-            while ((b = in.read()) != -1) {
-                headerBuf.write(b);
-                if (headerBuf.size() > 16384) {
-                    writeHttpResponse(out, 431, "Headers Too Large", "text/plain; charset=utf-8", new byte[0]);
-                    return;
-                }
-                if ((matched == 0 || matched == 2) && b == '\r') matched++;
-                else if ((matched == 1 || matched == 3) && b == '\n') matched++;
-                else if (b == '\r') matched = 1;
-                else matched = 0;
-                if (matched == 4) break;
-            }
-
-            String headerStr = new String(headerBuf.toByteArray(), StandardCharsets.US_ASCII);
-            String[] lines = headerStr.split("\r\n");
-            if (lines.length == 0) return;
-
-            String[] reqParts = lines[0].split(" ");
-            if (reqParts.length < 2) return;
-            String method = reqParts[0].toUpperCase(Locale.US);
-            String rawTarget = reqParts[1];
-
-            int contentLength = 0;
-            String hostHeader = "";
-            for (int i = 1; i < lines.length; i++) {
-                String line = lines[i];
-                int colonIdx = line.indexOf(':');
-                if (colonIdx <= 0) continue;
-                String name = line.substring(0, colonIdx).trim().toLowerCase(Locale.US);
-                String value = line.substring(colonIdx + 1).trim();
-                if ("content-length".equals(name)) {
-                    try {
-                        contentLength = Integer.parseInt(value);
-                    } catch (NumberFormatException ignored) {
-                        contentLength = -1;
-                    }
-                } else if ("host".equals(name)) {
-                    hostHeader = value.toLowerCase(Locale.US);
-                }
-            }
-
-            if (!TextUtils.isEmpty(hostHeader)
-                && !hostHeader.startsWith("localhost:")
-                && !hostHeader.startsWith("127.0.0.1:")
-                && !"localhost".equals(hostHeader)
-                && !"127.0.0.1".equals(hostHeader)) {
-                writeHttpResponse(out, 403, "Forbidden", "text/plain; charset=utf-8", "Forbidden".getBytes(StandardCharsets.UTF_8));
-                return;
-            }
-
-            String pathOnly = rawTarget;
-            int qIdx = pathOnly.indexOf('?');
-            if (qIdx >= 0) {
-                pathOnly = pathOnly.substring(0, qIdx);
-            }
-
-            if ("POST".equals(method) && "/oauth-callback".equals(pathOnly)) {
-                if (contentLength <= 0 || contentLength > 65536) {
-                    writeHttpResponse(out, 400, "Bad Request", "application/json; charset=utf-8", "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
-                    return;
-                }
-                byte[] bodyBytes = new byte[contentLength];
-                int readTotal = 0;
-                while (readTotal < contentLength) {
-                    int n = in.read(bodyBytes, readTotal, contentLength - readTotal);
-                    if (n == -1) break;
-                    readTotal += n;
-                }
-                String bodyText = new String(bodyBytes, 0, readTotal, StandardCharsets.UTF_8);
-                JSONObject json = new JSONObject(bodyText);
-                String bodyNonce = json.optString("nonce", "");
-                if (!expectedNonce.equals(bodyNonce)) {
-                    writeHttpResponse(out, 403, "Invalid Nonce", "application/json; charset=utf-8", "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
-                    return;
-                }
-
-                writeHttpResponse(out, 200, "OK", "application/json; charset=utf-8", "{\"received\":true}".getBytes(StandardCharsets.UTF_8));
-
-                synchronized (oauthLock) {
-                    oauthCompleted = true;
-                    oauthInProgress = false;
-                    oauthActiveNonce = "";
-                }
-                emitGoogleOAuthResultToWebView(json.toString());
-                bringMainActivityToFront();
-                new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            Thread.sleep(600);
-                        } catch (InterruptedException ignored) {
-                            // Ignore sleep interruption
-                        }
-                        stopOAuthLoopbackServer();
-                    }
-                }).start();
-                return;
-            }
-
-            if (!"GET".equals(method) && !"HEAD".equals(method)) {
-                writeHttpResponse(out, 405, "Method Not Allowed", "text/plain; charset=utf-8", new byte[0]);
-                return;
-            }
-
-            String relPath = pathOnly.startsWith("/") ? pathOnly.substring(1) : pathOnly;
-            if (relPath.isEmpty()) {
-                relPath = "index.html";
-            }
-            if (relPath.contains("..") || relPath.contains("\\") || relPath.contains("\0") || relPath.startsWith("/")) {
-                writeHttpResponse(out, 403, "Forbidden", "text/plain; charset=utf-8", new byte[0]);
-                return;
-            }
-
-            byte[] assetBytes = null;
-            String servedPath = relPath;
-            try (InputStream assetIn = getAssets().open("public/" + relPath)) {
-                assetBytes = readAllBytes(assetIn);
-            } catch (Exception notFoundEx) {
-                if (!relPath.contains(".")) {
-                    try (InputStream indexIn = getAssets().open("public/index.html")) {
-                        assetBytes = readAllBytes(indexIn);
-                        servedPath = "index.html";
-                    } catch (Exception ignored) {
-                        assetBytes = null;
-                    }
-                }
-            }
-
-            if (assetBytes == null) {
-                writeHttpResponse(out, 404, "Not Found", "text/plain; charset=utf-8", "Not Found".getBytes(StandardCharsets.UTF_8));
-                return;
-            }
-
-            writeHttpResponse(
-                out,
-                200,
-                "OK",
-                guessLoopbackContentType(servedPath),
-                "HEAD".equals(method) ? new byte[0] : assetBytes
-            );
-        } catch (Exception ignored) {
-            // Ignore transient browser socket disconnects
         }
     }
 }

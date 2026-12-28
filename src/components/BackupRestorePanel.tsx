@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackupImagePreviewModal } from './BackupImagePreviewModal';
-import { GoogleDriveBackupSection } from './GoogleDriveBackupSection';
 import { AppConfirmPopup, AppPopup } from './ui/AppPopup';
 import { useAppNotify } from './ui/AppNotificationProvider';
 import {
@@ -79,13 +78,10 @@ import {
   querySystemStoragePermission,
   readBackupFilesFromSystemFolder,
   requestSystemFolderReadWritePermission,
-  saveRestoredImageRecords,
   setSessionBackupPassword,
   subscribeSafFolderStatus,
   verifySystemFolderReadWriteAccess,
 } from '../utils/backupManager';
-import { getInMemoryDriveAccessToken } from '../utils/googleDriveAuth';
-import { fetchMissingDriveReceiptImages } from '../utils/googleDriveBackup';
 import {
   APP_STORAGE_FOLDER,
   LEGACY_STORAGE_FOLDER,
@@ -221,7 +217,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
   const [rowDownloadFeedback, setRowDownloadFeedback] = useState<{ id: string; state: 'loading' | 'success' | 'error' } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pendingDriveFolderIdRef = useRef<string | null>(null);
   const backupSettingsRef = useRef(backupSettings);
   const onUpdateBackupSettingsRef = useRef(onUpdateBackupSettings);
   const notifyRef = useRef(notify);
@@ -1151,7 +1146,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       cancelLabel: 'Hủy',
       tone: 'brand',
       icon: <IconDatabaseBackup className="w-7 h-7" />,
-      onConfirm: async () => {
+      onConfirm: () => {
         onRestoreBackup({
           history: result.history,
           passengerDirectory: result.passengerDirectory,
@@ -1160,35 +1155,10 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           paperWidth: result.paperWidth,
         });
 
-        let restoredImgCount = 0;
-        const driveFolderForRestore = pendingDriveFolderIdRef.current;
-        pendingDriveFolderIdRef.current = null;
-        const driveToken = getInMemoryDriveAccessToken();
-        if (driveFolderForRestore && driveToken && result.imageFiles) {
-          try {
-            const currentImgs = await listStoredImages();
-            const existingSet = new Set(currentImgs.map((i) => i.path));
-            const downloaded = await fetchMissingDriveReceiptImages({
-              token: driveToken,
-              rootFolderId: driveFolderForRestore,
-              imageFiles: result.imageFiles,
-              existingPaths: existingSet,
-            });
-            if (downloaded.length > 0) {
-              restoredImgCount = await saveRestoredImageRecords(downloaded);
-              await refreshVault();
-            }
-          } catch {
-            // Non-blocking image sync failure after JSON restore
-          }
-        }
-
         void notify.modal({
           kind: 'success',
           title: 'Khôi phục dữ liệu thành công',
-          message: `Đã kiểm tra toàn vẹn và khôi phục thành công ${result.history.length} biên lai${
-            restoredImgCount > 0 ? ` và ${restoredImgCount} ảnh` : ''
-          } từ "${sourceLabel}".`,
+          message: `Đã kiểm tra toàn vẹn và khôi phục thành công ${result.history.length} biên lai từ "${sourceLabel}".`,
           icon: <IconDatabaseBackup className="w-7 h-7" />,
           iconTone: 'emerald',
           acknowledgeLabel: 'Đã hiểu',
@@ -1197,34 +1167,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
       },
     });
     return true;
-  };
-
-  const handleRestoreFromDriveJson = async ({
-    rawText,
-    fileName,
-    driveFolderId,
-  }: {
-    rawText: string;
-    fileName: string;
-    driveFolderId: string | null;
-  }) => {
-    pendingDriveFolderIdRef.current = driveFolderId;
-    try {
-      await performValidatedRestore(
-        rawText,
-        fileName,
-        getSessionBackupPassword() || undefined
-      );
-    } catch (err) {
-      if (err instanceof BackupNeedsPasswordError) {
-        setPendingEncryptedRaw({ fileName, rawText });
-        setRestorePassword('');
-        setRestorePasswordError(null);
-        return;
-      }
-      pendingDriveFolderIdRef.current = null;
-      throw err;
-    }
   };
 
   const handleRestoreFromRecord = async (record: BackupRecord) => {
@@ -1726,16 +1668,6 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
           </button>
         </div>
       )}
-
-      {/* Google Drive Cloud Backup Section */}
-      <GoogleDriveBackupSection
-        backupSettings={backupSettings}
-        isBackingUp={isBackingUp}
-        backupVersionTick={backupVersionTick}
-        onUpdateBackupSettings={onUpdateBackupSettings}
-        onRunManualBackup={onRunManualBackup}
-        onRestoreFromDriveJson={handleRestoreFromDriveJson}
-      />
 
       {/* 2. Tùy chọn sao lưu (Apple iOS Inset Grouped List) */}
       <section className="rounded-[22px] bg-white border border-black/[0.06] divide-y divide-black/[0.06] overflow-hidden">
