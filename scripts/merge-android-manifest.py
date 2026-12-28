@@ -100,14 +100,46 @@ def merge_manifest(source_path: str, target_path: str) -> None:
                 existing_query_keys.add(key)
 
     tgt_app = tgt_root.find("application")
+    src_app = src_root.find("application")
     if tgt_app is not None:
         tgt_app.set(f"{{{ANDROID_NS}}}allowBackup", "true")
         tgt_app.set(f"{{{ANDROID_NS}}}usesCleartextTraffic", "true")
         tgt_app.set(f"{{{ANDROID_NS}}}requestLegacyExternalStorage", "true")
+
+        src_main_filters: list[ET.Element] = []
+        if src_app is not None:
+            for src_act in src_app.findall("activity"):
+                src_act_name = src_act.attrib.get(NAME_ATTR, "")
+                if src_act_name == ".MainActivity" or src_act_name.endswith(".MainActivity"):
+                    for flt in src_act.findall("intent-filter"):
+                        cats = {c.attrib.get(NAME_ATTR, "") for c in flt.findall("category")}
+                        if "android.intent.category.LAUNCHER" not in cats:
+                            src_main_filters.append(flt)
+
         for activity in tgt_app.findall("activity"):
             act_name = activity.attrib.get(NAME_ATTR, "")
             if act_name == ".MainActivity" or act_name.endswith(".MainActivity"):
                 activity.set(f"{{{ANDROID_NS}}}windowSoftInputMode", "adjustResize")
+                existing_filter_sigs = {
+                    (
+                        f.find("data").attrib.get(f"{{{ANDROID_NS}}}scheme", "")
+                        if f.find("data") is not None
+                        else "",
+                        f.find("data").attrib.get(f"{{{ANDROID_NS}}}host", "")
+                        if f.find("data") is not None
+                        else "",
+                    )
+                    for f in activity.findall("intent-filter")
+                }
+                for flt in src_main_filters:
+                    d = flt.find("data")
+                    sig = (
+                        d.attrib.get(f"{{{ANDROID_NS}}}scheme", "") if d is not None else "",
+                        d.attrib.get(f"{{{ANDROID_NS}}}host", "") if d is not None else "",
+                    )
+                    if sig not in existing_filter_sigs:
+                        activity.append(flt)
+                        existing_filter_sigs.add(sig)
 
     ET.indent(tgt_tree, space="    ")
     tgt_tree.write(target_path, encoding="utf-8", xml_declaration=True)

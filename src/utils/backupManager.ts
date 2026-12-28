@@ -53,6 +53,14 @@ export interface BackupSettings {
   lastTrigger: BackupTriggerType | null;
   lastStatus: 'idle' | 'running' | 'success' | 'error';
   lastError: string | null;
+  googleDriveAutoBackup?: boolean;
+  driveAccountEmail?: string | null;
+  driveAccountName?: string | null;
+  driveFolderId?: string | null;
+  lastDriveBackupAt?: string | null;
+  lastDriveStatus?: 'idle' | 'running' | 'success' | 'error' | 'needs_reauth';
+  lastDriveError?: string | null;
+  lastDriveBackupFileName?: string | null;
 }
 
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
@@ -66,6 +74,14 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   lastTrigger: null,
   lastStatus: 'idle',
   lastError: null,
+  googleDriveAutoBackup: false,
+  driveAccountEmail: null,
+  driveAccountName: null,
+  driveFolderId: null,
+  lastDriveBackupAt: null,
+  lastDriveStatus: 'idle',
+  lastDriveError: null,
+  lastDriveBackupFileName: null,
 };
 
 export interface BackupDataBody {
@@ -624,6 +640,28 @@ export async function listStoredImages(): Promise<StoredImageRecord[]> {
   } catch {
     return [];
   }
+}
+
+export async function saveRestoredImageRecords(
+  records: StoredImageRecord[]
+): Promise<number> {
+  if (!records || records.length === 0) return 0;
+  let saved = 0;
+  for (const rec of records) {
+    if (!rec.path || !(rec.blob instanceof Blob) || rec.blob.size <= 0) {
+      continue;
+    }
+    try {
+      const existing = await idbGet<StoredImageRecord>(STORE_IMAGES, rec.path);
+      if (!existing) {
+        await idbPut(STORE_IMAGES, rec);
+        saved += 1;
+      }
+    } catch {
+      // Ignore individual IDB image write failures
+    }
+  }
+  return saved;
 }
 
 export async function getSavedDirectoryHandle(): Promise<DirectoryHandleLike | null> {

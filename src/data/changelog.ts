@@ -7,10 +7,22 @@ export interface ChangelogEntry {
   packageId?: string;
 }
 
-export const CURRENT_APP_VERSION_NAME = '2.5.32';
-export const CURRENT_APP_BUILD_NUMBER = 43;
+export const CURRENT_APP_VERSION_NAME = '2.5.33';
+export const CURRENT_APP_BUILD_NUMBER = 44;
 
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    versionName: '2.5.33',
+    buildNumber: 44,
+    releaseDate: '2026-12-28',
+    title: 'Tích hợp Sao lưu đám mây Google Drive & đóng gói đồng bộ (v2.5.33)',
+    packageId: 'com.esmartpos.app',
+    highlights: [
+      'Tích hợp mục Sao lưu đám mây Google Drive vào Tab Sao lưu với biểu tượng chính thức, trạng thái kết nối trực quan, thanh tiến trình đồng bộ, tạo thư mục riêng E-SMART POS trên Drive và quản lý tải về, khôi phục (SHA-256 / AES-256), xóa có xác nhận.',
+      'Hỗ trợ đăng nhập Google OAuth 2.0 (quyền tối thiểu drive.file) trên Web/PWA và Chrome Custom Tabs cho Android APK kèm cơ chế tự động quay lại ứng dụng.',
+      'Đồng bộ sao lưu thủ công và sao lưu tự động lên Google Drive theo chu kỳ & số lượng bản lưu giữ, đồng thời đóng gói đồng bộ Web, PWA (WebAPK) và dự án Android APK lên v2.5.33 (Build 44).',
+    ],
+  },
   {
     versionName: '2.5.32',
     buildNumber: 43,
